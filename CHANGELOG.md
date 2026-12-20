@@ -1,3 +1,10 @@
+# v1.1 development — stage 1
+
+- Preserve detailed OSM provider names on cached requests.
+- Recognise additional low vegetation, moss and tree-cover tags.
+- Report approximate feature counts and source names after loading; coverage is not accuracy.
+- Add classification regression tests. Stable release remains gated; building recovery, Overture and geometry improvements remain pending.
+
 # AxoCad v1.0.0 (development)
 
 ## Development preparation (20 December 2026)
