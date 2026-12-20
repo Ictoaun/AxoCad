@@ -1,0 +1,292 @@
+    // =========================================================================
+    // 10. LEAFLET MAP PICKER & OVERPASS FETCH ENGINE
+    // =========================================================================
+    let pickerMap = null, pickerMarker = null, pickerCircle = null, pickerRect = null, pickerTileLayer = null;
+    const BASEMAPS = {
+      street: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      sat: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      topo: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}"
+    };
+    const getShapeBounds = (lat, lon, rad) => { const dLat = rad / 111320, dLon = rad / (111320 * Math.cos((lat * Math.PI) / 180)); return [[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]]; };
+
+    document.querySelector('script[src*="leaflet.js"]')?.addEventListener("load",()=>{
+      if(document.getElementById("osm-map-picker").offsetWidth && !pickerMap)initMapPicker();
+    });
+    function initMapPicker() {
+      if (pickerMap) return;
+      const el = document.getElementById("osm-map-picker");
+      if (typeof L === "undefined") { el.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:11.5px;color:var(--muted);padding:12px;text-align:center;">Map tiles unavailable offline. Enter coordinates manually.</div>`; return; }
+      const lat = Number(document.getElementById("osm-lat").value || 57.5867), lon = Number(document.getElementById("osm-lon").value || -3.8689), rad = +document.getElementById("osm-radius").value || 500, shape = document.getElementById("osm-shape").value || "square";
+      el.replaceChildren();
+      pickerMap = L.map("osm-map-picker", { zoomControl: true, attributionControl: true }).setView([lat, lon], 14);
+      pickerTileLayer = L.tileLayer(BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap);
+      pickerCircle = L.circle([lat, lon], { radius: rad, color: "#2563eb", weight: 2, dashArray: "4 4", fillOpacity: 0.12 });
+      pickerRect = L.rectangle(getShapeBounds(lat, lon, rad), { color: "#2563eb", weight: 2, dashArray: "4 4", fillOpacity: 0.12 });
+      (shape === "square" ? pickerRect : pickerCircle).addTo(pickerMap);
+      pickerMarker = L.circleMarker([lat, lon], { radius: 6, color: "#ffffff", fillColor: "#2563eb", fillOpacity: 1, weight: 2 }).addTo(pickerMap);
+      pickerMap.on("click", e => { document.getElementById("osm-lat").value = e.latlng.lat.toFixed(4); document.getElementById("osm-lon").value = e.latlng.lng.toFixed(4); syncMapPicker(); });
+    }
+    function switchBasemap(key) { if (!pickerMap || typeof L === "undefined") return; if (pickerTileLayer) pickerMap.removeLayer(pickerTileLayer); pickerTileLayer = L.tileLayer(BASEMAPS[key] || BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap); }
+    function syncMapPicker() {
+      if (!pickerMap) return;
+      const lat = +document.getElementById("osm-lat").value, lon = +document.getElementById("osm-lon").value, rad = +document.getElementById("osm-radius").value || 500, shape = document.getElementById("osm-shape").value || "square";
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      pickerMarker.setLatLng([lat, lon]); pickerCircle.setLatLng([lat, lon]).setRadius(rad); pickerRect.setBounds(getShapeBounds(lat, lon, rad));
+      if (shape === "square") { if (pickerMap.hasLayer(pickerCircle)) pickerMap.removeLayer(pickerCircle); if (!pickerMap.hasLayer(pickerRect)) pickerRect.addTo(pickerMap); }
+      else { if (pickerMap.hasLayer(pickerRect)) pickerMap.removeLayer(pickerRect); if (!pickerMap.hasLayer(pickerCircle)) pickerCircle.addTo(pickerMap); }
+      pickerMap.setView([lat, lon], pickerMap.getZoom());
+    }
+
+    async function fetchWithTimeout(url, opts = {}, ms = 12000) {
+      const ctrl = new AbortController(), ps = opts.signal, onAbort = () => ctrl.abort();
+      if (ps) { if (ps.aborted) ctrl.abort(); else ps.addEventListener("abort", onAbort, { once: true }); }
+      const id = setTimeout(() => ctrl.abort(), ms);
+      try {
+        const res=await fetch(url, { ...opts, signal: ctrl.signal });
+        if(!res.ok)return res;
+        const body=await res.text();
+        return {ok:res.ok,status:res.status,text:async()=>body,json:async()=>JSON.parse(body)};
+      } finally { clearTimeout(id); if (ps) ps.removeEventListener("abort", onAbort); }
+    }
+    function getDreselEndpoint(lat, lon) {
+      if (lat >= 34 && lat <= 72 && lon >= -25 && lon <= 45) return "https://ovp.dresel.systems/api/interpreter";
+      if (lat >= 24 && lat <= 75 && lon >= -170 && lon <= -50) return "https://ovp.dresel.systems/api-na/interpreter";
+      if (lat >= -60 && lat < 15 && lon >= -90 && lon <= -30) return "https://ovp.dresel.systems/api-sa/interpreter";
+      if (lat >= -50 && lat <= 0 && lon >= 110 && lon <= 180) return "https://ovp.dresel.systems/api-oc/interpreter";
+      return "https://ovp.dresel.systems/api-as/interpreter";
+    }
+    function getSelectedFilters() {
+      const buildings = document.getElementById("flt-buildings").checked;
+      return {
+        buildings,
+        // Building parts are part of the single Buildings category and are never
+        // exposed as a separate filter in the simplified eight-layer workflow.
+        bldgParts: buildings,
+        roads: document.getElementById("flt-roads").checked,
+        footpaths: document.getElementById("flt-paths").checked,
+        parking: document.getElementById("flt-carparks").checked,
+        plazas: document.getElementById("flt-plaza").checked,
+
+        green: document.getElementById("flt-green").checked,
+        beaches: document.getElementById("flt-beach").checked,
+        water: document.getElementById("flt-water").checked,
+        rail: false
+      };
+    }
+    // Query and import use the same vocabulary. Linear features take precedence over materials.
+    const coverRules = {
+      green: {
+        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
+        natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed",
+        leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
+        garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
+        "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment",
+        "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
+        "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
+        golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
+      },
+      water: {
+        natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
+        water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|yes",
+        landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention"
+      },
+      beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach",landuse:"beach"},
+      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|courtyard|pedestrian|square|hardscape|hard_standing|paved_area",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+        surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
+        "surface:material":"concrete|asphalt|paving_stones|paved"}
+    };
+    const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
+      [k,Object.entries(rules).map(([key,values])=>[key,new RegExp("^("+values+")$","i")])]));
+    const matchesCover = (t,k) => coverTests[k].some(([key,re])=> t[key] && re.test(t[key]));
+    const channels = "river|canal|stream|ditch|drain|brook|tidal_channel|flowline|creek|mill_leat|leat";
+    const channelTest = new RegExp("^("+channels+")$","i");
+    const pathTest = /^(footway|path|cycleway|steps|bridleway|corridor|pedestrian|track|via_ferrata|trail|hiking|footpath|bridalway|boardwalk|ladder)$/i;
+    function classifySite(t) {
+      const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
+      const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
+      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
+      const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
+      const isCoastline = t.natural === "coastline";
+      const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
+      const isBeach = matchesCover(t,"beaches");
+      const isWaterA = !isCoastline && !isParking && !isBeach && !/^(farmland|forest|meadow|grass|pasture|orchard|farm|vineyard)$/.test(t.landuse) &&
+        (matchesCover(t,"water") || (isWaterL && isAreaHighway));
+      const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
+      const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
+      const isPlaza = (highwayClass === "pedestrian" && (isAreaHighway || t.place === "square")) ||
+        (area && (!t.barrier || t.area==="yes" || t.place==="square") && matchesCover(t,"plazas") && !/^(grass|grassland|lawn|turf)$/.test(t.surface));
+      const isGreen = area && !isPlaza && (matchesCover(t,"green") || (t.barrier==="hedge" && t.area==="yes") || (t.crop && t.crop!=="no" && t.landuse!=="farmyard")) && !/^(artificial_turf|rubber|plastic|synthetic|sand|gravel)$/.test(t.surface);
+      return {highwayClass,isParking,isCoastline,isWaterL,isBeach,isWaterA,isFootpath,isRoad,isPlaza,isGreen,
+        isRoadArea:isRoad && isAreaHighway && !isParking, isFootpathArea:isFootpath && isAreaHighway && !isPlaza && !isParking};
+    }
+
+    function buildOverpassQuery(lat, lon, radiusM, filters, light = false) {
+      // Extend only area searches. A field may enclose the site with every vertex outside it.
+      const box = r => {
+        const y=r/111320, x=y/Math.max(0.0001,Math.cos(lat*Math.PI/180));
+        return longitudeIntervals(lon-x,lon+x).map(([w,e])=>[Math.max(-90,lat-y),w,Math.min(90,lat+y),e].map(n=>n.toFixed(7)).join(","));
+      };
+      const local=box(radiusM+3), context=box(radiusM+Math.min(450,Math.max(180,radiusM*0.35))), wide=box(radiusM+1200);
+      const clauses=[];
+      const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
+      if(filters.buildings){add('["building"]'); if(filters.bldgParts!==false)add('["building:part"]');}
+      if(filters.roads||filters.footpaths||filters.plazas){
+        add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
+      }
+      if(filters.footpaths){
+        add('["footway"~"^(sidewalk|crossing|link|access_aisle)$"][!"highway"]',local,["way"]);
+        for(const tag of ['["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
+          add(tag,local,["way"]);
+      }
+      if(filters.green){
+        add('["crop"][!"building"]',context);
+        add('["natural"~"^(tree|shrub)$"]',box(radiusM+18),["node"]);
+        add('["natural"~"^(tree_row|hedge)$"]',box(radiusM+18),["way"]);
+        add('["barrier"="hedge"]',box(radiusM+10),["way"]);
+        add('["landcover"="tree_row"]',local,["way"]);
+      }
+      if(filters.water){
+        add('["natural"="coastline"]',wide,["way"]);
+        add('["waterway"~"^('+channels+')$"]',context,["way"]);
+        add('["waterway"~"^('+channels+')$"]["type"="multipolygon"]',context,["relation"]);
+      }
+      const grouped=new Map();
+      for(const [group,rules] of Object.entries(coverRules)) if(filters[group]){
+        for(const [key,values] of Object.entries(rules)) grouped.set(key,[...(grouped.get(key)||[]),values]);
+      }
+      for(const [key,values] of grouped){
+        const material=key.startsWith("surface");
+        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:["natural","landcover","landuse","water"].includes(key)?wide:context);
+      }
+      return '[out:json][timeout:'+(light?55:40)+'];\n(\n'+(clauses.join("\n")||'node(0);')+'\n);\nout geom;';
+    }
+    function getOverpassMirrors(lat, lon) {
+      const mode = document.getElementById("osm-server").value;
+      const map = { private: { name: "Private.coffee", url: "https://overpass.private.coffee/api/interpreter" }, dresel: { name: "Dresel", url: getDreselEndpoint(lat, lon) }, vk: { name: "VK Maps", url: "https://maps.vk.com/osm/tools/overpass/api/interpreter" }, fossgis: { name: "FOSSGIS", url: "https://overpass-api.de/api/interpreter" } };
+      if (mode === "custom") { const u = document.getElementById("osm-custom-url").value.trim(); return u ? [{ name: "Custom", url: u }] : []; }
+      if(mode !== "auto" && map[mode])return [map[mode],...Object.entries(map).filter(([k])=>k!==mode).map(([,v])=>v)];
+      if((lat>=34&&lat<=72&&lon>=-25&&lon<=45)||(lat>=24&&lat<=75&&lon>=-170&&lon<=-50)||(lat>=-50&&lat<=0&&lon>=110&&lon<=180))return [map.dresel,map.private,map.fossgis,map.vk];
+      return Object.values(map);
+    }
+
+    async function findLocation() {
+      const q = document.getElementById("osm-search").value.trim(); if (!q) return;
+      cancelActiveFetch(true);
+      const reqId = activeRequestId; activeFetchCtrl = new AbortController(); const signal = activeFetchCtrl.signal;
+      setOsmStatus(`Searching "${q}"...`);
+      const cm = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (cm) { document.getElementById("osm-lat").value = parseFloat(cm[1]).toFixed(4); document.getElementById("osm-lon").value = parseFloat(cm[2]).toFixed(4); syncMapPicker(); return setOsmStatus(`Moved to ${cm[1]}, ${cm[2]}`, "ok"); }
+      const done = (lat, lon, lbl) => { if (reqId !== activeRequestId || signal.aborted) return; document.getElementById("osm-lat").value = lat.toFixed(4); document.getElementById("osm-lon").value = lon.toFixed(4); syncMapPicker(); setOsmStatus(`Found: ${lbl}`, "ok"); activeFetchCtrl = null; };
+      for (const fn of [
+        async () => { const r = await fetchWithTimeout(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&format=json`, { signal }, 6000); const d = await r.json(); if (d.results?.[0]) return [d.results[0].latitude, d.results[0].longitude, [d.results[0].name, d.results[0].country].filter(Boolean).join(", ")]; },
+        async () => { const r = await fetchWithTimeout(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1`, { signal }, 6000); const d = await r.json(); if (d.features?.[0]) { const [lo, la] = d.features[0].geometry.coordinates; return [la, lo, d.features[0].properties.name || q]; } },
+        async () => { const r = await fetchWithTimeout(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { signal }, 6000); const d = await r.json(); if (d?.[0]) return [parseFloat(d[0].lat), parseFloat(d[0].lon), d[0].display_name.split(",").slice(0, 2).join(", ")]; }
+      ]) { try { const hit = await fn(); if (hit) return done(...hit); } catch (_) { if (reqId !== activeRequestId || signal.aborted) return; } }
+      setOsmStatus(`Could not find "${q}".`, "err"); activeFetchCtrl = null;
+    }
+
+    async function fetchOSMData() {
+      const lat = +document.getElementById("osm-lat").value, lon = +document.getElementById("osm-lon").value;
+      const reqR = +document.getElementById("osm-radius").value || 500, shape = document.getElementById("osm-shape").value || "square";
+      if(!document.getElementById("osm-lat").value || !document.getElementById("osm-lon").value)return setOsmStatus("Enter both coordinates before fetching.","err");
+      const filters=getSelectedFilters(),mirrors=getOverpassMirrors(lat,lon);
+      if(!Object.values(FILTER_FOR_KIND).some(k=>filters[k]))return setOsmStatus("Select at least one site layer before fetching data.","err");
+      if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>=89.99||Math.abs(lat)+reqR/111320>=90||lon< -180||lon>180||!Number.isFinite(reqR)||reqR<50||reqR>2500||!mirrors.length)return setOsmStatus("Check coordinates, site radius and server URL.","err");
+      cancelActiveFetch(true);
+      const reqId=activeRequestId;activeFetchCtrl=new AbortController();const signal=activeFetchCtrl.signal;
+      const current=()=>reqId===activeRequestId&&!signal.aborted;
+      const needsSurface=filters.green||filters.water||filters.beaches||filters.parking||filters.plazas;
+      const queryFilters=needsSurface?ALL_SITE_FILTERS:filters;
+      // Always retain mapped footprints as exclusion masks, even when their display
+      // layer was deselected. This prevents estimated grass painting over hidden houses.
+      const cacheKey=mirrors[0].url+JSON.stringify([lat,lon,reqR,shape,queryFilters]);
+      const cached=osmCache.get(cacheKey),fresh=cached&&Date.now()-cached.time<300000;
+      const diag=[];let tileState=null,coverState=null;
+      const tiles=(fresh&&cached.tiles?Promise.resolve(cached.tiles):readVectorTiles(lat,lon,reqR,signal)).then(v=>(tileState=v,v)).catch(()=>null);
+      const cover=(filters.green||filters.water?fresh&&cached.raster?Promise.resolve(cached.raster):readFusedCover(lat,lon,reqR,signal):Promise.resolve(null)).then(v=>(coverState=v,v)).catch(()=>null);
+      const start=performance.now();
+      setFetchingUI(true,"Gathering site data from multiple sources…");
+      try{
+        let elements=fresh?cached.elements:null,src=fresh?"Cache":"",lastErr="No complete OSM response";
+        // Bound total detailed-vector retrieval. A healthy regional source is tried first.
+        for(const light of [false,true]){
+          if(elements||!current())break;
+          const q=buildOverpassQuery(lat,lon,reqR,queryFilters,light);
+          for(const m of mirrors){
+            if(!current())return;
+            const left=85000-(performance.now()-start);if(left<3500)break;
+            const t0=performance.now();
+            try{
+              const timeout=Math.min(left,light?35000:reqR>1000?42000:25000);
+              const res=await fetchWithTimeout(m.url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q),signal},timeout);
+              if(!res.ok)throw Error("HTTP "+res.status);
+              const txt=await res.text();
+              if(!txt.trim().startsWith("{"))throw Error(/runtime error/i.test(txt)?"Overpass runtime error":"Non-JSON response");
+              const parsed=JSON.parse(txt);
+              if(!Array.isArray(parsed.elements))throw Error("Response has no elements array");
+              const remark=String(parsed.remark||"");
+              if(/runtime error|timed?\s*out|timeout|out of memory|query run out|rate limit|too many requests|incomplete result/i.test(remark))throw Error("Incomplete response: "+remark);
+              if(!current())return;
+              elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
+            }catch(error){lastErr=error.message||"Network error";diag.push("["+m.name+"] "+lastErr);if(!current())return;}
+            // If detailed search has been unsuccessful for a reasonable time and
+            // a complete tile backup is already ready, use it rather than waiting minutes.
+            if(tileState?.length&&performance.now()-start>42000)break;
+          }
+          if(elements||(tileState?.length&&performance.now()-start>42000)||performance.now()-start>82000)break;
+        }
+        if(!current())return;
+        setFetchingUI(true,"Validating and combining map layers…");
+        const [tileData,raster]=await Promise.all([tiles,cover]);
+        if(!current())return;
+        let result=null,vector=null,note=[],usedDetailed=elements!==null;
+        try{if(usedDetailed)result=parseOSMElements(elements,lat,lon,reqR,shape,queryFilters);}
+        catch(error){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
+        try{if(tileData)vector=makeVectorResult(tileData,lat,lon,reqR,shape);}
+        catch(error){diag.push("Vector backup validation failed: "+error.message);}
+        if(!result)result=parseOSMElements([],lat,lon,reqR,shape,ALL_SITE_FILTERS);
+        const detailedHasFeatures=result.layers.some(l=>l.primitives.length);
+        if(vector){
+          if(!detailedHasFeatures){
+            // Use the vector backup as mapped geometry when no detailed source is usable.
+            result=vector;
+            note.push("Generalized OpenFreeMap vector backup used; measurements may be approximate.");
+          }else{
+            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters);
+            note.push(n?n+" supplementary map areas or features from OpenFreeMap.":"OpenFreeMap cross-check found no additional confident shapes.");
+          }
+          diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
+        }else diag.push("OpenFreeMap vector backup unavailable.");
+        if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples");
+        else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
+        if(filters.green||filters.water)try{note.push(addEstimatedCover(result,raster,reqR,shape,filters));}
+        catch(error){diag.push("Land-cover processing failed: "+error.message);note.push("Mapped geometry retained.");}
+        retainSelectedLayers(result,filters);validateLayers(result.layers);
+        if(!current())return;
+        const {layers,counts}=result;
+        if(!layers.some(l=>l.primitives.length)){
+          setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
+        }
+        if(!usedDetailed&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
+        else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
+        if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
+        if(usedDetailed&&elements.length<30000){
+          if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
+          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster});
+        }
+        const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
+        const sourceIds=getSceneSourceIds(layers);
+        setFetchingUI(false);activeFetchCtrl=null;
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(usedDetailed?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
+        fitDrawing();
+        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
+        showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
+        if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);
+      }catch(error){
+        if(!current())return;
+        setFetchingUI(false);activeFetchCtrl=null;setOsmStatus("Site generation failed. Existing scene retained. "+error.message,"err",diag);
+      }
+    }
+

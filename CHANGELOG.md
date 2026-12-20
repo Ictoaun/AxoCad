@@ -1,0 +1,43 @@
+# AxoCAD Atlas Contour — changelog
+20 December 2026 · Successor to Atlas Fusion
+
+## Terrain and geometry
+- Terrain sampling now follows the exact triangular mesh planes, including severe slope changes and saddle cells. Surface polygons are clipped onto those same mesh triangles, preserving holes and tile boundaries.
+- Roads and paths retain their physical widths and are draped onto the terrain, with a segmented fallback for failed unions.
+- Ground textures are cached for standard Canvas rendering; detailed vector geometry is used at high zoom, for larger sites and for detailed exports. This reduces repeated geometry work and visible seams.
+- Buildings retain level roofs and use terrain-conforming foundation faces. The footprint datum considers interior terrain as well as perimeter elevations, reducing floating or buried buildings.
+- Exploded plates sit above the highest terrain; the existing eight layers remain flat and separated for legibility. Assembled mode avoids opaque plate fills obscuring draped geometry.
+- Building heights, analysis sampling, camera fit, shadows and CAD foundations were updated for the revised terrain representation.
+
+## Map completeness
+- Retains OSM, backup vector feeds, Sentinel-2 10 m Land Cover 2024 and ESA WorldCover 2021 v200.
+- Recovers distinct missing roads and paths from backup vectors, even when the relevant layer already contains features. Parallel duplicates and routes conflicting with mapped features are rejected.
+- Both satellite classifications must agree before exposed natural terrain is inferred; it is rendered in a distinct neutral natural-ground tone within Green Space, not as fabricated grass.
+- Conservative neighbourhood recovery fills isolated green gaps only when supported by surrounding independent classification evidence.
+- Mapped geometry takes precedence. Conflicting or unavailable evidence remains neutral rather than inventing water, gardens or paving. Estimated water is excluded from flood sources.
+- All eight existing layers remain: Buildings, Roads, Paths, Car parks, Plaza, Green Space, Beach, Water. No additional rural feature toggles or layers were introduced.
+
+## Callouts and UI
+- Default Follow Corners / Move Together mode: drag any label to move the entire group, with consistent spacing and persistent offsets.
+- Shift-drag moves one label when group movement is active (or the group in individual mode).
+- Double-click to reset the group; Shift-double-click resets an individual label. Realign restores automatic placement without discarding line or label styling.
+- Anchors follow the corresponding layer corner; spacing tracks projected explosion distance when space permits. A smaller automatic gutter reduces excessive distance from the tile.
+- Existing custom placement, line styles, layer visibility, palettes, analysis and export controls remain available. Callout arrangement and appearance settings are grouped to reduce clutter.
+
+## Verification
+- JavaScript syntax and eight-layer regression suite passed.
+- Geometry checks: clipped square/circular bounds, disconnected water, islands, invalid polygons, date-line handling, neighbourhood recovery and route deduplication.
+- Terrain checks: deliberate extreme slopes, 1,976 clipped pieces in synthetic test, foundation datum, finite CAD geometry, terrain interpolation and assembled/exploded rendering.
+- Callout checks: projected pitch agreement at four explosion distances; movement of all eight labels as a group, individual movement, reset and project offset persistence.
+- Analysis checks: elevation, slope, aspect, solar, wind, flood, flat-ground solar/wind and narrow-building shadow ray.
+- Export checks: SVG/PNG and CAD generation (DXF, COLLADA, glTF, STL), GeoJSON round-trip, and transactional rejection of a corrupted project.
+- Earlier geographic responses replayed for Leicester, the Scottish Highlands and Sydney.
+- Fresh real-world Eryri mountain test near 53.068 N, 4.076 W: 480 m square, 52 OSM elements, two satellite classification responses and two elevation tiles. Elevation range was approximately 755–1,045 m. At 2× terrain exaggeration the assembled and exploded renders passed; estimated occupancy increased from about 89% mapped to approximately 100% (rounded, including 11% supplementary/estimated). The result included 33 paths, 39 green-area polygons and one building.
+- Native Canvas rendering and simulated DOM interactions were tested. Full Chromium testing could not run because its executable was absent from the environment. Export generation was tested, but files were not imported into native CAD software.
+
+## Limits and design choices
+- Satellite classification is 10 m resolution; this is not a new high-resolution aerial-image segmentation or garden-footprint detection service. Small lawns, thin trails, narrow banks and ambiguous urban materials may remain unresolved.
+- Coverage statistics are approximate, not an accuracy guarantee. Unclassified areas retain neutral ground rather than receiving unsupported categories.
+- Exaggerated terrain and building foundations are schematic architectural visualisations; extreme hills can still challenge painter-order occlusion. They are not surveyed or engineered geometry.
+- The single HTML file still needs internet access for external mapping services and its existing dependencies. Provider outages and query limits can affect availability.
+- Atlas Fusion has been retained unchanged as a fallback.

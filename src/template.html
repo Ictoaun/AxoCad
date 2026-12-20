@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en" data-ui="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Atlas Contour — terrain and linked callouts, 2026-12-20 -->
+  <title>AxoCAD Atlas Contour — 3D Site Analysis & CAD Studio</title>
+  <!-- Optional Leaflet map picker (gracefully falls back offline) -->
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'" rel="stylesheet" />
+  <style><!-- AXOCAD_CSS --></style>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Studio Header -->
+    <header>
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">
+            <polygon points="12 2 22 7 12 12 2 7 12 2"/>
+            <polyline points="2 12 12 17 22 12"/>
+            <polyline points="2 17 12 22 22 17"/>
+          </svg>
+        </span>
+        <span class="brand-title">AxoCAD</span>
+        <span class="badge">PRO</span>
+        <span class="doc-pill"><span class="doc-dot"></span><span id="doc-name">SAMPLE_SITE_PLAN.DXF</span></span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-ui-theme" type="button" class="btn-icon-sq ghost" title="Switch Light / Dark Studio UI" aria-label="Toggle UI theme">
+          <svg id="icon-ui-theme" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button id="btn-toggle-panel" type="button" class="btn-sm" title="Show/Hide Inspector">Panels</button>
+        <button id="btn-hdr-export3d" type="button" class="btn-sm accent-soft">3D Export</button>
+        <button id="btn-hdr-svg" type="button" class="btn-sm">SVG</button>
+        <select id="sel-png-scale" class="png-scale-sel" aria-label="PNG Export Resolution">
+          <option value="1">1×</option>
+          <option value="2" selected>2×</option>
+          <option value="3">3×</option>
+          <option value="4">4×</option>
+        </select>
+        <button id="btn-hdr-png" type="button" class="btn-sm primary">PNG</button>
+      </div>
+    </header>
+
+    <!-- Main Studio Workspace -->
+    <div class="workspace">
+      <!-- Left Inspector Sidebar -->
+      <aside id="sidebar">
+        <nav class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="layers">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            Layers
+          </button>
+          <button type="button" class="tab-btn" data-tab="map">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+            Map
+          </button>
+          <button type="button" class="tab-btn" data-tab="topo">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
+            Analysis
+          </button>
+          <button type="button" class="tab-btn" data-tab="sun">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            Solar
+          </button>
+          <button type="button" class="tab-btn" data-tab="io">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Export
+          </button>
+        </nav>
+
+        <!-- TAB 1: LAYERS & STYLE -->
+        <section id="tab-layers" class="tab-panel active">
+          <div class="card">
+            <div class="card-title">
+              <span>Quick Overlays</span>
+              <button type="button" id="btn-assemble-toggle" class="btn-sm accent-soft">Explode</button>
+            </div>
+            <div class="grid-3">
+              <button type="button" class="btn-sm quick-overlay active" data-overlay="none">Clean</button>
+              <button type="button" class="btn-sm quick-overlay" data-overlay="elevation">Elev</button>
+              <button type="button" class="btn-sm quick-overlay" data-overlay="slope">Slope</button>
+              <button type="button" class="btn-sm quick-overlay" data-overlay="flood">Flood</button>
+              <button type="button" class="btn-sm quick-overlay" data-overlay="solar">Solar</button>
+              <button type="button" class="btn-sm quick-overlay" data-overlay="wind">Wind</button>
+            </div>
+            <div class="grid-2">
+              <button type="button" id="quick-toggle-shadow" class="btn-sm">Cast Shadows</button>
+              <button type="button" id="quick-toggle-section" class="btn-sm">Section A–A'</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>Site KPIs</span>
+              <span id="kpi-area-tag" class="pill-tag">5.8 ha</span>
+            </div>
+            <div class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Coverage</div><div id="kpi-gcr" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Est. FAR</div><div id="kpi-far" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Green</div><div id="kpi-green" title="Approximate Green Space footprint including canopy and estimated vegetation. Overlaps count once within the layer." class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Buildings</div><div id="kpi-bldgs" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Max H</div><div id="kpi-maxh" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Roads</div><div id="kpi-roads" class="s-val">—</div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>Layers Stack</span>
+              <div class="row" style="gap:4px;">
+                <button type="button" id="btn-reset-sample" class="btn-sm">Sample</button>
+                <button type="button" id="btn-clear-scene" class="btn-sm">Clear</button>
+              </div>
+            </div>
+            <div id="layer-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>Camera & Projection</span>
+              <button type="button" id="btn-reset-view" class="btn-sm">Reset</button>
+            </div>
+            <div class="grid-4">
+              <button type="button" class="btn-sm cam-preset" data-yaw="40" data-pitch="32" data-proj="iso">Iso SW</button>
+              <button type="button" class="btn-sm cam-preset" data-yaw="135" data-pitch="32" data-proj="iso">Iso NW</button>
+              <button type="button" class="btn-sm cam-preset" data-yaw="0" data-pitch="89" data-proj="iso">Plan</button>
+              <button type="button" class="btn-sm cam-preset" data-yaw="35" data-pitch="24" data-proj="persp">Persp</button>
+            </div>
+            <div class="grid-4">
+              <button type="button" class="btn-sm cam-dir" data-yaw="0">N</button>
+              <button type="button" class="btn-sm cam-dir" data-yaw="90">E</button>
+              <button type="button" class="btn-sm cam-dir" data-yaw="180">S</button>
+              <button type="button" class="btn-sm cam-dir" data-yaw="270">W</button>
+            </div>
+            <div class="col">
+              <label><span>Explosion Separation</span><span id="val-exp" class="val-readout">0</span></label>
+              <input id="sl-exp" type="range" min="0" max="80" step="1" value="0" />
+            </div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Yaw</span><span id="val-yaw" class="val-readout">40°</span></label>
+                <input id="sl-yaw" type="range" min="0" max="360" step="1" value="40" />
+              </div>
+              <div class="col">
+                <label><span>Pitch</span><span id="val-pitch" class="val-readout">32°</span></label>
+                <input id="sl-pitch" type="range" min="4" max="89" step="1" value="32" />
+              </div>
+            </div>
+            <div id="fov-wrap" class="col" style="display:none;">
+              <label><span>Perspective Lens</span><span id="val-fov" class="val-readout">1.0×</span></label>
+              <input id="sl-fov" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+            </div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Zoom</span><span id="val-zoom" class="val-readout">105%</span></label>
+                <input id="sl-zoom" type="range" min="10" max="320" step="5" value="105" />
+              </div>
+              <div class="col">
+                <label><span>Projection</span></label>
+                <select id="sel-proj">
+                  <option value="iso" selected>Isometric</option>
+                  <option value="persp">Perspective</option>
+                  <option value="dim">Dimetric</option>
+                  <option value="mil">Military</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>Drafting Style & Labels</span></div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Diagram Theme</span></label>
+                <select id="sel-theme">
+                  <option value="vellum" selected>Vellum Paper</option>
+                  <option value="atelier">Warm Atelier</option>
+                  <option value="monochrome">Monochrome Ink</option>
+                  <option value="blueprint">Blueprint</option>
+                  <option value="obsidian">Obsidian Dark</option>
+                </select>
+              </div>
+              <div class="col">
+                <label><span>Typography</span></label>
+                <select id="sel-font">
+                  <option value='Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' selected>Inter Sans</option>
+                  <option value='ui-monospace, SFMono-Regular, Menlo, monospace'>Technical Mono</option>
+                  <option value='Georgia, "Times New Roman", serif'>Editorial Serif</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Lineweight</span><span id="val-lw" class="val-readout">1.0</span></label>
+                <input id="sl-lw" type="range" min="0.4" max="2.5" step="0.1" value="1.0" />
+              </div>
+              <div class="col">
+                <label><span>Height Scale</span><span id="val-hscale" class="val-readout">1.0×</span></label>
+                <input id="sl-hscale" type="range" min="0.2" max="3.5" step="0.1" value="1.0" />
+              </div>
+            </div>
+            <div class="col">
+              <div class="col">
+                <label><span>Callout Side</span></label>
+                <select id="sel-callout">
+                  <option value="right" selected>Right of Site</option>
+                  <option value="left">Left of Site</option>
+                  <option value="float">Free Placement (Drag)</option>
+                  <option value="none">Hidden</option>
+                </select>
+              </div>
+
+            </div>
+            <div class="col">
+              <label><span>Arrangement</span></label>
+              <select id="sel-callout-arrange">
+                <option value="auto" selected>Follow Corners · Move Together</option>
+                <option value="stack">Even Stack · Move Together</option>
+                <option value="individual">Individual Labels · Move Separately</option>
+              </select>
+            </div>
+            <span class="small-note">Drag any label to move the group. Shift-drag adjusts one label. Double-click to realign. Leaders stay attached to layer corners.</span>
+            <div id="callout-float-controls" class="col" style="display:none;">
+              <div class="grid-2">
+                <div class="col">
+                  <label><span>Horizontal Position</span><span id="val-callout-x" class="val-readout">80%</span></label>
+                  <input id="sl-callout-x" type="range" min="0" max="100" step="1" value="80" />
+                </div>
+                <div class="col">
+                  <label><span>Vertical Position</span><span id="val-callout-y" class="val-readout">45%</span></label>
+                  <input id="sl-callout-y" type="range" min="0" max="100" step="1" value="45" />
+                </div>
+              </div>
+            </div>
+            <button type="button" id="btn-callout-reset" class="btn-sm">Realign Callouts</button>
+            <div class="col">
+              <label><span>Callout Size</span><span id="val-callout-scale" class="val-readout">100%</span></label>
+              <input id="sl-callout-scale" type="range" min="75" max="130" step="5" value="100" />
+            </div>
+            <details class="style-details">
+              <summary>Callout & Leader Styling</summary>
+              <div class="col">
+                <label><span>Callout Order</span></label>
+                <select id="sel-callout-sort">
+                  <option value="anchor" selected>Top to Bottom</option>
+                  <option value="layer">Layer Stack</option>
+                </select>
+              </div>
+              <div class="grid-2">
+                <div class="col">
+                  <label><span>Leader Style</span></label>
+                  <select id="sel-callout-leader-style">
+                    <option value="elbow">Elbow · Solid</option>
+                    <option value="straight">Straight · Solid</option>
+                    <option value="dashed">Elbow · Dashed</option>
+                    <option value="dotted">Elbow · Dotted</option>
+                    <option value="arrow">Elbow · Arrow</option>
+                    <option value="arrow-straight">Straight · Arrow</option>
+                  </select>
+                </div>
+                <div class="col">
+                  <label><span>Stack Alignment</span></label>
+                  <select id="sel-callout-align">
+                    <option value="top">Top</option>
+                    <option value="center" selected>Center</option>
+                    <option value="bottom">Bottom</option>
+                  </select>
+                </div>
+              </div>
+              <div class="col">
+                <label><span>Minimum Vertical Gap</span><span id="val-callout-gap" class="val-readout">10 px</span></label>
+                <input id="sl-callout-gap" type="range" min="0" max="44" step="1" value="10" />
+              </div>
+              <div class="grid-2">
+                <div class="col">
+                  <label><span>Leader Clearance</span><span id="val-callout-inset" class="val-readout">18 px</span></label>
+                  <input id="sl-callout-inset" type="range" min="6" max="42" step="2" value="18" />
+                </div>
+                <div class="col">
+                  <label><span>Leader Weight</span><span id="val-callout-leader-width" class="val-readout">1.0</span></label>
+                  <input id="sl-callout-leader-width" type="range" min="0.5" max="2.5" step="0.1" value="1.0" />
+                </div>
+              </div>
+              <div class="col">
+                <label><span>Callout Fill Opacity</span><span id="val-callout-opacity" class="val-readout">92%</span></label>
+                <input id="sl-callout-opacity" type="range" min="55" max="100" step="5" value="92" />
+              </div>
+            </details>
+            <div class="col">
+              <label><span>Diagram Title</span></label>
+              <input id="inp-diagram-title" type="text" value="SAMPLE SITE PLAN" />
+            </div>
+            <div class="col">
+              <label><span>Subtitle</span></label>
+              <input id="inp-diagram-sub" type="text" value="3D Site Analysis & Topography Study" />
+            </div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="chk-extrude" type="checkbox" checked /><span>3D Massing</span></label>
+              <label class="chk-row"><input id="chk-roofs" type="checkbox" checked /><span>Roof Shapes</span></label>
+              <label class="chk-row"><input id="chk-unified-roads" type="checkbox" checked /><span>Road Surfaces</span></label>
+              <label class="chk-row"><input id="chk-osm-colors" type="checkbox" checked /><span>OSM Colors</span></label>
+              <label class="chk-row"><input id="chk-north-arrow" type="checkbox" checked /><span>North Arrow</span></label>
+              <label class="chk-row"><input id="chk-callout-sub" type="checkbox" checked /><span>Callout Notes</span></label>
+              <label class="chk-row"><input id="chk-callout-leaders" type="checkbox" checked /><span>Leader Lines</span></label>
+              <label class="chk-row"><input id="chk-plates" type="checkbox" checked /><span>Base Plates</span></label>
+              <label class="chk-row"><input id="chk-guides" type="checkbox" checked /><span>Corner Guides</span></label>
+              <label class="chk-row"><input id="chk-green-outlines" type="checkbox" checked /><span>Park Outlines</span></label>
+              <label class="chk-row"><input id="chk-title-block" type="checkbox" checked /><span>Title Block</span></label>
+              <label class="chk-row"><input id="chk-scale-bar" type="checkbox" checked /><span>Scale Bar</span></label>
+            </div>
+            <div class="col">
+              <label><span>Base Plate Opacity</span><span id="val-plate-opacity" class="val-readout">16%</span></label>
+              <input id="sl-plate-opacity" type="range" min="0" max="50" step="2" value="16" />
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>Import CAD / GIS / Image</span>
+              <button type="button" id="btn-open-file" class="btn-sm">Browse</button>
+            </div>
+            <div id="dropzone" class="dropzone">
+              <p>Drop DXF, GeoJSON, OBJ, STL or PNG</p>
+              <span>Click to browse or drop anywhere in viewport</span>
+            </div>
+            <input id="file-input" type="file" class="hidden-input" accept=".dxf,.json,.geojson,.obj,.stl,.png,.jpg,.jpeg,.bmp" />
+            <div class="col">
+              <label><span>Raster Trace Threshold</span><span id="val-thresh" class="val-readout">128</span></label>
+              <input id="sl-thresh" type="range" min="30" max="220" step="2" value="128" />
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: OPENSTREETMAP PICKER -->
+        <section id="tab-map" class="tab-panel">
+          <div class="card">
+            <div class="card-title"><span>Site Location Search</span></div>
+            <div class="row">
+              <input id="osm-search" type="text" placeholder="City, town, or lat, lon" value="Nairn" />
+              <button id="btn-osm-find" type="button" class="btn-sm primary">Find</button>
+            </div>
+            <div class="grid-3">
+              <button type="button" class="btn-sm osm-preset" data-name="Nairn" data-lat="57.5867" data-lon="-3.8689">Nairn</button>
+              <button type="button" class="btn-sm osm-preset" data-name="Edinburgh" data-lat="55.9496" data-lon="-3.1905">Edinburgh</button>
+              <button type="button" class="btn-sm osm-preset" data-name="Trafalgar Sq" data-lat="51.5080" data-lon="-0.1281">London</button>
+              <button type="button" class="btn-sm osm-preset" data-name="Manhattan" data-lat="40.7580" data-lon="-73.9855">NYC</button>
+              <button type="button" class="btn-sm osm-preset" data-name="Paris" data-lat="48.8566" data-lon="2.3522">Paris</button>
+              <button type="button" class="btn-sm osm-preset" data-name="Tokyo" data-lat="35.6595" data-lon="139.7004">Tokyo</button>
+            </div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Latitude</span></label>
+                <input id="osm-lat" type="number" step="0.0001" value="57.5867" />
+              </div>
+              <div class="col">
+                <label><span>Longitude</span></label>
+                <input id="osm-lon" type="number" step="0.0001" value="-3.8689" />
+              </div>
+            </div>
+            <div class="grid-3">
+              <button id="btn-map-street" type="button" class="btn-sm">Street</button>
+              <button id="btn-map-sat" type="button" class="btn-sm">Satellite</button>
+              <button id="btn-map-topo" type="button" class="btn-sm">Topo</button>
+            </div>
+            <div id="osm-map-picker"></div>
+            <div class="col">
+              <label><span>Site Radius</span><span id="val-radius" class="val-readout">500m</span></label>
+              <input id="osm-radius" type="range" min="120" max="1500" step="20" value="500" />
+            </div>
+            <div class="col">
+              <label><span>Clip Boundary</span></label>
+              <select id="osm-shape">
+                <option value="square" selected>Square Plate</option>
+                <option value="circle">Circular Catchment</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>Site Layers to Import</span><span class="pill-tag">8 categories</span></div>
+            <div class="filter-grid">
+              <label class="filter-pill"><input id="flt-buildings" type="checkbox" checked /><span>Buildings</span></label>
+              <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
+              <label class="filter-pill"><input id="flt-paths" type="checkbox" checked /><span>Paths</span></label>
+              <label class="filter-pill"><input id="flt-carparks" type="checkbox" checked /><span>Car parks</span></label>
+              <label class="filter-pill"><input id="flt-plaza" type="checkbox" checked /><span>Plaza</span></label>
+              <label class="filter-pill"><input id="flt-green" type="checkbox" checked /><span>Green Space</span></label>
+              <label class="filter-pill"><input id="flt-beach" type="checkbox" checked /><span>Beach</span></label>
+              <label class="filter-pill"><input id="flt-water" type="checkbox" checked /><span>Water</span></label>
+            </div>
+            <span class="small-note">Building parts are included with Buildings. Road areas are grouped with Roads, and pedestrian / cycle routes with Paths.</span>
+            <div class="grid-2">
+              <button type="button" id="btn-osm-select-all" class="btn-sm">Select all</button>
+              <button type="button" id="btn-osm-clear-filters" class="btn-sm">Clear all</button>
+            </div>
+            <div class="col">
+              <label><span>Overpass Mirror</span></label>
+              <select id="osm-server">
+                <option value="auto" selected>Auto Failover</option>
+                <option value="private">Private.coffee</option>
+                <option value="dresel">Dresel Regional</option>
+                <option value="vk">VK Maps</option>
+                <option value="fossgis">FOSSGIS DE</option>
+                <option value="custom">Custom URL</option>
+              </select>
+            </div>
+            <div id="osm-custom-url-wrap" style="display:none;">
+              <input id="osm-custom-url" type="text" placeholder="https://.../api/interpreter" />
+            </div>
+            <span class="small-note">Green Space includes gardens, trees, hedges and farmland. Crown sizes and channel widths are estimated where missing. Missing surfaces are checked automatically against a second vector feed and two 10 m satellite land-cover sources. Only supported gaps are filled; unclassified ground stays neutral.</span>
+            <label class="chk-row"><input id="chk-auto-dem" type="checkbox" /><span>Also fetch real 3D terrain DEM</span></label>
+            <div class="row">
+              <button id="btn-osm-fetch" type="button" class="primary" style="flex:1;">Fetch Real Site Data</button>
+              <button id="btn-osm-cancel" type="button" style="display:none;">Cancel</button>
+            </div>
+            <div id="osm-status" class="status-box"></div>
+            <div class="grid-3">
+              <button id="btn-osm-turbo" type="button" class="btn-sm">Turbo</button>
+              <button id="btn-osm-copy-ql" type="button" class="btn-sm">Copy QL</button>
+              <button id="btn-osm-paste-json" type="button" class="btn-sm">Paste JSON</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: TOPOGRAPHY & PHYSICALLY-BASED ANALYSIS -->
+        <section id="tab-topo" class="tab-panel">
+          <div class="card">
+            <div class="card-title">
+              <span>3D Topography</span>
+              <span id="topo-source-tag" class="pill-tag">Coastal Valley</span>
+            </div>
+            <div class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Min Elev</div><div id="st-elev-min" class="s-val">0.0m</div></div>
+              <div class="stat-box"><div class="s-lbl">Max Elev</div><div id="st-elev-max" class="s-val">14.2m</div></div>
+              <div class="stat-box"><div class="s-lbl">Relief Δ</div><div id="st-elev-rel" class="s-val">14.2m</div></div>
+            </div>
+            <label class="chk-row"><input id="chk-topo-enable" type="checkbox" checked /><span>Enable 3D Terrain Surface</span></label>
+            <button id="btn-fetch-dem" type="button" class="accent-soft">Fetch Real DEM Elevation</button>
+            <div id="dem-status" class="status-box"></div>
+            <div class="row">
+              <select id="sel-topo-proc">
+                <option value="coastal" selected>Coastal Valley</option>
+                <option value="valley">River Basin</option>
+                <option value="ridge">Hill &amp; Ridge</option>
+                <option value="slope">Gentle Slope</option>
+                <option value="flat">Flat Datum</option>
+              </select>
+              <button id="btn-gen-proc" type="button" class="btn-sm">Generate</button>
+            </div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Mesh Resolution</span></label>
+                <select id="sel-topo-res">
+                  <option value="17">17 × 17 Fast</option>
+                  <option value="25" selected>25 × 25 Balanced</option>
+                  <option value="33">33 × 33 Detailed</option>
+                  <option value="41">41 × 41 Fine</option>
+                </select>
+              </div>
+              <div class="col">
+                <label><span>Contour Interval</span></label>
+                <select id="sel-contour-iv">
+                  <option value="1">1 m</option>
+                  <option value="2" selected>2 m</option>
+                  <option value="5">5 m</option>
+                  <option value="10">10 m</option>
+                  <option value="20">20 m</option>
+                </select>
+              </div>
+            </div>
+            <div class="col">
+              <label><span>Vertical Exaggeration</span><span id="val-relief" class="val-readout">1.2×</span></label>
+              <input id="sl-relief" type="range" min="0" max="4" step="0.1" value="1.2" />
+            </div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="chk-topo-mesh" type="checkbox" checked /><span>Terrain Plinth</span></label>
+              <label class="chk-row"><input id="chk-topo-contours" type="checkbox" checked /><span>Contour Lines</span></label>
+              <label class="chk-row"><input id="chk-topo-wire" type="checkbox" /><span>Mesh Wireframe</span></label>
+              <label class="chk-row"><input id="chk-drape" type="checkbox" checked /><span>Drape Features</span></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>Hydrology & Flood Risk</span>
+              <span id="flood-risk-badge" class="pill-tag">Terrain needed</span>
+            </div>
+            <div class="seg-group">
+              <button type="button" class="seg-btn active" data-flood-mode="surge">Coastal / River Surge</button>
+              <button type="button" class="seg-btn" data-flood-mode="pluvial">Pluvial Rain Runoff</button>
+            </div>
+            <div id="flood-surge-wrap" class="col">
+              <label><span>Test Water Level Above Site Minimum</span><span id="val-flood-lvl" class="val-readout">+3.0m</span></label>
+              <input id="sl-flood-lvl" type="range" min="0" max="20" step="0.25" value="3.0" />
+            </div>
+            <div id="flood-pluvial-wrap" class="col" style="display:none;">
+              <label><span>Illustrative Rainfall Intensity</span><span id="val-rain-mm" class="val-readout">50 mm/h</span></label>
+              <select id="sel-rain-event">
+                <option value="25">25 mm/h · Moderate</option>
+                <option value="50" selected>50 mm/h · Heavy</option>
+                <option value="75">75 mm/h · Severe</option>
+                <option value="110">110 mm/h · Extreme cloudburst</option>
+              </select>
+            </div>
+            <div class="small-note" id="flood-analysis-note">Flood screening uses the active terrain model and mapped water features. Results are indicative, not a detailed hydraulic model.</div>
+            <div class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Flooded</div><div id="st-flood-pct" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Max Depth</div><div id="st-flood-depth" class="s-val">—</div></div>
+              <div id="st-flood-bldg-box" class="stat-box"><div class="s-lbl">Bldgs Risk</div><div id="st-flood-bldgs" class="s-val">—</div></div>
+            </div>
+            <div class="small-note" id="analysis-quality-note">Terrain-derived screening works best with a real DEM. Procedural terrain is for testing and presentation only.</div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="chk-flow-paths" type="checkbox" /><span>D8 Flow Paths</span></label>
+              <label class="chk-row"><input id="chk-flood-bldg-tint" type="checkbox" checked /><span>Flag Risk Bldgs</span></label>
+            </div>
+            <button type="button" id="btn-show-flood-overlay" class="btn-sm accent-soft">Activate Flood Map Overlay</button>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>Surface Analysis & Cross-Section</span></div>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Active Heatmap</span></label>
+                <select id="sel-analysis">
+                  <option value="none" selected>None (Clean)</option>
+                  <option value="elevation">Elevation Hypsometric</option>
+                  <option value="slope">Slope Grade (Horn 3×3)</option>
+                  <option value="aspect">Solar Aspect (Horn 3×3)</option>
+                  <option value="flood">Flood Risk (D8 / TWI)</option>
+                  <option value="solar">Clear-Sky Irradiance</option>
+                  <option value="wind">Wind Shelter / Exposure</option>
+                </select>
+              </div>
+              <div class="col">
+                <label><span>Color Style</span></label>
+                <select id="sel-heatmap-style">
+                  <option value="smooth" selected>Smooth</option>
+                  <option value="banded">Stepped Bands</option>
+                </select>
+              </div>
+            </div>
+            <div id="analysis-stats-row" class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Buildable &lt;10°</div><div id="st-slope-ok" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Avg Slope</div><div id="st-slope-avg" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Sun-facing</div><div id="st-aspect-opt" class="s-val">—</div></div>
+            </div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="chk-bldg-heatmap" type="checkbox" /><span>Bldg Height Colors</span></label>
+              <label class="chk-row"><input id="chk-walk-rings" type="checkbox" /><span>Walkability Rings</span></label>
+              <label class="chk-row"><input id="chk-section-enable" type="checkbox" /><span>Section Cut A–A'</span></label>
+              <label class="chk-row"><input id="chk-legend" type="checkbox" checked /><span>Show Legend</span></label>
+            </div>
+            <div id="section-controls" class="grid-2" style="display:none;">
+              <div class="col">
+                <label><span>Cut Angle</span><span id="val-sec-ang" class="val-readout">0°</span></label>
+                <input id="sl-sec-ang" type="range" min="0" max="175" step="5" value="0" />
+              </div>
+              <div class="col">
+                <label><span>Offset</span><span id="val-sec-off" class="val-readout">0m</span></label>
+                <input id="sl-sec-off" type="range" min="-40" max="40" step="2" value="0" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>Prevailing Wind & Shelter</span>
+              <span id="wind-beaufort-tag" class="pill-tag">BF 4</span>
+            </div>
+            <div class="wind-rose-wrap">
+              <svg id="wind-rose-svg" width="84" height="84" viewBox="-46 -46 92 92" aria-label="Wind rose"></svg>
+              <div class="col" style="flex:1;gap:5px;">
+                <div class="small-note" id="wind-rose-caption">Manual wind setting. Fetch 1-year observed data from Open-Meteo archive.</div>
+                <button id="btn-fetch-wind" type="button" class="btn-sm accent-soft">Fetch Real Wind Rose</button>
+              </div>
+            </div>
+            <label class="chk-row"><input id="chk-wind" type="checkbox" /><span>Show Wind Flow Streamlines</span></label>
+            <div class="grid-2">
+              <div class="col">
+                <label><span>Wind From</span><span id="val-wind-dir" class="val-readout">235° SW</span></label>
+                <input id="sl-wind-dir" type="range" min="0" max="360" step="5" value="235" />
+              </div>
+              <div class="col">
+                <label><span>Speed (m/s)</span><span id="val-wind-spd" class="val-readout">6</span></label>
+                <input id="sl-wind-spd" type="range" min="1" max="20" step="1" value="6" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: SOLAR & HELIODON -->
+        <section id="tab-sun" class="tab-panel">
+          <div class="card">
+            <div class="card-title">
+              <span>Solar Geometry (NOAA)</span>
+              <span id="sun-mode-badge" class="pill-tag">57.6°N</span>
+            </div>
+            <div class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Azimuth</div><div id="st-sun-az" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Altitude</div><div id="st-sun-alt" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Daylight</div><div id="st-sun-day" class="s-val">—</div></div>
+            </div>
+            <label class="chk-row"><input id="chk-sun-real" type="checkbox" checked /><span>Real Astronomical Sun Position</span></label>
+
+            <div id="sun-real-controls" class="col" style="gap:7px;">
+              <div class="grid-2">
+                <div class="col">
+                  <label><span>Date</span></label>
+                  <input id="inp-sun-date" type="date" value="2026-06-21" />
+                </div>
+                <div class="col">
+                  <label><span>TZ Offset (h)</span></label>
+                  <input id="inp-sun-tz" type="number" step="0.5" min="-12" max="14" value="0" />
+                </div>
+              </div>
+              <div class="grid-4">
+                <button type="button" class="btn-sm sun-date-preset" data-md="06-21">Jun 21</button>
+                <button type="button" class="btn-sm sun-date-preset" data-md="03-21">Mar 21</button>
+                <button type="button" class="btn-sm sun-date-preset" data-md="09-21">Sep 21</button>
+                <button type="button" class="btn-sm sun-date-preset" data-md="12-21">Dec 21</button>
+              </div>
+              <div class="col">
+                <label><span>Local Time</span><span id="val-sun-time" class="val-readout">14:30</span></label>
+                <input id="sl-sun-time" type="range" min="0" max="24" step="0.25" value="14.5" />
+              </div>
+              <div class="grid-2">
+                <button id="btn-sun-play" type="button" class="btn-sm accent-soft">▶ Play Day Arc</button>
+                <button id="btn-sun-noon" type="button" class="btn-sm">Solar Noon</button>
+              </div>
+            </div>
+
+            <div id="sun-manual-controls" class="col" style="display:none;gap:7px;">
+              <div class="col">
+                <label><span>Manual Azimuth</span><span id="val-sun-az" class="val-readout">215°</span></label>
+                <input id="sl-sun-az" type="range" min="0" max="360" step="1" value="215" />
+              </div>
+              <div class="col">
+                <label><span>Manual Altitude</span><span id="val-sun-alt" class="val-readout">38°</span></label>
+                <input id="sl-sun-alt" type="range" min="2" max="88" step="1" value="38" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>Clear-Sky Irradiance & Shadows</span></div>
+            <div class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Mean Sun</div><div id="st-solar-hrs" class="s-val">—</div></div>
+              <div class="stat-box highlight"><div class="s-lbl">Mean kWh/m²</div><div id="st-solar-kwh" class="s-val">—</div></div>
+              <div class="stat-box"><div class="s-lbl">Peak kWh/m²</div><div id="st-solar-peak" class="s-val">—</div></div>
+            </div>
+            <label class="chk-row"><input id="chk-heliodon" type="checkbox" /><span>Show 3D Sun Path Dome</span></label>
+            <label class="chk-row"><input id="chk-shadows" type="checkbox" checked /><span>Cast Terrain + Building Shadows</span></label>
+            <div class="col">
+              <label><span>Shadow Study Mode</span></label>
+              <select id="sel-shadow-mode">
+                <option value="instant" selected>Instant Cast Shadow</option>
+                <option value="cumulative">Cumulative Sun-Hours / Day</option>
+                <option value="irradiance">Clear-Sky Irradiance (kWh/m²/d)</option>
+              </select>
+            </div>
+            <div class="col">
+              <label><span>Shadow Opacity</span><span id="val-shad-op" class="val-readout">28%</span></label>
+              <input id="sl-shad-op" type="range" min="8" max="75" step="1" value="28" />
+            </div>
+            <p class="small-note">Clear-sky model integrates Meinel air-mass DNI + diffuse Sky View Factor across 12 daylight samples with full DEM terrain &amp; building occlusion raycasting.</p>
+          </div>
+        </section>
+
+        <!-- TAB 5: 3D EXPORT & PROJECT I/O -->
+        <section id="tab-io" class="tab-panel">
+          <div class="card">
+            <div class="card-title">
+              <span>3D CAD / Model Export</span>
+              <span id="exp-site-scale-tag" class="pill-tag">1:1 m</span>
+            </div>
+            <div class="stat-grid">
+              <div class="stat-box"><div class="s-lbl">Site Span</div><div id="st-exp-size" class="s-val">240×240m</div></div>
+              <div class="stat-box"><div class="s-lbl">Buildings</div><div id="st-exp-bldg" class="s-val">5</div></div>
+              <div class="stat-box"><div class="s-lbl">Est. Tris</div><div id="st-exp-tris" class="s-val">1.4k</div></div>
+            </div>
+            <div class="col">
+              <label><span>Model Output Scale</span></label>
+              <select id="sel-export-scale">
+                <option value="1:1m" selected>1:1 Real Meters (CAD / SketchUp)</option>
+                <option value="1:500mm">1:500 mm (3D Print Model)</option>
+                <option value="1:1000mm">1:1000 mm (Site Massing Print)</option>
+                <option value="1:2000mm">1:2000 mm (District Print)</option>
+                <option value="1:5000mm">1:5000 mm (City Print)</option>
+              </select>
+            </div>
+            <div class="col">
+              <label><span>Road Width Scale</span><span id="val-road-wscale" class="val-readout">1.0×</span></label>
+              <input id="sl-road-wscale" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+            </div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="ex-topo" type="checkbox" checked /><span>Terrain Mesh</span></label>
+              <label class="chk-row"><input id="ex-skirt" type="checkbox" checked /><span>Solid Plinth</span></label>
+              <label class="chk-row"><input id="ex-bldg" type="checkbox" checked /><span>3D Buildings</span></label>
+              <label class="chk-row"><input id="ex-contours" type="checkbox" checked /><span>Contours</span></label>
+              <label class="chk-row"><input id="ex-site" type="checkbox" checked /><span>Unified Roads/Parks</span></label>
+              <label class="chk-row"><input id="ex-merge-faces" type="checkbox" checked /><span>Clean N-gon Faces</span></label>
+              <label class="chk-row"><input id="ex-shadows" type="checkbox" /><span>Shadow Lines</span></label>
+            </div>
+            <div class="grid-2">
+              <button id="btn-exp-dae" type="button" class="primary">Collada .DAE</button>
+              <button id="btn-exp-dxf3d" type="button" class="accent-soft">3D DXF</button>
+              <button id="btn-exp-obj" type="button">OBJ + MTL</button>
+              <button id="btn-exp-gltf" type="button">glTF 2.0</button>
+              <button id="btn-exp-stl" type="button">Solid STL</button>
+              <button id="btn-exp-dxf2d" type="button">2D Plan DXF</button>
+              <button id="btn-exp-geojson" type="button" style="grid-column:span 2;">GeoJSON FeatureCollection</button>
+            </div>
+            <div class="info-note">
+              <strong>Clean Road Union:</strong> All carriageways and footpaths are boolean-merged via exact signed-distance contours and welded with coplanar face merging — zero stepping stones, overlapping junctions, or stray crossing lines when imported into SketchUp, Blender, or Rhino.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>Graphics & Project File</span></div>
+            <div class="grid-2">
+              <button id="btn-exp-svg" type="button">Vector SVG</button>
+              <button id="btn-exp-png" type="button">High-Res PNG</button>
+              <button id="btn-save-json" type="button">Save Project</button>
+              <button id="btn-import-json" type="button">Open Project</button>
+            </div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="chk-export-frame" type="checkbox" checked /><span>Presentation Frame</span></label>
+              <div class="col">
+                <label><span>Frame Inset</span><span id="val-export-frame-inset" class="val-readout">16 px</span></label>
+                <input id="sl-export-frame-inset" type="range" min="6" max="40" step="2" value="16" />
+              </div>
+            </div>
+            <input id="json-input" type="file" class="hidden-input" accept=".json,.geojson" />
+            <p class="small-note">Project JSON preserves all layers, road widths, solar date, wind data, camera framing, and DEM elevation grid for offline sharing.</p>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Main 3D Viewport -->
+      <main id="viewport" class="mode-orbit">
+        <canvas id="axo-canvas"></canvas>
+
+        <!-- Drag & Drop Overlay -->
+        <div id="drop-overlay">
+          <span>Drop CAD / GIS / Image File</span>
+          <span style="font-size:13px;color:#cbd5e1;font-weight:500;">DXF · GeoJSON · Overpass JSON · OBJ · STL · PNG</span>
+        </div>
+
+        <!-- Network Fetch Spinner -->
+        <div id="viewport-loader">
+          <span class="spinner"></span>
+          <span id="loader-text">Loading...</span>
+          <button id="btn-loader-cancel" type="button" class="btn-sm" style="padding:2px 8px;border-radius:999px;">Cancel</button>
+        </div>
+
+        <!-- Top-Right Live Solar Pill -->
+        <div id="viewport-top-pill">
+          <span id="pill-sun-text">☀ 14:30 · 222° / 46°</span>
+          <button id="pill-sun-play" type="button" title="Animate Solar Arc">▶</button>
+        </div>
+
+        <!-- Floating Cross-Section Profile Drawer -->
+        <div id="section-panel">
+          <div class="section-head">
+            <span id="section-title">Section Profile A–A'</span>
+            <div class="row" style="gap:6px;">
+              <span id="section-stats" class="pill-tag">Max Grade 0%</span>
+              <button id="btn-section-svg" type="button" class="btn-sm">SVG</button>
+              <button id="btn-section-close" type="button" class="icon-btn" title="Close Section">×</button>
+            </div>
+          </div>
+          <canvas id="section-canvas"></canvas>
+        </div>
+
+        <!-- Bottom Center Floating Camera HUD -->
+        <div id="viewport-hud">
+          <button id="hud-mode-orbit" type="button" class="hud-btn active" title="Orbit Drag">Orbit</button>
+          <button id="hud-mode-pan" type="button" class="hud-btn" title="Pan Drag">Pan</button>
+          <span class="hud-sep"></span>
+          <button id="hud-rot-l" type="button" class="hud-btn" title="Rotate Left">⟲</button>
+          <button id="hud-rot-r" type="button" class="hud-btn" title="Rotate Right">⟳</button>
+          <button id="hud-tilt-u" type="button" class="hud-btn" title="Tilt Higher">▲</button>
+          <button id="hud-tilt-d" type="button" class="hud-btn" title="Tilt Lower">▼</button>
+          <span class="hud-sep"></span>
+          <button id="hud-proj-toggle" type="button" class="hud-btn" title="Toggle Isometric / Perspective">Iso</button>
+          <button id="hud-top" type="button" class="hud-btn" title="Top Plan View">Plan</button>
+          <span class="hud-sep"></span>
+          <button id="hud-zoom-out" type="button" class="hud-btn" title="Zoom Out">−</button>
+          <button id="hud-zoom-in" type="button" class="hud-btn" title="Zoom In">+</button>
+          <button id="hud-fit" type="button" class="hud-btn" title="Fit visible layers at this angle">Fit</button>
+          <span class="hud-sep"></span>
+          <span id="hud-stats" class="hud-stats">40° / 32°</span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Paste JSON Modal -->
+  <div id="paste-modal" role="dialog" aria-modal="true" aria-labelledby="paste-modal-title">
+    <div class="modal-card">
+      <h3 id="paste-modal-title">Paste Overpass / GeoJSON / Project JSON</h3>
+      <p>Paste output from Overpass Turbo (make sure your query ends with <code>out geom;</code>), GeoJSON, or a saved AxoCAD project file.</p>
+      <textarea id="paste-textarea" placeholder='{"elements": [...]} or {"type": "FeatureCollection", ...}'></textarea>
+      <div class="row" style="justify-content:flex-end;">
+        <button id="btn-paste-cancel" type="button">Cancel</button>
+        <button id="btn-paste-import" type="button" class="primary">Import JSON</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Message -->
+  <div id="toast"></div>
+
+  <script><!-- AXOCAD_JS --></script>
+</body>
+</html>
