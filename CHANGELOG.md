@@ -1,3 +1,12 @@
+# v1.1 development — geographical intelligence / satellite fusion
+
+- Fuse existing ESA WorldCover 2021 and Impact Observatory 2024 land-cover classifications into the eight existing layers automatically. Preserve mapped footprints and island cutouts; classify vegetation and water only when supported by the supplied datasets.
+- Distinguish agreement, single-source evidence, contradictory cells and unknown/ambiguous cells. Both datasets use Sentinel-2 imagery; agreement is not a calibrated confidence or accuracy percentage. Do not infer private gardens, road widths, buildings, parking, plaza or beach from generic built-up/bare/snow pixels.
+- Trace one mask per semantic class instead of separate masks per source: fewer seams and slivers; preserve a raster antialias exclusion margin at existing mapped edges. Credit contributing datasets and carry class-level evidence and effective sampling resolution in GeoJSON and project data.
+- Recover separate missing building footprints from OpenFreeMap when detailed OSM already contains buildings. Reject occupied or adjacent duplicates, overlaps with mapped roads/paths/water and undersampled or tiny candidates. No satellite-derived fabricated buildings.
+- Added deterministic unit regression for palette decoding, conflicting classifications, provider outage and bounded grid fusion, plus browser cases for partial building recovery, merged satellite areas, masked footprints and north-up alignment.
+- Local unit checks: 9 passed, 1 intentionally skipped (historical byte-equality check). Browser regression requires GitHub Actions; local Chromium installation is incomplete. No stable release or claim of verified live worldwide accuracy.
+
 # v1.1 development — stage 1
 
 - Preserve detailed OSM provider names on cached requests.

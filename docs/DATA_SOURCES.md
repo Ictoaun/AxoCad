@@ -25,3 +25,9 @@ Reviewed 20 December 2026. Data licences and hosted API terms are separate. Thes
 
 ## Release status
 **Not cleared for stable publication yet.** Confirm free-service terms and intended user scale, fix or disable restricted endpoints, complete attribution audit, verify live data response/cancellation and external CAD imports. Record acceptance in the release checklist. Never assume that a technically successful render establishes geographic accuracy or licence compliance.
+
+
+## v1.1 satellite fusion implementation
+The existing no-key satellite-derived products are retained: [Impact Observatory 10m annual data](https://registry.opendata.aws/io-lulc/) and [ESA WorldCover 2021 validation](https://esa-worldcover.s3.amazonaws.com/v200/2021/docs/WorldCover_PVR_V2.0.pdf). Both are categorical products derived from Sentinel-2, not high-resolution RGB imagery or a newly trained AI model. Their source years differ and their errors are correlated. The browser automatically merges vegetation and water evidence; disagreement remains neutral except where mapped geometry already exists. Generic built-up, snow, bare/sparse ground and clouds are not converted into paved areas or greenery without mapped evidence. Native resolution is approximately 10 m; coarser sampling on larger sites and contour subdivision do not increase physical accuracy. Class-level dataset credits and evidence (agreement, single-source or mixed) are recorded on supplemented polygons; these are descriptive, not calibrated per-polygon confidence values. OpenFreeMap building recovery uses existing mapped footprints and a bounded occupancy test, not satellite predictions.
+
+Hosted endpoint terms, live availability and independently labelled geographic accuracy still require verification before a stable release. No new paid service, imagery scraping, key, or dependency is introduced.

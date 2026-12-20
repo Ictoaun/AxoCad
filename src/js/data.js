@@ -260,7 +260,7 @@
           }
           diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
         }else diag.push("OpenFreeMap vector backup unavailable.");
-        if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples");
+        if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
         else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
         if(filters.green||filters.water)try{note.push(addEstimatedCover(result,raster,reqR,shape,filters));}
         catch(error){diag.push("Land-cover processing failed: "+error.message);note.push("Mapped geometry retained.");}

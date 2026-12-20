@@ -190,6 +190,42 @@ try{
  });
  assert(cover.conflict===24&&cover.neutral&&cover.green>0&&cover.water>0&&cover.estimates&&cover.noPaving);
  results.cover=cover;check('satellite fallback provenance, conflicts and unknown paving');
+ const gapRecovery=await page.evaluate(()=>{
+  const R=120,N=24,pt=(x,y)=>({lat:y/111320,lon:x/111320});
+  const building=(id,x,y)=>({type:'way',id,tags:{building:'yes'},geometry:[pt(x,y),pt(x+12,y),pt(x+12,y+12),pt(x,y+12),pt(x,y)]});
+  const primary=parseOSMElements([building(1,-80,-80)],0,0,R);
+  const backup=parseOSMElements([building(2,-80,-80),building(3,50,-80)],0,0,R);
+  for(const l of backup.layers)for(const p of l.primitives){p.sourceIds=['osm','tiles'];p.generalized=true;}
+  const recovered=supplementMissingBuildings(primary,backup,R);
+  const a=new Uint8Array(N*N).fill(1),b=a.slice();
+  for(let y=0;y<N;y++)for(let x=N/2;x<N;x++)b[y*N+x]=0;
+  const fused=fuseClassifications({size:N,classes:a,source:'io'},{size:N,classes:b,source:'esa'});
+  addEstimatedCover(primary,fused,R,'square',ALL_SITE_FILTERS);
+  const green=primary.layers.find(l=>l.kind==='green').primitives;
+  const includes=(p,x,y)=>pointInPoly(x,y,p.points)&&!(p.holes||[]).some(h=>pointInPoly(x,y,h));
+  const covered=(x,y)=>green.some(p=>includes(p,x,y));
+  return {recovered,buildingCount:primary.layers.find(l=>l.kind==='building').primitives.length,
+    greenCount:green.length,agreement:fused.agree,single:fused.single,
+    holes:green.reduce((n,p)=>n+(p.holes||[]).length,0),
+    originalBuildingMasked:!covered(-74*48/R,74*48/R),
+    newBuildingMasked:!covered(56*48/R,74*48/R),
+    noSeam:covered(0,0)&&covered(-1,0)&&covered(1,0),
+    evidence:green.every(p=>p.coverageEvidence==='mixed'&&p.coverageResolutionM===10&&p.sourceIds.includes('io')&&p.sourceIds.includes('esa'))};
+ });
+ assert.equal(gapRecovery.recovered,1);assert.equal(gapRecovery.buildingCount,2);
+ assert(gapRecovery.greenCount>0&&gapRecovery.holes>=2&&gapRecovery.originalBuildingMasked&&gapRecovery.newBuildingMasked&&gapRecovery.noSeam&&gapRecovery.evidence,JSON.stringify(gapRecovery));
+ results.gapRecovery=gapRecovery;check('partial building recovery, satellite provenance seam and mapped exclusion');
+ const northUp=await page.evaluate(()=>{
+  const n=24,classes=new Uint8Array(n*n);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)classes[y*n+x]=y<n/2?2:1;
+  const r=parseOSMElements([],0,0,120);
+  addEstimatedCover(r,fuseClassifications({size:n,classes,source:'io'},null),120,'square',ALL_SITE_FILTERS);
+  const contains=(kind,x,y)=>r.layers.find(l=>l.kind===kind).primitives.some(p=>pointInPoly(x,y,p.points));
+  return contains('water',0,-24)&&!contains('water',0,24)&&contains('green',0,24)&&!contains('green',0,-24);
+ });
+ assert(northUp,'north-up satellite row order must agree with OSM latitude');check('north-up land/water raster alignment');
+
+
  const stress={name:'dense-stress',lat:0,lon:0,radius:500,elements:[]};
  let id=0;const ll=(x,y)=>({lat:y/111320,lon:x/111320});
  for(let y=-450;y<=450;y+=45)for(let x=-450;x<=450;x+=45)stress.elements.push({type:'way',id:++id,tags:{building:'yes',height:'10'},geometry:[ll(x,y),ll(x+18,y),ll(x+18,y+18),ll(x,y+18),ll(x,y)]});

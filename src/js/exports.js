@@ -553,7 +553,7 @@
           if (p.type === "poly" && p.points?.length >= 3) {
             const ring = ensureCCW(p.points).slice().reverse().map(pt=>toCoord(...pt)); ring.push(ring[0]);
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.canopy||p.isBufferedWaterway ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.h ? { height_m: Number((p.h * (state.heightScale || 1) * mps).toFixed(2)), roof_shape: p.roofShape || "flat" } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.canopy||p.isBufferedWaterway ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * (state.heightScale || 1) * mps).toFixed(2)), roof_shape: p.roofShape || "flat" } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
           } else if (p.type === "line") {
@@ -726,36 +726,29 @@
         return {size,classes,source:service==="io"?"io":"esa",provider:service};
       }catch{return null;}
     }
+    // Combine semantic classes, not satellite RGB colours. Both products use
+    // Sentinel-2, so agreement is supporting evidence, not independent accuracy.
     function fuseClassifications(recent,older){
+      const valid=r=>r&&Number.isInteger(r.size)&&r.size>=1&&r.size<=640&&r.classes?.length===r.size*r.size;
+      recent=valid(recent)?recent:null;older=valid(older)?older:null;
       if(!recent&&!older)return null;
       const size=(recent||older).size;
       if(recent&&older&&recent.size!==older.size)throw Error("Incompatible land-cover grids");
       const classes=new Uint8Array(size*size),origin=new Uint8Array(size*size);
-      let conflict=0,agree=0;
+      const summary={agree:0,single:0,conflict:0,waterConflict:0,unknown:0,ambiguous:0};
       for(let i=0;i<classes.length;i++){
         const a=recent?.classes[i]||0,b=older?.classes[i]||0;
-        // A real water/land disagreement is kept neutral unless mapped vector evidence resolves it.
-        if(a&&b&&a!==b&&(a===2||b===2)){conflict++;continue;}
-        if(a&&b&&a===b)agree++;
-        // Exposed natural surface only when both classifiers agree, never infer paving.
-        if(a===4||b===4){
-          if(a===4&&b===4){classes[i]=4;origin[i]=3;}
-          else{classes[i]=(a&&a!==4?a:b&&b!==4?b:3);origin[i]=a&&a!==4?1:b&&b!==4?2:0;}
-        }else{classes[i]=a||b;origin[i]=a?1:b?2:0;}
+        // No guessed grass over built-up land, no guessed sea over dry land.
+        // Bare/sparse terrain, snow and generic built-up cannot identify one
+        // of our eight classes without mapped evidence.
+        if(a&&b&&a!==b){summary.conflict++;if(a===2||b===2)summary.waterConflict++;continue;}
+        const k=a||b;
+        if(!k){summary.unknown++;continue;}
+        if(k!==1&&k!==2){summary.ambiguous++;continue;}
+        classes[i]=k;origin[i]=a&&b?3:a?1:2;
+        if(origin[i]===3)summary.agree++;else summary.single++;
       }
-      // Recover isolated unclassified green pixels only when both sources are
-      // unavailable at that pixel and surrounding pixels strongly agree.
-      if(recent&&older){
-        const copy=classes.slice();
-        for(let y=1;y<size-1;y++)for(let x=1;x<size-1;x++){
-          const i=y*size+x;if(copy[i]||recent.classes[i]||older.classes[i])continue;
-          let votes=0,both=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(dx||dy){
-            const j=i+dy*size+dx;if(copy[j]===1)votes++;
-            if(recent.classes[j]===1&&older.classes[j]===1)both++;
-          }if(votes>=7&&both>=5){classes[i]=1;origin[i]=3;}
-        }
-      }
-      return {size,classes,origin,conflict,agree,sources:[recent?.source,older?.source].filter(Boolean),provider:[recent?.provider,older?.provider].filter(Boolean).join(" + ")};
+      return {size,classes,origin,...summary,sources:[recent?.source,older?.source].filter(Boolean),provider:[recent?.provider,older?.provider].filter(Boolean).join(" + ")};
     }
     async function readFusedCover(lat,lon,radius,signal){
       const io=readClassificationRaster(lat,lon,radius,signal,"io");
@@ -974,22 +967,62 @@
         l.desc=l.primitives.length+" "+({building:"Buildings",road:"Road Network",footpath:"Paths / Cycleways",parking:"Car Parks",plaza:"Paved Areas",green:"Green Spaces",beach:"Beach / Sand Areas",water:"Water Features"}[l.kind])+(supplement?" · "+supplement+" supplementary":"");
       }
     }
+    // Recover whole missing footprints from mapped vector backup, not from
+    // satellite built-up pixels. Reject ambiguous overlaps and tiny fragments.
+    function supplementMissingBuildings(primary,vector,radius){
+      const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
+      if(!layer?.primitives.length||!back?.primitives.length)return 0;
+      const size=768,scale=size/96;
+      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind)),radius,size);
+      const surface=document.createElement("canvas"),ctx=surface.getContext("2d",{willReadFrequently:true});
+      if(!ctx)return 0;
+      const added=[];
+      for(const p of back.primitives){
+        if(p.type!=="poly"||!p.points?.length||!meaningfulSupplement(p,radius,12,1.5))continue;
+        let minX=size,minY=size,maxX=0,maxY=0;
+        for(const [x,y] of p.points){const u=(x+48)*scale,v=(y+48)*scale;minX=Math.min(minX,u);minY=Math.min(minY,v);maxX=Math.max(maxX,u);maxY=Math.max(maxY,v);}
+        const x0=clamp(Math.floor(minX),0,size),y0=clamp(Math.floor(minY),0,size),x1=clamp(Math.ceil(maxX),0,size),y1=clamp(Math.ceil(maxY),0,size);
+        const w=x1-x0,h=y1-y0;if(w<=0||h<=0)continue;
+        // Bound runtime and reject poor-resolution fragments at large site scales.
+        surface.width=w;surface.height=h;ctx.setTransform(scale,0,0,scale,size/2-x0,size/2-y0);
+        ctx.beginPath();
+        for(const ring of [p.points,...(p.holes||[])]){ctx.moveTo(...ring[0]);for(let j=1;j<ring.length;j++)ctx.lineTo(...ring[j]);ctx.closePath();}
+        ctx.fill("evenodd");
+        const pixels=ctx.getImageData(0,0,w,h).data,indices=[];let blocked=false;
+        for(let y=0;y<h&&!blocked;y++)for(let x=0;x<w;x++){
+          if(pixels[(y*w+x)*4+3]<128)continue;
+          const u=x+x0,v=y+y0,idx=v*size+u;
+          indices.push(idx);
+          // One-pixel separation from existing mapped obstacles and other
+          // accepted buildings avoids near-duplicate/generalized footprints.
+          for(let dy=-1;dy<=1&&!blocked;dy++)for(let dx=-1;dx<=1;dx++){
+            const a=u+dx,b=v+dy;
+            if(a>=0&&a<size&&b>=0&&b<size&&occupied[(b*size+a)*4+3]>=64){blocked=true;break;}
+          }
+          if(blocked)break;
+        }
+        if(blocked||indices.length<4)continue;
+        added.push({...p,generalized:true,estimatedHeight:true});
+        for(const idx of indices)occupied[idx*4+3]=255;
+      }
+      if(added.length)layer.primitives=layer.primitives.concat(added);
+      return added.length;
+    }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters){
       if(!vector)return 0;
       const size=640;
       let added=0;
       const islandHoles=primary.layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
       const islands=islandHoles.length?footprintPixels([{primitives:islandHoles}],radius,size):null;
-      // Supplement buildings only when that category is genuinely absent;
-      // missing transport sections can be recovered conservatively below.
-      // map tiles generalize shapes and lack authoritative widths, so mixing
-      // their individual shapes with detailed OSM could create duplicate streets.
+      // Recover missing categories directly, then cross-check partially
+      // populated categories with conservative overlap tests.
       for(const kind of ["building","road","footpath"]){
         const l=primary.layers.find(l=>l.kind===kind);
         if(filters[FILTER_FOR_KIND[kind]]&&!l.primitives.length){
           l.primitives=vector.layers.find(v=>v.kind===kind).primitives.slice();added+=l.primitives.length;
         }
       }
+      if(filters.buildings)added+=supplementMissingBuildings(primary,vector,radius);
       added+=supplementMissingTransport(primary,vector,radius,filters);
       let occupied=footprintPixels(primary.layers,radius,size);
       for(const kind of ["parking","plaza","water","beach","green"]){
@@ -1068,27 +1101,33 @@
       const islands=layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
       const land=islands.length?footprintPixels([{primitives:islands}],radius,size):null;
       let added=0;const providers=new Set();
-      // Work by source and class to retain the source of every inferred polygon.
-      const origins=raster.origin?[1,2,3]:[0];
-      for(const [key,k] of [["green",1],["water",2],["green",4]]){
-        if(!filters[key]||!classes.includes(k)||(k===4&&!raster.origin))continue;
-        const layer=layers.find(l=>l.kind===key);
-        for(const origin of origins){
-          const mask=new Uint8Array(size*size);
-          for(let r=0;r<size;r++)for(let c=0;c<size;c++){
-            const index=r*size+c,alpha=4*index+3,src=Math.floor(r/factor)*n+Math.floor(c/factor);
-            if(occupied[alpha]>=128 || (k===2 && land && land[alpha]>0))continue;
-            if(classes[src]===k&&(!raster.origin||raster.origin[src]===origin))mask[index]=1;
-          }
-          const id=origin===1?"io":origin===2?"esa":raster.source||"esa";
-          const source=origin===3?"Sentinel-2 + ESA WorldCover agreement":SOURCE_CATALOG[id]?.name||"Satellite land cover";
-          const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,8,0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds:origin===3?["io","esa"]:[id],...(k===2?{waterType:"satellite-classified water"}:{fill:k===4?"#c5b69f":"#acc69e"})}));
-          if(!estimates.length)continue;
-          providers.add(source);layer.primitives=estimates.concat(layer.primitives);added+=estimates.length;
+      // Union each semantic class before tracing contours. Splitting by
+      // source created seams, tiny slivers and holes wherever provenance changed.
+      // Credits describe the contributing datasets for the class as a whole.
+      for(const [key,k] of [["green",1],["water",2]]){
+        if(!filters[key]||!classes.includes(k))continue;
+        const layer=layers.find(l=>l.kind===key),mask=new Uint8Array(size*size);
+        const sources=new Set();let agreed=0,single=0;
+        for(let r=0;r<size;r++)for(let c=0;c<size;c++){
+          const index=r*size+c,alpha=4*index+3,src=Math.floor(r/factor)*n+Math.floor(c/factor);
+          // Retain an antialias margin at mapped boundaries, including island holes.
+          if(occupied[alpha]>0 || (k===2 && land && land[alpha]>0) || classes[src]!==k)continue;
+          mask[index]=1;
+          const origin=raster.origin?.[src];
+          if(origin===1||origin===3)sources.add("io");
+          if(origin===2||origin===3)sources.add("esa");
+          if(!origin)sources.add(raster.source||"esa");
+          if(origin===3)agreed++;else single++;
         }
+        const sourceIds=[...sources].filter(id=>Object.hasOwn(SOURCE_CATALOG,id));
+        const source=sourceIds.map(id=>SOURCE_CATALOG[id].name).join(" + ")||"Satellite land cover";
+        const coverageEvidence=agreed&&single?"mixed":agreed?"agreement":"single-source";
+        const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,8,0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
+        if(!estimates.length)continue;
+        providers.add(source);layer.primitives=estimates.concat(layer.primitives);added+=estimates.length;
       }
       updateFusedCounts(result);
-      const conflict=raster.conflict?" "+raster.conflict+" source cells with contradictory water/land evidence were kept neutral unless mapped.":"";
+      const conflict=raster.conflict?" "+raster.conflict+" source cells with contradictory class evidence were kept neutral unless mapped.":"";
       return (added?added+" estimated areas from "+[...providers].join(" and ")+". Estimated water is excluded from flood sources.":"No additional confident satellite land cover found.")+conflict;
     }
 
