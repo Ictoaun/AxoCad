@@ -136,7 +136,8 @@
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
       }
       if(filters.footpaths){
-        add('["footway"~"^(sidewalk|crossing|link|access_aisle)$"][!"highway"]',local,["way"]);
+        add('["footway"][!"highway"]',local,["way"]);
+        add('["cycleway"][!"highway"]',local,["way"]);
         for(const tag of ['["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
           add(tag,local,["way"]);
       }
