@@ -1,0 +1,27 @@
+name: AxoCAD CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and test
+        run: npm test
+      - name: Check initial baseline reconstruction
+        if: github.sha == 'a6cda068af21aceb50341879f78717551dc67678'
+        run: CHECK_BASELINE=1 npm test
+      - name: Upload standalone HTML
+        uses: actions/upload-artifact@v4
+        with:
+          name: AxoCAD-standalone
+          path: dist/AxoCAD.html
+          if-no-files-found: error
