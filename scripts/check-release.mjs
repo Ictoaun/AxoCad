@@ -1,0 +1,12 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {version}=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+const {TAG:tag,CHANNEL:channel,GITHUB_REF:ref}=process.env;
+assert.match(version,/^\d+\.\d+\.\d+$/);
+const escaped=version.replaceAll('.','\\.');
+const suffix={stable:'',development:'-rc\\.[1-9]\\d*',experimental:'-exp\\.[1-9]\\d*'};
+assert(Object.hasOwn(suffix,channel),'Unknown release channel');
+assert.match(tag??'',new RegExp('^v'+escaped+suffix[channel]+'$'));
+if(channel==='stable')assert.equal(ref,'refs/heads/main','Stable release must be built from main');
+else assert(ref?.startsWith('refs/heads/'),'Release must be built from a branch');
+console.log('Validated release candidate',tag,ref);

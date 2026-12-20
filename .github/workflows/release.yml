@@ -1,0 +1,90 @@
+name: AxoCad release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        required: true
+        options:
+          - development
+          - experimental
+          - stable
+        description: Release channel (all releases initially remain drafts)
+      tag:
+        type: string
+        required: true
+        description: e.g. v1.0.0, v1.0.0-rc.1 or v1.0.0-exp.1
+permissions:
+  contents: read
+concurrency:
+  group: axocad-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Validate tag, channel and branch
+        env:
+          TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+        run: node scripts/check-release.mjs
+      - run: npm ci
+      - run: npm test
+      - run: git diff --exit-code -- dist/AxoCAD.html
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - name: Build checksummed asset
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir release
+          cp dist/AxoCAD.html "release/AxoCad-$TAG.html"
+          cp CHANGELOG.md docs/DATA_SOURCES.md docs/QUALITY_GATES.md test-results/browser-report.json release/
+          (cd release && sha256sum "AxoCad-$TAG.html" > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-test-evidence
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: warn
+  draft:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release
+      - name: Create draft only; owner reviews before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing overwrite."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; refusing overwrite."
+            exit 1
+          fi
+          flags=(--draft)
+          if [[ "$CHANNEL" != stable ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "AxoCad $TAG" "${flags[@]}" --notes "Automated checks passed for $GITHUB_SHA. Review QUALITY_GATES.md, DATA_SOURCES.md and browser-report.json and complete manual sign-off before publishing. Never distribute survey-grade claims."

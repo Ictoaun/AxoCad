@@ -1,31 +1,45 @@
-name: AxoCAD CI
+name: AxoCad CI
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: axocad-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build and test
+          cache: npm
+      - run: npm ci
+      - name: Build and unit tests (includes immutable baseline)
         run: npm test
-      - name: Check baseline reconstruction when source is unchanged
-        run: |
-          if git diff --quiet a6cda068af21aceb50341879f78717551dc67678 HEAD -- src scripts; then
-            CHECK_BASELINE=1 npm test
-          fi
-      - name: Upload standalone HTML
+      - name: Verify tracked standalone artifact
+        run: git diff --exit-code -- dist/AxoCAD.html
+      - name: Install pinned Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Offline browser, visual and geographical regression
+        run: npm run test:browser
+      - name: Upload test evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: AxoCAD-standalone
+          name: AxoCad-test-evidence
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Upload verified standalone HTML
+        uses: actions/upload-artifact@v4
+        with:
+          name: AxoCad-standalone
           path: dist/AxoCAD.html
+          retention-days: 14
           if-no-files-found: error

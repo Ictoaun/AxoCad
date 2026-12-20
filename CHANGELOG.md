@@ -1,3 +1,16 @@
+# AxoCad v1.0.0 (development)
+
+## Development preparation (20 December 2026)
+- Pinned Playwright and lockfile; real Chromium regression suite for standalone offline app, all eight layers, callout group drag and saved project, six overlays, finite meshes and eight export formats.
+- Added five attributed real OSM partial fixtures, synthetic metric and antimeridian cases, coast-direction, raster conflict and dense-site benchmarks.
+- Added same-browser immutable baseline visual comparison, screenshots, machine-readable benchmark evidence and CI artifact upload with reproducible build gate.
+- Added manual draft release workflow for stable, development and experimental channels; checksum, candidate report and release acceptance checklist.
+- Added source/licensing register and documented known release blockers. No paid service or application runtime changes; original baseline and existing app distribution preserved byte-for-byte relative to the development head.
+
+- Standardised application branding and package version.
+- Expanded rural path retrieval to include standalone footway and cycleway tags, matching the existing classifier.
+- Preserved the original Atlas Contour baseline and all eight layers.
+
 # AxoCAD Atlas Contour — changelog
 20 December 2026 · Successor to Atlas Fusion
 
