@@ -1,3 +1,9 @@
+# AxoCad v1.0.0 (development)
+
+- Standardised application branding and package version.
+- Expanded rural path retrieval to include standalone footway and cycleway tags, matching the existing classifier.
+- Preserved the original Atlas Contour baseline and all eight layers.
+
 # AxoCAD Atlas Contour — changelog
 20 December 2026 · Successor to Atlas Fusion
 
