@@ -78,7 +78,7 @@
       green: {
         landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
         natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
-        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover",
         leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
         garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment",
@@ -106,7 +106,7 @@
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
-      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
+      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|byway_open_to_all_traffic)$/.test(t.designation)));
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
@@ -143,6 +143,7 @@
       }
       if(filters.green){
         add('["crop"][!"building"]',context);
+        add('["landuse"="forest"]["leaf_type"]',wide);
         add('["natural"~"^(tree|shrub)$"]',box(radiusM+18),["node"]);
         add('["natural"~"^(tree_row|hedge)$"]',box(radiusM+18),["way"]);
         add('["barrier"="hedge"]',box(radiusM+10),["way"]);
@@ -210,7 +211,7 @@
       const start=performance.now();
       setFetchingUI(true,"Gathering site data from multiple sources…");
       try{
-        let elements=fresh?cached.elements:null,src=fresh?"Cache":"",lastErr="No complete OSM response";
+        let elements=fresh?cached.elements:null,src=fresh?(cached.source||"OSM")+" (cached)":"",lastErr="No complete OSM response";
         // Bound total detailed-vector retrieval. A healthy regional source is tried first.
         for(const light of [false,true]){
           if(elements||!current())break;
@@ -275,7 +276,7 @@
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
-          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster});
+          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster,source:fresh?cached.source:src});
         }
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
