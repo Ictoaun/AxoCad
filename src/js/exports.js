@@ -601,11 +601,14 @@
       }
       const gap=Math.round(100*(total-covered)/total);
       const estimates=[];
+      const sources=getSceneSourceIds(layers).map(id=>SOURCE_CATALOG[id].name||id);
+      const approximate=layers.reduce((n,l)=>n+l.primitives.filter(p=>p.estimatedCover||p.estimatedWidth||p.generalized).length,0);
       if(layers.some(l=>l.kind==="water" && l.primitives.some(p=>p.estimatedWidth)))estimates.push("channel widths");
       if(layers.some(l=>l.kind==="green" && l.primitives.some(p=>p.estimatedWidth)))estimates.push("canopy or hedge widths");
       return "Selected features cover about "+(100-gap)+"% of the tile ("+Math.round(100*mappedCount/total)+"% detailed mapped, "+Math.round(100*(covered-mappedCount)/total)+"% supplementary / estimated cover)."+
         (gap?" Unclassified ground remains neutral.":"")+
-        (estimates.length?" Some "+estimates.join(" and ")+" are estimated.":"");
+        (estimates.length?" Some "+estimates.join(" and ")+" are estimated.":"")+
+        " Quality: "+approximate+" approximate features. Sources: "+(sources.join(", ")||"not recorded")+". Coverage is not an accuracy score.";
     }
 
     // Terrascope WMS uses a colour map. Only accept known, opaque class colours.
