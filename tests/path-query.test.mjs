@@ -1,0 +1,16 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const source=readFileSync(new URL('../src/js/data.js',import.meta.url),'utf8');
+const section=source.slice(source.indexOf('const coverRules ='),source.indexOf('function getOverpassMirrors'));
+const context={longitudeIntervals:(w,e)=>[[w,e]]};
+runInNewContext(section+'\nthis.query=buildOverpassQuery; this.classify=classifySite;',context);
+test('standalone path tags are retrieved and classified',()=>{
+ const q=context.query(52.6,-1.1,500,{footpaths:true});
+ for(const key of ['footway','cycleway']){
+  assert.ok(q.includes('["'+key+'"][!"highway"]'));
+  assert.equal(context.classify({[key]:'yes'}).isFootpath,true);
+ }
+ assert.equal(context.classify({highway:'residential',cycleway:'lane'}).isRoad,true);
+});
