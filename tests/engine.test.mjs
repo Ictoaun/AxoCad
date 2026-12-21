@@ -76,3 +76,18 @@ test('building mesh retains level roof on slopes and invalidates on relief and h
   t.reliefScale=2;const b=mesh();assert.notEqual(b,a);
   p.h=9;assert.notEqual(mesh(),b);
 });
+test('adaptive mesh respects ridges, diagonal, exact mode and same-range DEM replacement',()=>{
+  const c=app(),t=c.state.terrain;
+  const heights=Array.from({length:65*65},(_,i)=>Math.floor(i/65)+i%65);
+  Object.assign(t,{enabled:true,heightsM:heights,gridSize:65,minM:0,reliefScale:1});
+  const m=c.getTerrainMesh(5,false);
+  assert.equal(m.step,8);assert.equal(m.indices.length,384);
+  assert.equal(c.getTerrainMesh(5,false),m);
+  assert.equal(c.getTerrainMesh(5,true).step,1);
+  t.heightsM=heights.slice();t.heightsM[1]+=80;
+  const fine=c.getTerrainMesh(5,false);
+  assert.equal(fine.step,1);
+  assert.deepEqual(Array.from(fine.indices.slice(0,6)),[0,1,66,0,66,65]);
+  t.heightsM=heights;c.state.projection='persp';
+  assert.equal(c.getTerrainMesh(5,false).step,1);
+});

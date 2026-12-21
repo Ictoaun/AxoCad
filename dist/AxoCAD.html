@@ -1915,6 +1915,7 @@
     }
 
     function invalidateTerrainCaches() {
+      terrainFrame=null;drapedTextureCache=null;
       cachedContours = [];
       cachedSlopeData = null;
       cachedHydro = null;
@@ -3750,7 +3751,8 @@
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
     function getDrapedTexture(base,buckets,theme,analysis){
-      const size=512,styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
+      const size=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+      const styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
       if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
@@ -3916,6 +3918,101 @@
       }
       const order=(a,b)=>a.avgD-b.avgD;
       return {walls:walls.sort(order),roofs:roofs.sort(order)};
+    }
+    // Fast path for the live textured surface. Vector passes, wireframes and
+    // all downloads continue to use the full grid and exact source polygons.
+    let terrainGeometry=null,terrainFrame=null;
+    function terrainStride(t,pixelsPerSlab,exact=false){
+      if(exact||state.projection==="persp"||!t.heightsM||!t.enabled)return 1;
+      const N=t.gridSize, last=N-1, heights=t.heightsM;
+      const scale=Math.abs(t.reliefScale??1)*pixelsPerSlab/getMetersPerSlab();
+      let best=1;
+      // Coarse faces are unions of fine triangles with the same diagonal.
+      // The maximum difference between the two planes occurs at a fine node.
+      for(let step=2;step<=8&&last%step===0&&last/step>=8;step*=2){
+        let error=terrainGeometry.errors.get(step);
+        if(error===undefined){
+          error=0;
+          for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+            const i=Math.min(last-step,x-x%step),j=Math.min(last-step,y-y%step);
+            const u=(x-i)/step,v=(y-j)/step,k=j*N+i;
+            const a=heights[k],b=heights[k+step],d=heights[k+step*N],c=heights[k+step*(N+1)];
+            const z=u>=v?a+(b-a)*u+(c-b)*v:a+(d-a)*v+(c-d)*u;
+            error=Math.max(error,Math.abs(z-heights[y*N+x]));
+          }
+          terrainGeometry.errors.set(step,error);
+        }
+        if(error*scale>.32)break;
+        best=step;
+      }
+      return best;
+    }
+
+    function getTerrainMesh(pixelsPerSlab,exact){
+      const t=state.terrain, N=t.gridSize;
+      const key=[N,t.enabled,t.minM,t.reliefScale,state.siteRadiusM].join("|");
+      if(!terrainGeometry||terrainGeometry.key!==key||terrainGeometry.heights!==t.heightsM){
+        terrainGeometry={key,heights:t.heightsM,errors:new Map()};
+      }
+      const step=terrainStride(t,pixelsPerSlab,exact);
+      if(terrainGeometry.mesh?.step===step)return terrainGeometry.mesh;
+      const last=(N-1)/step,n=last+1;
+      const xyz=new Float32Array(n*n*3),indices=new Uint32Array(6*last*last);
+      let j=0;
+      for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+        const i=y*n+x;
+        xyz[3*i]=100*x/last-50;
+        xyz[3*i+1]=100*y/last-50;
+        xyz[3*i+2]=gridNodeSlabZ(y*step,x*step);
+        if(x===last||y===last)continue;
+        indices[j++]=i;indices[j++]=i+1;indices[j++]=i+n+1;
+        indices[j++]=i;indices[j++]=i+n+1;indices[j++]=i+n;
+      }
+      return terrainGeometry.mesh={step,n,xyz,indices};
+    }
+
+    function paintCanvasTerrain(pen,mesh,texture,project){
+      const {n,xyz,indices}=mesh,count=indices.length/3;
+      const depth=new Float64Array(count),order=new Uint32Array(count);
+      const points=new Array(n*n),uv=new Array(n*n),scale=(texture.size-1)/(n-1);
+      for(let i=0;i<points.length;i++){
+        points[i]=project(xyz[i*3],xyz[i*3+1],xyz[i*3+2]);
+        uv[i]=[(i%n)*scale,Math.floor(i/n)*scale];
+      }
+      for(let i=0;i<count;i++){
+        order[i]=i;
+        depth[i]=points[indices[i*3]].depth+points[indices[i*3+1]].depth+points[indices[i*3+2]].depth;
+      }
+      order.sort((a,b)=>depth[a]-depth[b]);
+      for(const i of order){
+        const a=indices[i*3],b=indices[i*3+1],c=indices[i*3+2];
+        drawTexturedTri(pen,texture.tex,texture.size,points[a],points[b],points[c],uv[a],uv[b],uv[c]);
+      }
+    }
+
+    function paintTerrainPreview(target,texture,project,view){
+      const {W,H,dpr,cx,cy,unitScale,analysisVisible}=view;
+      const mesh=getTerrainMesh(unitScale*dpr,analysisVisible);
+      renderStats.terrainFaces=mesh.indices.length/3;
+      renderStats.terrainStride=mesh.step;
+      const width=canvas.width,height=canvas.height;
+      const key=[width,height,W,H,dpr,cx,cy,unitScale,state.yaw,state.pitch,state.projection,
+        state.perspFov,cachedTerrainTexKey,texture.key].join("|");
+      if(terrainFrame?.key===key&&terrainFrame.mesh===mesh&&terrainFrame.source===texture.tex){
+        renderStats.terrainReuses++;
+      }else{
+        const surface=terrainFrame?.surface||document.createElement("canvas");
+        // Never add a full-size backing store for an unusually large viewport.
+        if(width*height>4194304){terrainFrame=null;paintCanvasTerrain(target,mesh,texture,project);return;}
+        if(surface.width!==width||surface.height!==height){surface.width=width;surface.height=height;}
+        const pen=surface.getContext("2d");
+        if(!pen){paintCanvasTerrain(target,mesh,texture,project);return;}
+        pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,W,H);
+        paintCanvasTerrain(pen,mesh,texture,project);
+        terrainFrame={mesh,key,source:texture.tex,surface};
+      }
+      target.save();target.setTransform(1,0,0,1,0,0);
+      target.drawImage(terrainFrame.surface,0,0);target.restore();
     }
     // =========================================================================
     // 5. 3D PROJECTION, ROOFS, TRIANGULATION & ARCHITECTURAL RENDERER
@@ -4209,7 +4306,9 @@
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
       const exporting=isSvg||!!exportOpts;
-      const vectorDrape=exporting||state.siteRadiusM>500||state.zoom>1.6;
+      // For distant large sites, rasterise the exact road unions at a
+      // higher resolution instead of splitting every polygon at every cell.
+      const vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2000;
       const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
@@ -4468,52 +4567,57 @@
         }
 
         if (showMesh || draped) {
-          const quads = [];
-          for (let r = 0; r < N - 1; r++) {
-            const y0 = -50 + r * cell, y1 = y0 + cell;
-            for (let c = 0; c < N - 1; c++) {
-              const x0 = -50 + c * cell, x1 = x0 + cell;
-              const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
-              const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
-              quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
-            }
-          }
-          const faces=[];
-          for(const q of quads){
-            for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
-              const pts=ids.map(i=>q.pts[i]);
-              faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
-            }
-          }
-          faces.sort((a,b)=>a.depth-b.depth);
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
           const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
-          for(const f of faces){
-            const q=f.q;
-            if(showMesh||texture){
-              if(texture){
-                const uvs=(texture.size-1)/(N-1);
-                const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
-                drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]));
-              }else{
-                const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
-                const fill=rgbToHex(r,g,b);
-                drawPolyPath(f.pts,fill,fill,0.35);
+          if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
+            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
+          }else{
+            if(!exporting){renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
+            const quads = [];
+            for (let r = 0; r < N - 1; r++) {
+              const y0 = -50 + r * cell, y1 = y0 + cell;
+              for (let c = 0; c < N - 1; c++) {
+                const x0 = -50 + c * cell, x1 = x0 + cell;
+                const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
+                const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
+                quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
               }
-              if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
             }
-            const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
-            if(pieces)for(const item of pieces){
-              const {layer,p,poly}=item;
-              const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
-              if(!fill)continue;
-              const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
-              const opacity=clamp(Number(layer.opacity??1),0,1);
-              if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
-              else{targetCtx.save();targetCtx.globalAlpha=opacity;}
-              drawPolyPath(pts,fill,opacity>=0.99&&!fill.startsWith("rgba")?fill:null,opacity>=0.99&&!fill.startsWith("rgba")?0.20:0);
-              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+            const faces=[];
+            for(const q of quads){
+              for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
+                const pts=ids.map(i=>q.pts[i]);
+                faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
+              }
+            }
+            faces.sort((a,b)=>a.depth-b.depth);
+            for(const f of faces){
+              const q=f.q;
+              if(showMesh||texture){
+                if(texture){
+                  const uvs=(texture.size-1)/(N-1);
+                  const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
+                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]));
+                }else{
+                  const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
+                  const fill=rgbToHex(r,g,b);
+                  drawPolyPath(f.pts,fill,fill,0.35);
+                }
+                if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
+              }
+              const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
+              if(pieces)for(const item of pieces){
+                const {layer,p,poly}=item;
+                const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
+                if(!fill)continue;
+                const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
+                const opacity=clamp(Number(layer.opacity??1),0,1);
+                if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
+                else{targetCtx.save();targetCtx.globalAlpha=opacity;}
+                drawPolyPath(pts,fill,opacity>=0.99&&!fill.startsWith("rgba")?fill:null,opacity>=0.99&&!fill.startsWith("rgba")?0.20:0);
+                if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+              }
             }
           }
         }

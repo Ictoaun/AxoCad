@@ -290,7 +290,9 @@
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
       const exporting=isSvg||!!exportOpts;
-      const vectorDrape=exporting||state.siteRadiusM>500||state.zoom>1.6;
+      // For distant large sites, rasterise the exact road unions at a
+      // higher resolution instead of splitting every polygon at every cell.
+      const vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2000;
       const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
@@ -549,52 +551,57 @@
         }
 
         if (showMesh || draped) {
-          const quads = [];
-          for (let r = 0; r < N - 1; r++) {
-            const y0 = -50 + r * cell, y1 = y0 + cell;
-            for (let c = 0; c < N - 1; c++) {
-              const x0 = -50 + c * cell, x1 = x0 + cell;
-              const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
-              const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
-              quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
-            }
-          }
-          const faces=[];
-          for(const q of quads){
-            for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
-              const pts=ids.map(i=>q.pts[i]);
-              faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
-            }
-          }
-          faces.sort((a,b)=>a.depth-b.depth);
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
           const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
-          for(const f of faces){
-            const q=f.q;
-            if(showMesh||texture){
-              if(texture){
-                const uvs=(texture.size-1)/(N-1);
-                const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
-                drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]));
-              }else{
-                const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
-                const fill=rgbToHex(r,g,b);
-                drawPolyPath(f.pts,fill,fill,0.35);
+          if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
+            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
+          }else{
+            if(!exporting){renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
+            const quads = [];
+            for (let r = 0; r < N - 1; r++) {
+              const y0 = -50 + r * cell, y1 = y0 + cell;
+              for (let c = 0; c < N - 1; c++) {
+                const x0 = -50 + c * cell, x1 = x0 + cell;
+                const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
+                const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
+                quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
               }
-              if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
             }
-            const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
-            if(pieces)for(const item of pieces){
-              const {layer,p,poly}=item;
-              const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
-              if(!fill)continue;
-              const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
-              const opacity=clamp(Number(layer.opacity??1),0,1);
-              if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
-              else{targetCtx.save();targetCtx.globalAlpha=opacity;}
-              drawPolyPath(pts,fill,opacity>=0.99&&!fill.startsWith("rgba")?fill:null,opacity>=0.99&&!fill.startsWith("rgba")?0.20:0);
-              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+            const faces=[];
+            for(const q of quads){
+              for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
+                const pts=ids.map(i=>q.pts[i]);
+                faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
+              }
+            }
+            faces.sort((a,b)=>a.depth-b.depth);
+            for(const f of faces){
+              const q=f.q;
+              if(showMesh||texture){
+                if(texture){
+                  const uvs=(texture.size-1)/(N-1);
+                  const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
+                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]));
+                }else{
+                  const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
+                  const fill=rgbToHex(r,g,b);
+                  drawPolyPath(f.pts,fill,fill,0.35);
+                }
+                if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
+              }
+              const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
+              if(pieces)for(const item of pieces){
+                const {layer,p,poly}=item;
+                const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
+                if(!fill)continue;
+                const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
+                const opacity=clamp(Number(layer.opacity??1),0,1);
+                if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
+                else{targetCtx.save();targetCtx.globalAlpha=opacity;}
+                drawPolyPath(pts,fill,opacity>=0.99&&!fill.startsWith("rgba")?fill:null,opacity>=0.99&&!fill.startsWith("rgba")?0.20:0);
+                if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+              }
             }
           }
         }

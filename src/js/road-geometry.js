@@ -626,7 +626,8 @@
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
     function getDrapedTexture(base,buckets,theme,analysis){
-      const size=512,styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
+      const size=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+      const styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
       if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
