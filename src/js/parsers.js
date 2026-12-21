@@ -184,8 +184,8 @@
       const cell=span/(G-1);
       const mask=banks.length?footprintPixels([{primitives:banks.filter(p=>p.type==="poly").map(p=>({...p,holes:[]}))}],radiusM,G):null;
       const mapped=(x,y)=>{
-        const col=clamp(Math.floor((x+48)*G/96),0,G-1),row=clamp(Math.floor((y+48)*G/96),0,G-1);
-        return mask && mask[4*(row*G+col)+3]>96;
+        const col=Math.floor((x+48)*G/96),row=Math.floor((y+48)*G/96);
+        return mask && col>=0&&col<G&&row>=0&&row<G&&mask[4*(row*G+col)+3]>96;
       };
       const segs=[];
       let estimatedWidth=false;
@@ -216,8 +216,21 @@
       for(let i=0;i<G;i++){
         field[i]=field[(G-1)*G+i]=field[i*G]=field[i*G+G-1]=1;
       }
-      if(mask)for(let i=0;i<field.length;i++){
-        if(field[i]<0 && mapped(min+(i%G)*cell,min+Math.floor(i/G)*cell))field[i]=cell*0.08;
+      if(mask){
+        const islands=banks.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
+        const land=islands.length?footprintPixels([{primitives:islands}],radiusM,G):null;
+        for(let i=0;i<field.length;i++){
+          if(field[i]>=0)continue;
+          const x=min+(i%G)*cell,y=min+Math.floor(i/G)*cell;
+          const col=Math.floor((x+48)*G/96),row=Math.floor((y+48)*G/96);
+          if(land&&col>=0&&col<G&&row>=0&&row<G&&land[4*(row*G+col)+3]>0){
+            field[i]=cell*0.08;continue;
+          }
+          // Keep an overlap of one lattice cell at bank transitions. This
+          // avoids two separately traced contours meeting with a dry seam.
+          if(mapped(x,y)&&mapped(x-cell,y)&&mapped(x+cell,y)&&mapped(x,y-cell)&&mapped(x,y+cell))
+            field[i]=cell*0.08;
+        }
       }
       const loops=extractSDFContours(field,G,min,span);
       const plate=buildClipPolygon(48,shape);
@@ -533,14 +546,14 @@
           else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
           else if (isWaterL && f.water) addPolyline(pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
           else if (isBeach && f.beaches && closed) addArea(ring, null, beaches, { surfaceType: t.natural || t.landuse || "beach" });
-          else if (isFootpathArea && closed && f.footpaths) addArea(ring, null, footpathAreas, { areaKind: "footpath" });
-          else if (isRoadArea && closed && f.roads) addArea(ring, null, roadAreas, { areaKind: "road" });
+          else if (isFootpathArea && closed && f.footpaths) addArea(ring, null, footpathAreas, { areaKind: "footpath", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
+          else if (isRoadArea && closed && f.roads) addArea(ring, null, roadAreas, { areaKind: "road", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
           else if (isParking && f.parking && closed) addArea(ring, null, parking);
           else if (isPlaza && closed && f.plazas) addArea(ring, null, plazas);
           else if (isGreen && closed && f.green) addArea(ring, null, green, { fill: getGreenSpaceFill(t) });
 
-          else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, w: 0.55 });
-          else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
+          else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: 0.55 });
+          else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
         } else if (el.type === "relation" && Array.isArray(el.members)) {
           const outers = stitchRelationRings(el.members, "outer");
           const inners = stitchRelationRings(el.members, "inner").filter(r => r.closed).map(r => r.pts);
@@ -553,8 +566,8 @@
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
             else if (isBeach && f.beaches && closed) addArea(pts, myInners, beaches, { surfaceType: t.natural || t.landuse || "beach" });
-            else if (isFootpathArea && f.footpaths && closed) addArea(pts, myInners, footpathAreas, { areaKind: "footpath" });
-            else if (isRoadArea && f.roads && closed) addArea(pts, myInners, roadAreas, { areaKind: "road" });
+            else if (isFootpathArea && f.footpaths && closed) addArea(pts, myInners, footpathAreas, { areaKind: "footpath", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
+            else if (isRoadArea && f.roads && closed) addArea(pts, myInners, roadAreas, { areaKind: "road", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
             else if (isParking && f.parking && closed) addArea(pts, myInners, parking);
             else if (isPlaza && closed && f.plazas) addArea(pts, myInners, plazas);
             else if (isGreen && closed && f.green) addArea(pts, myInners, green, { fill: getGreenSpaceFill(t) });

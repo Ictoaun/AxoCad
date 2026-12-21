@@ -1,3 +1,4 @@
+import {waterChecks} from './water-checks.mjs';
 import {rendererChecks} from './renderer-checks.mjs';
 import {workerChecks} from './worker-checks.mjs';
 import assert from 'node:assert/strict';
@@ -289,6 +290,10 @@ try{
  if(results.renderer.active)check('WebGL 2 visual comparison'+(results.renderer.loss?' and context loss':''));
  else console.log('SKIP WebGL 2 context unavailable');
  await gpuPage.close();
+ const waterPage=await open('dist/AxoCAD.html');
+ results.waterReliability=await waterChecks(waterPage,out);
+ await waterPage.close();
+ check('Nairn source fusion, clipping, estuary seams, bridge and island safeguards, worker and export parity');
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{
