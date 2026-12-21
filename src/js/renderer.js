@@ -196,20 +196,25 @@
       return { walls, roofs };
     }
 
-    function project3D(x, y, z) {
+    // Calculate trigonometry once for a frame, including perspective views.
+    function cameraProjector() {
       const yawRad = (state.yaw * Math.PI) / 180, cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
-      const rx = x * cosY - y * sinY, ry = x * sinY + y * cosY;
       const pRad = (clamp(state.pitch ?? 32, 4, 89.5) * Math.PI) / 180, sinP = Math.sin(pRad), cosP = Math.cos(pRad);
-      let px = rx, py = ry * sinP - z * cosP, depth = ry * cosP + z * sinP;
-      if (state.projection === "mil") { py = ry * 0.72 - z; depth = ry * 0.72 + z * 0.69; }
-      else if (state.projection === "dim") { py = ry * sinP * 0.8 - z * Math.max(0.45, cosP * 1.04); }
-      else if (state.projection === "persp") {
-        const fovDist = Math.max(105, 250 / clamp(state.perspFov || 1.0, 0.35, 2.2));
-        const s = fovDist / Math.max(22, fovDist - Math.min(fovDist - 22, depth));
-        px *= s; py *= s;
-      }
-      return { x: px, y: py, depth };
+      const mode=state.projection;
+      const fovDist=Math.max(105,250/clamp(state.perspFov||1,0.35,2.2));
+      return (x,y,z)=>{
+        const rx=x*cosY-y*sinY, ry=x*sinY+y*cosY;
+        let px=rx,py=ry*sinP-z*cosP,depth=ry*cosP+z*sinP;
+        if(mode==="mil"){py=ry*.72-z;depth=ry*.72+z*.69;}
+        else if(mode==="dim")py=ry*sinP*.8-z*Math.max(.45,cosP*1.04);
+        else if(mode==="persp"){
+          const scale=fovDist/Math.max(22,fovDist-Math.min(fovDist-22,depth));
+          px*=scale;py*=scale;
+        }
+        return {x:px,y:py,depth};
+      };
     }
+    function project3D(x,y,z){return cameraProjector()(x,y,z);}
 
     function pickScaleMeters(radiusM, unitScale) {
       if (!Number.isFinite(radiusM) || radiusM <= 0) return null;
@@ -313,7 +318,8 @@
       const zMidOffset = project3D(0, 0, zMaxTotal / 2 + (draped ? terrainMidZ : 0)).y * unitScale;
       const cy = H / 2 + state.panY - zMidOffset;
 
-      const toScreen = (x, y, z) => { const p = project3D(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
+      const project=cameraProjector();
+      const toScreen = (x, y, z) => { const p = project(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
       const drawLine = (p1, p2, stroke, width = 1, dash = []) => {
         if (isSvg) {
           const da = dash.length ? ` stroke-dasharray="${dash.join(",")}"` : "";
@@ -653,31 +659,27 @@
       // Helper for Instant Cast Shadows
       const renderCastShadows = (bldgLayer, zBase) => {
         if (!state.showShadows || state.shadowMode !== "instant" || !state.extrude || sun.altDeg <= 2.5 || sunVec[2] <= 0.04) return;
-        const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
-        const invZ = 1 / sunVec[2], hScale = state.heightScale || 1, shadowPolys = [];
-        bldgLayer.primitives.forEach(p => {
-          if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
-          const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
-          const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);
-          if (cr.length >= 3) shadowPolys.push(cr);
-          for (let i = 0; i < p.points.length; i++) {
-            const j = (i + 1) % p.points.length, a = p.points[i], b = p.points[j];
-            const cq = clipPolygonToConvex(ensureCCW([[a[0] + sBot[0], a[1] + sBot[1]], [b[0] + sBot[0], b[1] + sBot[1]], [b[0] + sTop[0], b[1] + sTop[1]], [a[0] + sTop[0], a[1] + sTop[1]]]), plateClip);
-            if (cq.length >= 3) shadowPolys.push(cq);
+        const shadowPieces=getShadowGeometry(bldgLayer,sunVec,draped);
+        if(!shadowPieces.length)return;
+        const drawPieces=target=>{
+          for(const data of shadowPieces){
+            let i=0;
+            while(i<data.length){
+              const count=data[i++],points=new Array(count);
+              for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]+0.14);
+              drawPolyPath(points,theme.shadowColor,null,0,target);
+            }
           }
-        });
-        if (!shadowPolys.length) return;
-        const shadowPieces=draped?shadowPolys.flatMap(poly=>triangulatePolygonWithHoles(poly,[]).flatMap(tri=>clipPolyToTerrainGrid(ensureCCW(tri),state.terrain.gridSize))):shadowPolys;
+        };
         const alpha = clamp(state.shadowOpacity ?? 0.28, 0.08, 0.78);
         if (isSvg) {
           svgCollector.push(`<g opacity="${alpha.toFixed(2)}">`);
-          shadowPieces.forEach(pts => drawPolyPath(pts.map(pt => toScreen(pt[0], pt[1], zBase + (draped ? sampleTerrainSlabZ(pt[0], pt[1]) : 0) + 0.14)), theme.shadowColor, null, 0));
+          drawPieces(null);
           svgCollector.push(`</g>`);
         } else {
           if (shadowCanvas.width !== Math.round(W * dpr) || shadowCanvas.height !== Math.round(H * dpr)) { shadowCanvas.width = Math.round(W * dpr); shadowCanvas.height = Math.round(H * dpr); }
           shadowCtx.setTransform(dpr, 0, 0, dpr, 0, 0); shadowCtx.clearRect(0, 0, W, H);
-          shadowPieces.forEach(pts => drawPolyPath(pts.map(pt => toScreen(pt[0], pt[1], zBase + (draped ? sampleTerrainSlabZ(pt[0], pt[1]) : 0) + 0.14)), theme.shadowColor, null, 0, shadowCtx));
+          drawPieces(shadowCtx);
           targetCtx.save(); targetCtx.globalAlpha = alpha; targetCtx.setTransform(1, 0, 0, 1, 0, 0); targetCtx.drawImage(shadowCanvas, 0, 0); targetCtx.restore(); targetCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
       };
@@ -766,7 +768,7 @@
           const dOf = p => {
               if (p.type !== "poly" || !p.points?.length) return -99999;
               let sx = 0, sy = 0; p.points.forEach(pt => { sx += pt[0]; sy += pt[1]; });
-              return project3D(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
+              return project(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
             };
           sorted = sorted.map(p=>({p,d:dOf(p)})).sort((a,b)=>a.d-b.d).map(entry=>entry.p);
         }

@@ -86,3 +86,50 @@
       const order=(a,b)=>a.avgD-b.avgD;
       return {walls:walls.sort(order),roofs:roofs.sort(order)};
     }
+
+    // Instant shadows can intersect thousands of grid faces. Cache in world
+    // space so orbit, zoom and callout changes require projection only.
+    const shadowGeometry=new WeakMap();
+    function getShadowGeometry(bldgLayer,sunVec,draped){
+      const t=state.terrain,dem=draped?t.heightsM:null;
+      const key=[...sunVec,state.heightScale,state.siteRadiusM,t.gridSize,t.reliefScale,
+        bldgLayer.primitives.length].join("|");
+      const previous=shadowGeometry.get(bldgLayer.primitives);
+      if(previous?.key===key&&previous.dem===dem)return previous.chunks;
+      const PLATE=50,chunks=[];
+      let buffer=[],length=0;
+      const flush=()=>{
+        if(!buffer.length)return;
+        length+=buffer.length;
+        chunks.push(new Float64Array(buffer));buffer=[];
+      };
+      const pack=poly=>{
+        buffer.push(poly.length);
+        for(const [x,y] of poly)buffer.push(x,y,draped?sampleTerrainSlabZ(x,y):0);
+        if(buffer.length>8192)flush();
+      };
+      const append=poly=>{
+        if(!draped)return pack(poly);
+        for(const tri of triangulatePolygonWithHoles(poly,[])){
+          for(const piece of clipPolyToTerrainGrid(ensureCCW(tri),t.gridSize))pack(piece);
+        }
+      };
+      const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      const invZ = 1 / sunVec[2], hScale = state.heightScale || 1;
+      bldgLayer.primitives.forEach(p => {
+        if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
+        const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
+        const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
+        const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);
+        if (cr.length >= 3) append(cr);
+        for (let i = 0; i < p.points.length; i++) {
+          const j = (i + 1) % p.points.length, a = p.points[i], b = p.points[j];
+          const cq = clipPolygonToConvex(ensureCCW([[a[0] + sBot[0], a[1] + sBot[1]], [b[0] + sBot[0], b[1] + sBot[1]], [b[0] + sTop[0], b[1] + sTop[1]], [a[0] + sTop[0], a[1] + sTop[1]]]), plateClip);
+          if (cq.length >= 3) append(cq);
+        }
+      });
+      flush();
+      if(length<=1048576)shadowGeometry.set(bldgLayer.primitives,{key,dem,chunks});
+      else shadowGeometry.delete(bldgLayer.primitives);
+      return chunks;
+    }

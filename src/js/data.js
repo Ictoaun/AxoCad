@@ -301,8 +301,7 @@
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
-        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
-        fitDrawing();
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
         setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);

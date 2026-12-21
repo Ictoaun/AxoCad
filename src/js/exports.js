@@ -1164,8 +1164,9 @@
       const base=explodedTerrainBase(),top=drape?0:base+Math.max(0,layers.length-1)*state.explosion*0.8;
       const relief=drape?(state.terrain.maxM-state.terrain.minM)*state.terrain.reliefScale/getMetersPerSlab():0;
       let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      const project=cameraProjector();
       const include=(x,y,z)=>{
-        const p=project3D(x,y,z);
+        const p=project(x,y,z);
         x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);
       };
       for(const x of [-50,50])for(const y of [-50,50])for(const z of [0,top+relief])include(x,y,z);

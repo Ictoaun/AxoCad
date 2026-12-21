@@ -3924,6 +3924,53 @@
       const order=(a,b)=>a.avgD-b.avgD;
       return {walls:walls.sort(order),roofs:roofs.sort(order)};
     }
+
+    // Instant shadows can intersect thousands of grid faces. Cache in world
+    // space so orbit, zoom and callout changes require projection only.
+    const shadowGeometry=new WeakMap();
+    function getShadowGeometry(bldgLayer,sunVec,draped){
+      const t=state.terrain,dem=draped?t.heightsM:null;
+      const key=[...sunVec,state.heightScale,state.siteRadiusM,t.gridSize,t.reliefScale,
+        bldgLayer.primitives.length].join("|");
+      const previous=shadowGeometry.get(bldgLayer.primitives);
+      if(previous?.key===key&&previous.dem===dem)return previous.chunks;
+      const PLATE=50,chunks=[];
+      let buffer=[],length=0;
+      const flush=()=>{
+        if(!buffer.length)return;
+        length+=buffer.length;
+        chunks.push(new Float64Array(buffer));buffer=[];
+      };
+      const pack=poly=>{
+        buffer.push(poly.length);
+        for(const [x,y] of poly)buffer.push(x,y,draped?sampleTerrainSlabZ(x,y):0);
+        if(buffer.length>8192)flush();
+      };
+      const append=poly=>{
+        if(!draped)return pack(poly);
+        for(const tri of triangulatePolygonWithHoles(poly,[])){
+          for(const piece of clipPolyToTerrainGrid(ensureCCW(tri),t.gridSize))pack(piece);
+        }
+      };
+      const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      const invZ = 1 / sunVec[2], hScale = state.heightScale || 1;
+      bldgLayer.primitives.forEach(p => {
+        if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
+        const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
+        const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
+        const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);
+        if (cr.length >= 3) append(cr);
+        for (let i = 0; i < p.points.length; i++) {
+          const j = (i + 1) % p.points.length, a = p.points[i], b = p.points[j];
+          const cq = clipPolygonToConvex(ensureCCW([[a[0] + sBot[0], a[1] + sBot[1]], [b[0] + sBot[0], b[1] + sBot[1]], [b[0] + sTop[0], b[1] + sTop[1]], [a[0] + sTop[0], a[1] + sTop[1]]]), plateClip);
+          if (cq.length >= 3) append(cq);
+        }
+      });
+      flush();
+      if(length<=1048576)shadowGeometry.set(bldgLayer.primitives,{key,dem,chunks});
+      else shadowGeometry.delete(bldgLayer.primitives);
+      return chunks;
+    }
     // This option is local to the running viewer. A project cannot turn on
     // WebGL or alter the receiving machine's rendering preferences.
     let terrainGPU=null, preferGPU=false;
@@ -4342,20 +4389,25 @@
       return { walls, roofs };
     }
 
-    function project3D(x, y, z) {
+    // Calculate trigonometry once for a frame, including perspective views.
+    function cameraProjector() {
       const yawRad = (state.yaw * Math.PI) / 180, cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
-      const rx = x * cosY - y * sinY, ry = x * sinY + y * cosY;
       const pRad = (clamp(state.pitch ?? 32, 4, 89.5) * Math.PI) / 180, sinP = Math.sin(pRad), cosP = Math.cos(pRad);
-      let px = rx, py = ry * sinP - z * cosP, depth = ry * cosP + z * sinP;
-      if (state.projection === "mil") { py = ry * 0.72 - z; depth = ry * 0.72 + z * 0.69; }
-      else if (state.projection === "dim") { py = ry * sinP * 0.8 - z * Math.max(0.45, cosP * 1.04); }
-      else if (state.projection === "persp") {
-        const fovDist = Math.max(105, 250 / clamp(state.perspFov || 1.0, 0.35, 2.2));
-        const s = fovDist / Math.max(22, fovDist - Math.min(fovDist - 22, depth));
-        px *= s; py *= s;
-      }
-      return { x: px, y: py, depth };
+      const mode=state.projection;
+      const fovDist=Math.max(105,250/clamp(state.perspFov||1,0.35,2.2));
+      return (x,y,z)=>{
+        const rx=x*cosY-y*sinY, ry=x*sinY+y*cosY;
+        let px=rx,py=ry*sinP-z*cosP,depth=ry*cosP+z*sinP;
+        if(mode==="mil"){py=ry*.72-z;depth=ry*.72+z*.69;}
+        else if(mode==="dim")py=ry*sinP*.8-z*Math.max(.45,cosP*1.04);
+        else if(mode==="persp"){
+          const scale=fovDist/Math.max(22,fovDist-Math.min(fovDist-22,depth));
+          px*=scale;py*=scale;
+        }
+        return {x:px,y:py,depth};
+      };
     }
+    function project3D(x,y,z){return cameraProjector()(x,y,z);}
 
     function pickScaleMeters(radiusM, unitScale) {
       if (!Number.isFinite(radiusM) || radiusM <= 0) return null;
@@ -4459,7 +4511,8 @@
       const zMidOffset = project3D(0, 0, zMaxTotal / 2 + (draped ? terrainMidZ : 0)).y * unitScale;
       const cy = H / 2 + state.panY - zMidOffset;
 
-      const toScreen = (x, y, z) => { const p = project3D(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
+      const project=cameraProjector();
+      const toScreen = (x, y, z) => { const p = project(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
       const drawLine = (p1, p2, stroke, width = 1, dash = []) => {
         if (isSvg) {
           const da = dash.length ? ` stroke-dasharray="${dash.join(",")}"` : "";
@@ -4799,31 +4852,27 @@
       // Helper for Instant Cast Shadows
       const renderCastShadows = (bldgLayer, zBase) => {
         if (!state.showShadows || state.shadowMode !== "instant" || !state.extrude || sun.altDeg <= 2.5 || sunVec[2] <= 0.04) return;
-        const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
-        const invZ = 1 / sunVec[2], hScale = state.heightScale || 1, shadowPolys = [];
-        bldgLayer.primitives.forEach(p => {
-          if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
-          const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
-          const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);
-          if (cr.length >= 3) shadowPolys.push(cr);
-          for (let i = 0; i < p.points.length; i++) {
-            const j = (i + 1) % p.points.length, a = p.points[i], b = p.points[j];
-            const cq = clipPolygonToConvex(ensureCCW([[a[0] + sBot[0], a[1] + sBot[1]], [b[0] + sBot[0], b[1] + sBot[1]], [b[0] + sTop[0], b[1] + sTop[1]], [a[0] + sTop[0], a[1] + sTop[1]]]), plateClip);
-            if (cq.length >= 3) shadowPolys.push(cq);
+        const shadowPieces=getShadowGeometry(bldgLayer,sunVec,draped);
+        if(!shadowPieces.length)return;
+        const drawPieces=target=>{
+          for(const data of shadowPieces){
+            let i=0;
+            while(i<data.length){
+              const count=data[i++],points=new Array(count);
+              for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]+0.14);
+              drawPolyPath(points,theme.shadowColor,null,0,target);
+            }
           }
-        });
-        if (!shadowPolys.length) return;
-        const shadowPieces=draped?shadowPolys.flatMap(poly=>triangulatePolygonWithHoles(poly,[]).flatMap(tri=>clipPolyToTerrainGrid(ensureCCW(tri),state.terrain.gridSize))):shadowPolys;
+        };
         const alpha = clamp(state.shadowOpacity ?? 0.28, 0.08, 0.78);
         if (isSvg) {
           svgCollector.push(`<g opacity="${alpha.toFixed(2)}">`);
-          shadowPieces.forEach(pts => drawPolyPath(pts.map(pt => toScreen(pt[0], pt[1], zBase + (draped ? sampleTerrainSlabZ(pt[0], pt[1]) : 0) + 0.14)), theme.shadowColor, null, 0));
+          drawPieces(null);
           svgCollector.push(`</g>`);
         } else {
           if (shadowCanvas.width !== Math.round(W * dpr) || shadowCanvas.height !== Math.round(H * dpr)) { shadowCanvas.width = Math.round(W * dpr); shadowCanvas.height = Math.round(H * dpr); }
           shadowCtx.setTransform(dpr, 0, 0, dpr, 0, 0); shadowCtx.clearRect(0, 0, W, H);
-          shadowPieces.forEach(pts => drawPolyPath(pts.map(pt => toScreen(pt[0], pt[1], zBase + (draped ? sampleTerrainSlabZ(pt[0], pt[1]) : 0) + 0.14)), theme.shadowColor, null, 0, shadowCtx));
+          drawPieces(shadowCtx);
           targetCtx.save(); targetCtx.globalAlpha = alpha; targetCtx.setTransform(1, 0, 0, 1, 0, 0); targetCtx.drawImage(shadowCanvas, 0, 0); targetCtx.restore(); targetCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
       };
@@ -4912,7 +4961,7 @@
           const dOf = p => {
               if (p.type !== "poly" || !p.points?.length) return -99999;
               let sx = 0, sy = 0; p.points.forEach(pt => { sx += pt[0]; sy += pt[1]; });
-              return project3D(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
+              return project(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
             };
           sorted = sorted.map(p=>({p,d:dOf(p)})).sort((a,b)=>a.d-b.d).map(entry=>entry.p);
         }
@@ -6734,8 +6783,9 @@
       const base=explodedTerrainBase(),top=drape?0:base+Math.max(0,layers.length-1)*state.explosion*0.8;
       const relief=drape?(state.terrain.maxM-state.terrain.minM)*state.terrain.reliefScale/getMetersPerSlab():0;
       let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      const project=cameraProjector();
       const include=(x,y,z)=>{
-        const p=project3D(x,y,z);
+        const p=project(x,y,z);
         x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);
       };
       for(const x of [-50,50])for(const y of [-50,50])for(const z of [0,top+relief])include(x,y,z);
@@ -6951,7 +7001,8 @@
       if (meta.resetTerrain) { resetTerrainForNewSite(); state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; }
       invalidateTerrainCaches(); invalidateRoadCache();
       docNameEl.textContent = state.docName;
-      updateLayerList(); syncControlsFromState(); renderScene();
+      updateLayerList(); syncControlsFromState();
+      if(meta.fit)fitDrawing();else renderScene();
     }
 
     function normalizeLayersBounds(layers,physicalHeights=false) {
@@ -8349,8 +8400,7 @@
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
-        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
-        fitDrawing();
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
         setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);

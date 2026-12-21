@@ -104,3 +104,15 @@ test('standalone worker source executes the same parser and streams ordered batc
   assert.equal(messages.length,5);
   assert.deepEqual(JSON.stringify(messages.slice(1,-1).flatMap(m=>m.items)),JSON.stringify(c.parseOSMElements(...args).layers[5].primitives));
 });
+test('instant shadows reuse terrain intersections across camera changes, invalidating for sun and grid changes',()=>{
+  const c=app(),l={primitives:[{type:'poly',points:[[0,0],[6,0],[6,6],[0,6]],h:3}]};
+  Object.assign(c.state.terrain,{enabled:true,gridSize:5,minM:0,heightsM:Array(25).fill(1)});
+  const a=c.getShadowGeometry(l,[1,1,1],true);
+  assert.ok(a.length&&a[0].every(Number.isFinite));
+  c.state.yaw=57;
+  assert.equal(c.getShadowGeometry(l,[1,1,1],true),a);
+  c.state.terrain.heightsM=Array(25).fill(2);
+  const b=c.getShadowGeometry(l,[1,1,1],true);
+  assert.notEqual(b,a);
+  assert.notEqual(c.getShadowGeometry(l,[1,0,1],true),b);
+});

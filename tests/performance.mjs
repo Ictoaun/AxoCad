@@ -3,6 +3,9 @@ import {writeFile, mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {unlink} from 'node:fs/promises';
 
 // Same workload on the unmodified v1.2 standalone and each candidate.
 // No network, synthetic terrain and geometry. CDP GC is outside timed regions.
@@ -35,7 +38,7 @@ async function measure(browser,file,side){
   const heap=async()=>{
     await cdp.send('HeapProfiler.collectGarbage');
     const stats=await cdp.send('Runtime.getHeapUsage');
-    return Math.round(stats.usedSize/1024);
+    return {js:stats.usedSize,backing:stats.backingStorageSize??null};
   };
   const initialKiB=await heap();
   const values=await page.evaluate(elements=>{
@@ -64,7 +67,20 @@ async function measure(browser,file,side){
     return {features:elements.length,buildings:parsed.counts.buildings,parseMs,loadMs,flatMs,gridMs,firstDrapeMs,orbitMs,repeatMs,windMs,
       windSum:wind.reduce((s,x)=>s+x,0),centerM:sampleTerrainM(0,0),size:[canvas.width,canvas.height]};
   },district(side));
-  values.heapKiB=(await heap())-initialKiB;
+  const retained=await heap();
+  values.heapKiB=Math.round((retained.js-initialKiB.js)/1024);
+  values.backingKiB=retained.backing===null?null:Math.round((retained.backing-initialKiB.backing)/1024);
+  // Isolate the default shadow workload from the memory reading above.
+  values.shadowMs=await page.evaluate(()=>{
+    Object.assign(state,{showShadows:true,sunReal:false,sunManualAz:215,sunManualAlt:38});
+    renderScene();
+    const times=[];
+    for(let i=0;i<5;i++){
+      state.yaw++;
+      const t=performance.now();renderScene();times.push(performance.now()-t);
+    }
+    return times.sort((a,b)=>a-b)[2];
+  });
   assert.equal(values.buildings,side*side);
   assert.ok(values.orbitMs<2000&&values.firstDrapeMs<30000&&Number.isFinite(values.windSum));
   assert.deepEqual(errors,[]);
@@ -72,16 +88,70 @@ async function measure(browser,file,side){
   return values;
 }
 
+async function largeSite(browser){
+  const page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
+  await page.route(/^https?:/,r=>r.abort());
+  await page.goto(pathToFileURL(resolve('dist/AxoCAD.html')).href);
+  const result=await page.evaluate(async elements=>{
+    const t=performance.now(),batches=[];
+    const site=await prepareSiteGeometry([elements,0,0,500,'square'],new AbortController().signal,n=>batches.push(n));
+    const workerMs=performance.now()-t;
+    Object.assign(state,{showShadows:false,explosion:0,zoom:1});
+    replaceSceneLayers(site.layers,'Large test',{siteRadiusM:500,resetTerrain:true});
+    const loadMs=performance.now()-t,N=65;
+    finalizeTerrainGrid(Array.from({length:N*N},(_,i)=>40+Math.sin(i%N*.3)*22),N,'Stress','custom');
+    Object.assign(state.terrain,{enabled:true,drape:true,showContours:false,showMesh:true});
+    renderScene();const first=performance.now();
+    const built=renderStats.buildingsBuilt;
+    for(let i=0;i<3;i++){state.yaw+=3;renderScene();}
+    const orbitMs=(performance.now()-first)/3,rebuilt=renderStats.buildingsBuilt-built;
+    state.explosion=25;
+    fitDrawing();const svg=[];renderScene(svg);
+    return {buildings:site.counts.buildings,features:elements.length,batches:batches.length,
+      workerMs,loadMs,orbitMs,rebuilt,svg:svg.length>4096&&!/NaN|Infinity/.test(svg.join(''))};
+  },district(64));
+  await page.close();
+  console.log('STRESS',JSON.stringify(result));
+  assert.ok(result.buildings===4096&&result.batches>=11&&result.svg&&result.rebuilt===0);
+  assert.ok(result.loadMs<15000&&result.orbitMs<2500);
+  return result;
+}
+
+// The PR checkout is shallow. Fetch the immutable v1.2 commit only on the
+// project's own PR runner. Local benchmarks accept one or more HTML paths.
+const files=process.argv.slice(2);
+const paired=!files.length&&process.env.GITHUB_REPOSITORY==='Ictoaun/AxoCad'&&process.env.GITHUB_EVENT_NAME==='pull_request';
+const prior='test-results/reference-v1.2.html';
+await mkdir('test-results',{recursive:true});
+if(paired){
+  const sha='720f7a645efca18c5d8794d2fadcbd790a297731';
+  execFileSync('git',['fetch','--quiet','--no-tags','--depth=1','origin',sha]);
+  const html=execFileSync('git',['show',sha+':dist/AxoCAD.html']);
+  assert.equal(createHash('sha256').update(html).digest('hex'),'c6df7ff50889ebc50ac834db9920bf1025f18a25da1e698446396bd203bd57e0');
+  await writeFile(prior,html);files.push(prior,'dist/AxoCAD.html');
+}
+if(!files.length)files.push('dist/AxoCAD.html');
 const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE});
 try{
   const report={browser:browser.version(),samples:[]};
-  const files=process.argv.slice(2);
-  if(!files.length)files.push('dist/AxoCAD.html');
   for(let n=0;n<3;n++)for(const file of n%2?[...files].reverse():files){
     const sample={file,...await measure(browser,file,32)};
     report.samples.push(sample);
     console.log('BENCH',JSON.stringify(sample));
   }
-  await mkdir('test-results',{recursive:true});
+  if(paired){
+    const median=(file,k)=>report.samples.filter(s=>s.file===file).map(s=>s[k]).sort((a,b)=>a-b)[1];
+    for(const sample of report.samples){
+      assert.equal(sample.centerM,report.samples[0].centerM);
+      assert.equal(sample.windSum,report.samples[0].windSum);
+    }
+    for(const k of ['orbitMs','repeatMs','flatMs','loadMs','firstDrapeMs']){
+      assert.ok(median(files[1],k)<median(prior,k)*1.5+5,'paired regression in '+k);
+    }
+  }
+  report.stress=await largeSite(browser);
   await writeFile('test-results/performance.json',JSON.stringify(report,null,2)+'\n');
-} finally {await browser.close();}
+} finally {
+  if(paired)await unlink(prior);
+  await browser.close();
+}
