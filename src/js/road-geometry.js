@@ -493,11 +493,11 @@
           // needs no box or face intersections. Never merge across a ridge.
           const contained=minX>=x0&&maxX<=x1&&minY>=y0&&maxY<=y1;
           const lower=y0-x0;
-          if(contained&&polyCCW.every(q=>q[1]-q[0]<=lower) ||
-             contained&&polyCCW.every(q=>q[1]-q[0]>=lower)){
+          const upperFace=contained&&polyCCW.every(q=>q[1]-q[0]<=lower);
+          if(upperFace||(contained&&polyCCW.every(q=>q[1]-q[0]>=lower))){
             const p=polyCCW.slice();
             if(Math.abs(signedPolyArea(p))>1e-6){
-              p.faceId=2*(r*(gridSize-1)+c)+(p.every(q=>q[1]-q[0]<=lower)?0:1);
+              p.faceId=2*(r*(gridSize-1)+c)+(upperFace?0:1);
               pieces.push(p);
             }
             continue;
@@ -518,7 +518,7 @@
     }
 
     // Grid-conforming geometry shared by the viewport, SVG and CAD exporters.
-    const buildingDatumCache=new WeakMap(), physicalDatumCache=new WeakMap();
+    const buildingDatumCache=new WeakMap();
     let groundBucketCache=null;
     function calloutGutter(w){return Math.min(270,Math.max(125,w*0.24));}
     function explodedTerrainBase(){
@@ -544,14 +544,31 @@
       return ts.sort((a,b)=>a-b).filter((t,i,s)=>i===0||t-s[i-1]>1e-8).map(t=>[a[0]+dx*t,a[1]+dy*t]);
     }
     function terrainBuildingDatum(p,physical=false){
-      const cache=physical?physicalDatumCache:buildingDatumCache,t=state.terrain,old=cache.get(p);
-      if(old&&old.heights===t.heightsM&&old.relief===t.reliefScale&&old.radius===state.siteRadiusM)return old;
-      let min=Infinity,max=-Infinity;
-      const scan=q=>{const z=physical?sampleTerrainPhysicalSlabZ(...q):sampleTerrainSlabZ(...q);min=Math.min(min,z);max=Math.max(max,z);};
-      for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
-      if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
-      const result={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,heights:t.heightsM,relief:t.reliefScale,radius:state.siteRadiusM};
-      cache.set(p,result);return result;
+      const t=state.terrain;
+      let datum=buildingDatumCache.get(p);
+      if(!datum||datum.heights!==t.heightsM||datum.radius!==state.siteRadiusM||
+        datum.points!==p.points||datum.holes!==p.holes||datum.grid!==t.gridSize){
+        // Physical extrema are independent of visual exaggeration. Compute
+        // once and share with solar, wind, section, viewport and CAD consumers.
+        let min=Infinity,max=-Infinity;
+        const scan=q=>{
+          const z=sampleTerrainPhysicalSlabZ(q[0],q[1]);
+          min=Math.min(min,z);max=Math.max(max,z);
+        };
+        for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
+        if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
+        datum={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,
+          heights:t.heightsM,radius:state.siteRadiusM,points:p.points,holes:p.holes,grid:t.gridSize};
+        buildingDatumCache.set(p,datum);
+      }
+      if(physical)return datum;
+      const scale=t.enabled?(t.reliefScale??1):0;
+      if(datum.scale!==scale){
+        datum.scale=scale;
+        const a=datum.min*scale,b=datum.max*scale;
+        datum.display={min:Math.min(a,b),max:Math.max(a,b)};
+      }
+      return datum.display;
     }
     function conformBuildingWalls(walls,p){
       if((p.minH||0)>0.05)return;
@@ -631,6 +648,7 @@
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
       if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
+      if(!pen)return null;
       if(base)pen.drawImage(base.tex,0,0,size,size);
       const scale=(size-1)/100;pen.setTransform(scale,0,0,scale,(size-1)/2,(size-1)/2);
       const trace=ring=>{if(!ring?.length)return;pen.moveTo(...ring[0]);for(let i=1;i<ring.length;i++)pen.lineTo(...ring[i]);pen.closePath();};

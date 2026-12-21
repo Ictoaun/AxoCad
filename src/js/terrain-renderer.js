@@ -4,7 +4,7 @@
     function terrainStride(t,pixelsPerSlab,exact=false){
       if(exact||state.projection==="persp"||!t.heightsM||!t.enabled)return 1;
       const N=t.gridSize, last=N-1, heights=t.heightsM;
-      const scale=Math.abs(t.reliefScale??1)*pixelsPerSlab/getMetersPerSlab();
+      const scale=Math.abs(t.reliefScale??1)*pixelsPerSlab*(state.projection==="dim"?1.04:1)/getMetersPerSlab();
       let best=1;
       // Coarse faces are unions of fine triangles with the same diagonal.
       // The maximum difference between the two planes occurs at a fine node.

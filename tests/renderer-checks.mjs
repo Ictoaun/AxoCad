@@ -69,6 +69,30 @@ export async function rendererChecks(page,out){
     }finally{HTMLCanvasElement.prototype.getContext=old;}
   });
   assert.ok(fallback);
+  const resolution=await page.evaluate(()=>{
+    const N=65;
+    finalizeTerrainGrid(Array.from({length:N*N},(_,i)=>Math.floor(i/N)),N,'Planar ramp','custom');
+    state.zoom=.7;renderScene();
+    const reduced=renderStats.terrainFaces;
+    const topo=buildUnified3DExportData().groups.find(g=>g.name==='Topography');
+    state.analysisOverlay='slope';renderScene();
+    const analysis=renderStats.terrainFaces;
+    state.analysisOverlay='none';
+    const old=HTMLCanvasElement.prototype.getContext;
+    let recovered=false;
+    try{
+      drapedTextureCache=null;
+      HTMLCanvasElement.prototype.getContext=function(type,...args){
+        if(type==='2d'&&this.width===512&&this.height===512)return null;
+        return old.call(this,type,...args);
+      };
+      renderScene();
+      recovered=groundBucketCache.buckets.ready&&renderStats.terrainFaces===8192;
+    }finally{HTMLCanvasElement.prototype.getContext=old;}
+    return {reduced,full:topo.tris.length,analysis,recovered};
+  });
+  assert.deepEqual(resolution,{reduced:128,full:8192,analysis:8192,recovered:true});
+  comparison.resolution=resolution;
   const shortPath=await page.evaluate(()=>{
     state.terrain.enabled=false;
     const path=state.layers.find(l=>l.kind==='footpath');

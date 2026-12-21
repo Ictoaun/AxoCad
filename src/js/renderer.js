@@ -297,11 +297,10 @@
       const exporting=isSvg||!!exportOpts;
       if(!exporting){
         renderStats.terrainFaces=0;renderStats.terrainStride=1;
-        if(!state.terrain.enabled&&state.analysisOverlay==="none")setTerrainBackend("Canvas");
       }
       // For distant large sites, rasterise the exact road unions at a
       // higher resolution instead of splitting every polygon at every cell.
-      const vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2000;
+      let vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2500;
       const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
@@ -523,7 +522,7 @@
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
-      if(!exporting&&!analysisVisible&&(!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
+      if(!exporting&&!analysisVisible&&(!state.terrain.enabled||!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
       if ((state.terrain.enabled && state.terrain.heightsM) || analysisVisible) {
         const t = state.terrain, N = t.gridSize, cell = 100 / (N - 1);
         const showMesh = t.showMesh || state.analysisOverlay !== "none" || (state.showShadows && state.shadowMode !== "instant");
@@ -564,7 +563,17 @@
         if (showMesh || draped) {
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
-          const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
+          let texture=baseTexture;
+          if(!vectorDrape&&drapedBuckets){
+            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible);
+            if(!texture){
+              // A memory-constrained browser can reject a large plan canvas.
+              // Retain all mapped ground by taking the exact vector path.
+              vectorDrape=true;
+              prepareGroundFaces(drapedBuckets,N,true);
+              texture=baseTexture;
+            }
+          }
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
             paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
           }else{

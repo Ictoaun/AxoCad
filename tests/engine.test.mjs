@@ -116,3 +116,13 @@ test('instant shadows reuse terrain intersections across camera changes, invalid
   assert.notEqual(b,a);
   assert.notEqual(c.getShadowGeometry(l,[1,0,1],true),b);
 });
+test('changing exaggeration keeps the physical datum and avoids re-clipping the same building',()=>{
+  const c=app(),p={points:[[-12,-12],[10,-12],[10,10],[-12,10]],h:5};
+  Object.assign(c.state.terrain,{enabled:true,gridSize:3,minM:0,reliefScale:1,heightsM:[0,0,0,0,18,0,0,0,0]});
+  const real=c.terrainBuildingDatum(p,true).max;
+  assert.equal(real,18/c.getMetersPerSlab());
+  c.state.terrain.reliefScale=3;
+  assert.equal(c.terrainBuildingDatum(p).max,3*real);
+  assert.equal(c.terrainBuildingDatum(p,true).max,real);
+  assert.equal(c.stats.clippedFeatures,1);
+});

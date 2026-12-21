@@ -3623,11 +3623,11 @@
           // needs no box or face intersections. Never merge across a ridge.
           const contained=minX>=x0&&maxX<=x1&&minY>=y0&&maxY<=y1;
           const lower=y0-x0;
-          if(contained&&polyCCW.every(q=>q[1]-q[0]<=lower) ||
-             contained&&polyCCW.every(q=>q[1]-q[0]>=lower)){
+          const upperFace=contained&&polyCCW.every(q=>q[1]-q[0]<=lower);
+          if(upperFace||(contained&&polyCCW.every(q=>q[1]-q[0]>=lower))){
             const p=polyCCW.slice();
             if(Math.abs(signedPolyArea(p))>1e-6){
-              p.faceId=2*(r*(gridSize-1)+c)+(p.every(q=>q[1]-q[0]<=lower)?0:1);
+              p.faceId=2*(r*(gridSize-1)+c)+(upperFace?0:1);
               pieces.push(p);
             }
             continue;
@@ -3648,7 +3648,7 @@
     }
 
     // Grid-conforming geometry shared by the viewport, SVG and CAD exporters.
-    const buildingDatumCache=new WeakMap(), physicalDatumCache=new WeakMap();
+    const buildingDatumCache=new WeakMap();
     let groundBucketCache=null;
     function calloutGutter(w){return Math.min(270,Math.max(125,w*0.24));}
     function explodedTerrainBase(){
@@ -3674,14 +3674,31 @@
       return ts.sort((a,b)=>a-b).filter((t,i,s)=>i===0||t-s[i-1]>1e-8).map(t=>[a[0]+dx*t,a[1]+dy*t]);
     }
     function terrainBuildingDatum(p,physical=false){
-      const cache=physical?physicalDatumCache:buildingDatumCache,t=state.terrain,old=cache.get(p);
-      if(old&&old.heights===t.heightsM&&old.relief===t.reliefScale&&old.radius===state.siteRadiusM)return old;
-      let min=Infinity,max=-Infinity;
-      const scan=q=>{const z=physical?sampleTerrainPhysicalSlabZ(...q):sampleTerrainSlabZ(...q);min=Math.min(min,z);max=Math.max(max,z);};
-      for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
-      if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
-      const result={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,heights:t.heightsM,relief:t.reliefScale,radius:state.siteRadiusM};
-      cache.set(p,result);return result;
+      const t=state.terrain;
+      let datum=buildingDatumCache.get(p);
+      if(!datum||datum.heights!==t.heightsM||datum.radius!==state.siteRadiusM||
+        datum.points!==p.points||datum.holes!==p.holes||datum.grid!==t.gridSize){
+        // Physical extrema are independent of visual exaggeration. Compute
+        // once and share with solar, wind, section, viewport and CAD consumers.
+        let min=Infinity,max=-Infinity;
+        const scan=q=>{
+          const z=sampleTerrainPhysicalSlabZ(q[0],q[1]);
+          min=Math.min(min,z);max=Math.max(max,z);
+        };
+        for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
+        if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
+        datum={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,
+          heights:t.heightsM,radius:state.siteRadiusM,points:p.points,holes:p.holes,grid:t.gridSize};
+        buildingDatumCache.set(p,datum);
+      }
+      if(physical)return datum;
+      const scale=t.enabled?(t.reliefScale??1):0;
+      if(datum.scale!==scale){
+        datum.scale=scale;
+        const a=datum.min*scale,b=datum.max*scale;
+        datum.display={min:Math.min(a,b),max:Math.max(a,b)};
+      }
+      return datum.display;
     }
     function conformBuildingWalls(walls,p){
       if((p.minH||0)>0.05)return;
@@ -3761,6 +3778,7 @@
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
       if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
+      if(!pen)return null;
       if(base)pen.drawImage(base.tex,0,0,size,size);
       const scale=(size-1)/100;pen.setTransform(scale,0,0,scale,(size-1)/2,(size-1)/2);
       const trace=ring=>{if(!ring?.length)return;pen.moveTo(...ring[0]);for(let i=1;i<ring.length;i++)pen.lineTo(...ring[i]);pen.closePath();};
@@ -3854,7 +3872,7 @@
       const all=[];
       for(let i=0;i<items.length;i++){
         const b=items[i];
-        maxTop=Math.max(maxTop,b.baseZ+b.h);
+        if(Number.isFinite(b.baseZ))maxTop=Math.max(maxTop,b.baseZ+b.h);
         const x0=cell(b.minX),x1=cell(b.maxX),y0=cell(b.minY),y1=cell(b.maxY);
         if((x1-x0+1)*(y1-y0+1)>64){all.push(i);continue;}
         for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)bins[y*n+x].push(i);
@@ -4097,7 +4115,7 @@
     function terrainStride(t,pixelsPerSlab,exact=false){
       if(exact||state.projection==="persp"||!t.heightsM||!t.enabled)return 1;
       const N=t.gridSize, last=N-1, heights=t.heightsM;
-      const scale=Math.abs(t.reliefScale??1)*pixelsPerSlab/getMetersPerSlab();
+      const scale=Math.abs(t.reliefScale??1)*pixelsPerSlab*(state.projection==="dim"?1.04:1)/getMetersPerSlab();
       let best=1;
       // Coarse faces are unions of fine triangles with the same diagonal.
       // The maximum difference between the two planes occurs at a fine node.
@@ -4490,11 +4508,10 @@
       const exporting=isSvg||!!exportOpts;
       if(!exporting){
         renderStats.terrainFaces=0;renderStats.terrainStride=1;
-        if(!state.terrain.enabled&&state.analysisOverlay==="none")setTerrainBackend("Canvas");
       }
       // For distant large sites, rasterise the exact road unions at a
       // higher resolution instead of splitting every polygon at every cell.
-      const vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2000;
+      let vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2500;
       const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
@@ -4716,7 +4733,7 @@
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
-      if(!exporting&&!analysisVisible&&(!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
+      if(!exporting&&!analysisVisible&&(!state.terrain.enabled||!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
       if ((state.terrain.enabled && state.terrain.heightsM) || analysisVisible) {
         const t = state.terrain, N = t.gridSize, cell = 100 / (N - 1);
         const showMesh = t.showMesh || state.analysisOverlay !== "none" || (state.showShadows && state.shadowMode !== "instant");
@@ -4757,7 +4774,17 @@
         if (showMesh || draped) {
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
-          const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
+          let texture=baseTexture;
+          if(!vectorDrape&&drapedBuckets){
+            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible);
+            if(!texture){
+              // A memory-constrained browser can reject a large plan canvas.
+              // Retain all mapped ground by taking the exact vector path.
+              vectorDrape=true;
+              prepareGroundFaces(drapedBuckets,N,true);
+              texture=baseTexture;
+            }
+          }
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
             paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
           }else{

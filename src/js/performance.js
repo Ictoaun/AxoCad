@@ -16,7 +16,7 @@
       const all=[];
       for(let i=0;i<items.length;i++){
         const b=items[i];
-        maxTop=Math.max(maxTop,b.baseZ+b.h);
+        if(Number.isFinite(b.baseZ))maxTop=Math.max(maxTop,b.baseZ+b.h);
         const x0=cell(b.minX),x1=cell(b.maxX),y0=cell(b.minY),y1=cell(b.maxY);
         if((x1-x0+1)*(y1-y0+1)>64){all.push(i);continue;}
         for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)bins[y*n+x].push(i);
