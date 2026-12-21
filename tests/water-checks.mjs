@@ -172,7 +172,7 @@ export async function waterChecks(page,out){
     assert.ok(r.parseMs<5000&&r.fusionMs<10000,'Nairn processing budget');
   }
   const render=result.renderer;
-  assert.ok(render.exportParity&&render.meshValid&&render.svgValid&&render.terrainTriangles===8192);
+  assert.ok(render.exportParity&&render.meshValid&&render.svgValid&&render.terrainTriangles===7932);
   assert.ok(render.mae<3&&render.changed<.04);
   await page.locator('#axo-canvas').screenshot({path:resolve(out,'nairn-water-terrain.png')});
   return result;

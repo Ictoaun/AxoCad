@@ -470,4 +470,4 @@
     window.addEventListener("resize", scheduleScene);
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded",loadSampleSite,{once:true});
     else loadSampleSite();
-  
+      setupWorkshop();

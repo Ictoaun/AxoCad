@@ -724,7 +724,7 @@
             <summary>Laser-cut model</summary>
             <div class="grid-2">
               <label class="col">Model scale
-                <select id="laser-scale"><option value="200">1:200</option><option value="500">1:500</option><option value="1000" selected>1:1000</option><option value="2000">1:2000</option><option value="5000">1:5000</option></select>
+                <select id="laser-scale"><option value="50">1:50</option><option value="100">1:100</option><option value="250">1:250</option><option value="1250">1:1250</option><option value="2500">1:2500</option><option value="200">1:200</option><option value="500">1:500</option><option value="1000" selected>1:1000</option><option value="2000">1:2000</option><option value="5000">1:5000</option></select>
               </label>
               <label class="col">Buildings
                 <select id="laser-buildings"><option value="engrave">Engrave</option><option value="cut">Cut sockets</option><option value="omit">Omit</option></select>
@@ -739,9 +739,62 @@
               <button type="button" data-cad="laser" data-format="dwg">Laser DWG</button>
             </div>
           </details>
+          <details class="card model-options" id="fab-card">
+            <summary>Layered terrain model</summary>
+            <p class="small-note">Load elevation data in Analysis. Uses the visible map layers and loaded grid, independent of camera and relief settings.</p>
+            <div id="fab-settings">
+              <div class="grid-2">
+                <label class="col">Scale 1 : <input type="number" id="fab-scale" min="1" step="any" value="500" list="fab-scales"></label>
+                <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option></datalist>
+                <label class="col">Model span · mm<input id="fab-span" type="number" min=".1" step="any"></label>
+                <label class="col">Ply · mm<input type="number" id="fab-stock" min=".01" step="any" value="3" list="fab-stocks"></label>
+                <datalist id="fab-stocks"><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
+                <label class="col">Base · mm (0 off)<input type="number" min="0" step="any" id="fab-base" value="3"></label>
+                <label class="col">Water<select id="fab-treatment"><option value="engrave">Engrave</option><option value="recess">Recess</option><option value="insert">Recess + insert</option></select></label>
+                <label class="col">Recess · mm<input id="fab-depth" type="number" min=".01" value="3" step="any"></label>
+                <label class="col">Buildings<select id="fab-buildings"><option value="engrave">Engrave</option><option value="score">Score</option><option value="parts">Cut parts + trace</option><option value="omit">Omit</option></select></label>
+                <label class="chk-row"><input id="fab-engrave" type="checkbox" checked>Site outlines</label>
+              </div>
+              <p class="small-note" id="fab-estimate"></p>
+              <details>
+                <summary>Stock, alignment &amp; operations</summary>
+                <div class="grid-2">
+                  <label class="col">Sheet W · mm<input id="fab-width" type="number" min=".1" value="600"></label>
+                  <label class="col">Sheet L · mm<input id="fab-length" type="number" min=".1" value="400"></label>
+                  <label class="col">Base datum · m<input id="fab-datum" type="number" step="any" placeholder="Site minimum"></label>
+                  <label class="col">Vertical exaggeration<input id="fab-vertical" type="number" step=".1" min=".01" value="1"></label>
+                  <label class="col">Min. detail · mm<input id="fab-tolerance" type="number" min=".01" step=".05" value=".3"></label>
+                  <label class="col">Line weight · mm<select id="fab-weight"><option value="5">0.05</option><option value="9">0.09</option><option value="13">0.13</option><option value="18">0.18</option><option value="25">0.25</option></select></label>
+                  <label class="col">Pilot Ø · mm (0 off)<input id="fab-pin" type="number" min="0" step=".1" value="0"></label>
+                  <label class="chk-row"><input id="fab-bridges" type="checkbox">Bridge profiles</label>
+                  <label class="chk-row"><input id="fab-registration" type="checkbox">Placement traces</label>
+                  <label class="chk-row"><input id="fab-annotations" type="checkbox">Layout marks</label>
+                  <label class="chk-row"><input id="fab-waterLine" type="checkbox" checked>Trace water</label>
+                  <label class="chk-row"><input id="fab-cutBase" type="checkbox">Cut base at water</label>
+                </div>
+                <div id="fab-pens" class="grid-2"></div>
+              </details>
+            </div>
+            <button type="button" id="fab-build" class="primary">Calculate &amp; check layers</button>
+            <p class="small-note" role="status" id="fab-status"></p>
+            <div id="fab-result" hidden>
+              <select id="fab-select" aria-label="Preview material layer"></select>
+              <div id="fab-view"></div>
+              <p id="fab-caption" class="small-note"></p>
+              <details><summary id="fab-issues"></summary><p class="small-note" id="fab-notes"></p></details>
+              <div class="grid-2">
+                <button type="button" data-fab="dxf">DXF</button>
+                <button type="button" data-fab="dwg">DWG</button>
+                <button type="button" data-fab="svg">Layer SVG</button>
+                <button type="button" data-fab="json">Check report</button>
+              </div>
+              <button type="button" class="primary" data-fab="zip">Manufacturing package · ZIP</button>
+              <p class="small-note">Use one drawing set at 100% in mm. Review flags and test fit. No kerf compensation.</p>
+            </div>
+          </details>
           <div class="card">
             <div class="card-title">
-              <span>3D CAD / Model Export</span>
+              <span>CAD &amp; 3D modelling</span>
               <span id="exp-site-scale-tag" class="pill-tag">1:1 m</span>
             </div>
             <div class="stat-grid">
@@ -750,9 +803,10 @@
               <div class="stat-box"><div class="s-lbl">Est. Tris</div><div id="st-exp-tris" class="s-val">1.4k</div></div>
             </div>
             <div class="col">
-              <label><span>Model Output Scale</span></label>
+              <label><span>Units / model scale</span></label>
               <select id="sel-export-scale">
                 <option value="1:1m" selected>1:1 Real Meters (CAD / SketchUp)</option>
+                <option value="1:1mm">1:1 Millimetres (full size)</option>
                 <option value="1:500mm">1:500 mm (3D Print Model)</option>
                 <option value="1:1000mm">1:1000 mm (Site Massing Print)</option>
                 <option value="1:2000mm">1:2000 mm (District Print)</option>
@@ -760,37 +814,51 @@
               </select>
             </div>
             <div class="col">
-              <label><span>Road Width Scale</span><span id="val-road-wscale" class="val-readout">1.0×</span></label>
+              <label><span>Display road width</span><span id="val-road-wscale" class="val-readout">1.0×</span></label>
               <input id="sl-road-wscale" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
             </div>
             <div class="grid-2">
               <label class="chk-row"><input id="ex-topo" type="checkbox" checked /><span>Terrain Mesh</span></label>
-              <label class="chk-row"><input id="ex-skirt" type="checkbox" checked /><span>Solid Plinth</span></label>
+              <label class="chk-row"><input id="ex-skirt" type="checkbox" checked /><span>Base mesh</span></label>
               <label class="chk-row"><input id="ex-bldg" type="checkbox" checked /><span>3D Buildings</span></label>
               <label class="chk-row"><input id="ex-contours" type="checkbox" checked /><span>Contours</span></label>
               <label class="chk-row"><input id="ex-site" type="checkbox" checked /><span>Unified Roads/Parks</span></label>
               <label class="chk-row"><input id="ex-merge-faces" type="checkbox" checked /><span>Clean N-gon Faces</span></label>
               <label class="chk-row"><input id="ex-shadows" type="checkbox" /><span>Shadow Lines</span></label>
             </div>
+            <div class="s-lbl">2D &amp; 3D CAD · full size</div>
+            <div class="grid-2">
+              <button id="btn-exp-dxf2d" type="button">2D Plan DXF</button>
+              <button type="button" data-cad="2d" data-format="dwg">2D Plan DWG</button>
+              <button id="btn-exp-dxf3d" type="button" class="accent-soft">3D DXF</button>
+              <button type="button" data-cad="3d" data-format="dwg">3D DWG</button>
+            </div>
+            <p class="small-note">CAD is always 1:1. Choose full-size millimetres above or use metres. Reduced scales apply to model formats only.</p>
+            <details class="model-options">
+              <summary>DWG compatibility</summary>
+              <label class="chk-row"><input id="dwg-compat" type="checkbox" checked>Split oversized drawing outlines</label>
+              <p class="small-note">Some DWG readers skip large entities. Chains share endpoints. DXF retains closed rings. Cut profiles always stay closed.</p>
+            </details>
+            <button id="cad-check" type="button">Check plan &amp; mesh · JSON</button>
+            <div class="s-lbl">Assembled 3D model</div>
+            <label class="chk-row"><input id="obj-individual" type="checkbox">OBJ · separate source buildings</label>
+            <p class="small-note">Separate parts keep their contact walls. Leave off for joined masses.</p>
             <div class="grid-2">
               <button id="btn-exp-dae" type="button" class="primary">Collada .DAE</button>
-              <button id="btn-exp-dxf3d" type="button" class="accent-soft">3D DXF</button>
               <button id="btn-exp-obj" type="button">OBJ + MTL</button>
               <button id="btn-exp-gltf" type="button">glTF 2.0</button>
-              <button id="btn-exp-stl" type="button">Solid STL</button>
-              <button id="btn-exp-dxf2d" type="button">2D Plan DXF</button>
-              <button type="button" data-cad="3d" data-format="dwg">3D DWG</button>
-              <button type="button" data-cad="2d" data-format="dwg">2D Plan DWG</button>
-              <button id="btn-exp-geojson" type="button" style="grid-column:span 2;">GeoJSON FeatureCollection</button>
+              <button id="btn-exp-stl" type="button">STL mesh</button>
             </div>
             <div class="info-note">
-              Plans use editable polylines. Models use surface faces. DWG is written locally in AutoCAD 2000 format. Source credits stay with your drawings.
+              <div id="cad-report" role="status"></div>
+              Editable plans and surface meshes. Local origin at site centre, north up. DWG uses AutoCAD 2000 encoding. OBJ and STL require import units.
             </div>
           </div>
 
           <div class="card">
-            <div class="card-title"><span>Graphics & Project File</span></div>
+            <div class="card-title"><span>Graphics, geography &amp; project</span></div>
             <div class="grid-2">
+              <button id="btn-exp-geojson" type="button" style="grid-column:span 2;">GeoJSON FeatureCollection</button>
               <button id="btn-exp-svg" type="button">Vector SVG</button>
               <button id="btn-exp-png" type="button">High-Res PNG</button>
               <button id="btn-save-json" type="button">Save Project</button>

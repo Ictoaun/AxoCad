@@ -1,3 +1,4 @@
+import {fabricationChecks} from './fabrication-checks.mjs';
 import {outputChecks} from "./output-checks.mjs";
 import {waterChecks} from './water-checks.mjs';
 import {rendererChecks} from './renderer-checks.mjs';
@@ -302,6 +303,8 @@ try{
  const outputPage=await open("dist/AxoCAD.html");
  results.output=await outputChecks(outputPage);await outputPage.close();
  check("camera controls, tree visibility, sheet layouts, DWG readback, laser layers and DAE shells");
+ const fabPage=await open('dist/AxoCAD.html');results.fabrication=await fabricationChecks(fabPage,out);await fabPage.close();
+ check('1:1 DWG dimensions, physical mesh, sliced DEMs, CNC paths and six site packages');
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

@@ -546,3 +546,11 @@
       .hud-btn { padding:5px 7px; }
       .hud-sep { display:none; }
     }
+
+    #fab-card :is(input[type=number],select) { width:100%; min-width:0; box-sizing:border-box; }
+    #fab-card input[type=number] { height:30px; padding:4px 6px; background:var(--bg); color:inherit; border:1px solid var(--border); border-radius:5px; }
+    #fab-card .grid-2 { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:9px 0; }
+    #fab-card [hidden] { display:none; }
+    #fab-card .primary { width:100%; }
+    #fab-card :is(.small-note,#fab-notes) { white-space:pre-line; overflow-wrap:anywhere; margin:7px 0; }
+    #fab-view svg { width:100%; max-height:275px; display:block; background:#f5f5ef; margin:8px 0; border-radius:6px; }
