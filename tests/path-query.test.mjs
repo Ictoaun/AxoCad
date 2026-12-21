@@ -14,3 +14,18 @@ test('standalone path tags are retrieved and classified',()=>{
  }
  assert.equal(context.classify({highway:'residential',cycleway:'lane'}).isRoad,true);
 });
+
+test('additional rural vegetation tags are retrieved and classified',()=>{
+ const q=context.query(52.6,-1.1,500,{green:true});
+ for(const tag of ['moss_and_lichen','herbaceous_vegetation','low_vegetation','tree_cover']){
+  assert.ok(q.includes(tag));
+  assert.equal(context.classify({landcover:tag}).isGreen,true);
+ }
+ assert.equal(context.classify({landcover:'tree_cover',highway:'residential'}).isGreen,false);
+});
+test('wetland search and transport precedence on mixed tags',()=>{
+ assert.match(context.query(52,-1,500,{green:true}),/wet_meadow/);
+ assert(context.classify({wetland:'mangrove'}).isGreen);
+ assert(!context.classify({highway:'path',natural:'sand'}).isBeach);
+ assert(!context.classify({highway:'service',water:'river'}).isWaterA);
+});

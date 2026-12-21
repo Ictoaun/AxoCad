@@ -157,6 +157,7 @@
     });
     document.getElementById("sel-contour-iv").addEventListener("change", e => { state.terrain.contourIntervalM = +e.target.value || 2; recomputeContours(); renderScene(); });
     document.getElementById("sel-topo-res").addEventListener("change", e => {
+      document.getElementById("auto-dem-grid").checked=false;
       const N = +e.target.value || 25;
       if (state.terrain.mode === "real") fetchRealDEM(state.geoLat, state.geoLon, state.siteRadiusM || 500, N);
       else if(!state.terrain.heightsM?.length){

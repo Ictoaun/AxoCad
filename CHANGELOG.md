@@ -1,3 +1,28 @@
+# AxoCad 1.2.0 — Precision Mapping & Terrain (development)
+
+- Fetch Real DEM tries England's EA 1 m DTM WCS or USGS 3DEP where the bounding box suggests coverage. Falls back to Terrarium then Open-Meteo on unavailable, partial, unsupported or misaligned grids. Regional service compatibility still needs live checks.
+- Adaptive 25–65 node meshes per side, manual 17–65 choices, bilinear Terrarium sampling and a nine-tile ceiling. Spacing describes the mesh. It cannot establish the accuracy of the underlying elevation.
+- Six decimal places for site selection, aligned satellite export bounds, additional wetland and vegetation tags, and transport priority over ambiguous sand and water tags.
+- Clean repeated vertices and zero-area spikes before validating rings. Skip malformed OSM ways. Show per-layer detailed, generalized, satellite and estimated width counts under Show details.
+- Reuse coverage masks for all-detailed scenes, skip redundant vector building scans, expire cached OSM data from original fetch, and retain up to four validated regional grids for five minutes in memory.
+- Added offline terrain, georeferencing, cleanup, surface, attribution, stale-request and 65-grid browser tests. The eight layers, standalone distribution and immutable reference remain in place.
+
+# v1.1 development — geographical intelligence / satellite fusion
+
+- Fuse existing ESA WorldCover 2021 and Impact Observatory 2024 land-cover classifications into the eight existing layers automatically. Preserve mapped footprints and island cutouts; classify vegetation and water only when supported by the supplied datasets.
+- Distinguish agreement, single-source evidence, contradictory cells and unknown/ambiguous cells. Both datasets use Sentinel-2 imagery; agreement is not a calibrated confidence or accuracy percentage. Do not infer private gardens, road widths, buildings, parking, plaza or beach from generic built-up/bare/snow pixels.
+- Trace one mask per semantic class instead of separate masks per source: fewer seams and slivers; preserve a raster antialias exclusion margin at existing mapped edges. Credit contributing datasets and carry class-level evidence and effective sampling resolution in GeoJSON and project data.
+- Recover separate missing building footprints from OpenFreeMap when detailed OSM already contains buildings. Reject occupied or adjacent duplicates, overlaps with mapped roads/paths/water and undersampled or tiny candidates. No satellite-derived fabricated buildings.
+- Added deterministic unit regression for palette decoding, conflicting classifications, provider outage and bounded grid fusion, plus browser cases for partial building recovery, merged satellite areas, masked footprints and north-up alignment.
+- Local unit checks: 9 passed, 1 intentionally skipped (historical byte-equality check). Browser regression requires GitHub Actions; local Chromium installation is incomplete. No stable release or claim of verified live worldwide accuracy.
+
+# v1.1 development — stage 1
+
+- Preserve detailed OSM provider names on cached requests.
+- Recognise additional low vegetation, moss and tree-cover tags.
+- Report approximate feature counts and source names after loading; coverage is not accuracy.
+- Add classification regression tests. Stable release remains gated; building recovery, Overture and geometry improvements remain pending.
+
 # AxoCad v1.0.0 (development)
 
 ## Development preparation (20 December 2026)

@@ -271,6 +271,25 @@
       return [from.point, ...vertices.map(v => v.point), to.point];
     }
 
+    // Remove consecutive duplicates and zero-area out-and-back spikes.
+    // Never reorder vertices or bridge a gap in a broken ring.
+    function repairSiteRing(raw){
+      const same=(a,b)=>a&&b&&Math.abs(a[0]-b[0])<1e-7&&Math.abs(a[1]-b[1])<1e-7;
+      const out=[];
+      for(const p of raw){
+        if(!Number.isFinite(p[0])||!Number.isFinite(p[1]))return [];
+        if(same(p,out.at(-1)))continue;
+        if(same(p,out.at(-2)))out.pop();
+        else out.push(p);
+      }
+      while(out.length>2){
+        if(same(out[0],out.at(-1)))out.pop();
+        else if(same(out[0],out.at(-2)))out.splice(-2);
+        else if(same(out[1],out.at(-1))){out.pop();out.shift();}
+        else break;
+      }
+      return out;
+    }
     function isSimpleRing(ring) {
       if (!Array.isArray(ring) || ring.length < 3) return false;
       const orient = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -400,7 +419,8 @@
 
       const buildCandidate = (llPts, innerRingsLL, tags, isPart) => {
         if (!f.buildings || llPts.length < 3 || (isPart && !f.bldgParts)) return null;
-        const rawMeters = llPts.map(p => toMeters(p[0], p[1]));
+        const rawMeters = repairSiteRing(llPts.map(p => toMeters(p[0], p[1])));
+        if(rawMeters.length>=3&&rawMeters.length<llPts.length)repairedAreas++;
         if(!isSimpleRing(rawMeters)){rejectedAreas++;return null;}
         const mPts = clipPolygonToConvex(ensureCCW(rawMeters), clipPoly);
         if (mPts.length < 3 || Math.abs(signedPolyArea(mPts)) < 0.05) return null;
@@ -413,7 +433,7 @@
       };
       const addArea = (llPts, innerRingsLL, tgt, opts = {}) => {
         if(llPts.length<3)return;
-        const clean=raw=>raw.filter((p,i,a)=>Math.hypot(p[0]-a[(i+a.length-1)%a.length][0],p[1]-a[(i+a.length-1)%a.length][1])>1e-7);
+        const clean=raw=>{const ring=repairSiteRing(raw);if(ring.length>=3&&ring.length<raw.length)repairedAreas++;return ring;};
         const outer=ensureCCW(clean(llPts.map(p=>toMeters(p[0],p[1]))));
         if(!isSimpleRing(outer)){rejectedAreas++;return;}
         const sourceHoles=(innerRingsLL||[]).map(r=>clean(r.map(p=>toMeters(p[0],p[1])))).filter(r=>isSimpleRing(r)&&pointInPoly(...r[0],outer));
@@ -498,6 +518,7 @@
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
         if (el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2) {
+          if(el.geometry.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat)||Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
           const pts = el.geometry.map(g => [g.lon, g.lat]);
           const closed = pts.length >= 4 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-6 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-6;
           const ring = closed ? pts.slice(0, -1) : pts;
@@ -746,7 +767,7 @@
           if(!prev||Math.hypot(q[0]-prev[0],q[1]-prev[1])>1e-8)out.push(q);
         }
         if(out.length>1&&Math.hypot(out[0][0]-out.at(-1)[0],out[0][1]-out.at(-1)[1])<1e-8)out.pop();
-        return out;
+        return repairSiteRing(out);
       };
       const layersMap = Object.create(null);
       const getL = n => { if (!layersMap[n]) { const m = classifyLayerName(n); layersMap[n] = { name: n, kind: m.kind, desc: "GeoJSON", color: m.color, fill: m.fill, visible: true, opacity: 1, extrude: m.extrude, solidOnly: m.solidOnly, primitives: [] }; } return layersMap[n]; };
@@ -801,7 +822,7 @@
           const outer = cleanGeoRing(rings[0]);
           if(outer.length<3||!isSimpleRing(outer))return;
           const holes = rings.slice(1).map(cleanGeoRing).filter(r=>r.length>=3&&isSimpleRing(r)&&pointInPoly(...r[0],outer));
-          lyr.primitives.push({ type: "poly", closed: true, h: hVal, ...extra, estimatedCover:!!p.estimated_cover, estimatedWidth:!!p.width_estimated, estimatedHeight:!!p.height_estimated,generalized:!!p.generalized, waterType:p.water_type, source:p.source,sourceIds:Array.isArray(p.source_ids)?p.source_ids:[], ...(lyr.kind==="green" && geoGreen ? { fill: geoGreenFill } : {}), points: outer, ...(holes.length ? { holes } : {}) });
+          lyr.primitives.push({ type: "poly", closed: true, h: hVal, ...extra, estimatedCover:!!p.estimated_cover, coverageEvidence:["agreement","single-source","mixed"].includes(p.coverage_evidence)?p.coverage_evidence:undefined, coverageResolutionM:Number.isFinite(p.coverage_resolution_m)&&p.coverage_resolution_m>=10?p.coverage_resolution_m:undefined, estimatedWidth:!!p.width_estimated, estimatedHeight:!!p.height_estimated,generalized:!!p.generalized, waterType:p.water_type, source:p.source,sourceIds:Array.isArray(p.source_ids)?p.source_ids:[], ...(lyr.kind==="green" && geoGreen ? { fill: geoGreenFill } : {}), points: outer, ...(holes.length ? { holes } : {}) });
         };
         if(geoLine && (geoWater || geoTree)){
           const meta=geoTree?canopyDiameter(p):channelWidth({...p,waterway:p.waterway||p.kind||p.class,width:p.width_m||p.width});
