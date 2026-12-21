@@ -33,9 +33,10 @@
       setChk("chk-unified-roads", state.showUnifiedRoads); setChk("chk-osm-colors", state.useOsmColors);
       setChk("chk-north-arrow", state.showNorthArrow); setChk("chk-callout-sub", state.showCalloutSub);
       setChk("chk-plates", state.showPlates); setChk("chk-guides", state.showGuides);
-      setChk("chk-satellite-water",state.showSatelliteWater!==false); setChk("chk-trees", state.showTreeDots!==false); setChk("chk-mark", !!state.watermark);
+      setChk("chk-satellite-water",state.showSatelliteWater!==false); setChk("chk-trees", state.showTreeDots!==false);
       setChk("chk-green-outlines", state.greenOutlines); setChk("chk-title-block", state.showTitleBlock);
-      setChk("chk-scale-bar", state.showScaleBar);
+      setChk("chk-scale-bar", state.showScaleBar); setChk("chk-diagram-sub",state.showDiagramSubtitle!==false);
+      setVal("sel-info-corner",state.infoCorner||"auto"); setVal("sel-credit-corner",state.creditCorner||"left");
 
       setChk("chk-sun-real", state.sunReal); setVal("inp-sun-date", state.sunDate); setVal("inp-sun-tz", state.sunTz);
       setVal("sl-sun-time", state.sunTime); setTxt("val-sun-time", fmtHours(state.sunTime));

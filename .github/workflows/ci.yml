@@ -40,6 +40,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AxoCad-standalone
-          path: dist/AxoCAD.html
+          path: |
+            dist/AxoCAD.html
+            dist/AxoCad_v*.html
           retention-days: 14
           if-no-files-found: error

@@ -297,14 +297,6 @@
                 <input id="sl-callout-opacity" type="range" min="55" max="100" step="5" value="92" />
               </div>
             </details>
-            <div class="col">
-              <label><span>Diagram Title</span></label>
-              <input id="inp-diagram-title" type="text" value="SAMPLE SITE PLAN" />
-            </div>
-            <div class="col">
-              <label><span>Subtitle</span></label>
-              <input id="inp-diagram-sub" type="text" value="3D Site Analysis & Topography Study" />
-            </div>
             <div class="grid-2">
               <label class="chk-row"><input id="chk-extrude" type="checkbox" checked /><span>3D Massing</span></label>
               <label class="chk-row"><input id="chk-roofs" type="checkbox" checked /><span>Roof Shapes</span></label>
@@ -316,12 +308,29 @@
               <label class="chk-row"><input id="chk-plates" type="checkbox" checked /><span>Base Plates</span></label>
               <label class="chk-row"><input id="chk-guides" type="checkbox" checked /><span>Corner Guides</span></label>
               <label class="chk-row"><input id="chk-green-outlines" type="checkbox" checked /><span>Park Outlines</span></label>
-              <label class="chk-row"><input id="chk-title-block" type="checkbox" checked /><span>Title Block</span></label>
               <label class="chk-row" title="Point trees and shrubs only. Keep forests, hedges and rows."><input id="chk-trees" type="checkbox" checked /><span>Tree dots</span></label>
-              <label class="chk-row" title="Optional AxoCad signature. Data credits always stay visible."><input id="chk-mark" type="checkbox" /><span>Watermark</span></label>
               <label class="chk-row" title="Hide coarse satellite water for a cleaner vector drawing. The source data stays in the project."><input id="chk-satellite-water" type="checkbox" checked /><span>Satellite water</span></label>
-              <label class="chk-row"><input id="chk-scale-bar" type="checkbox" checked /><span>Scale Bar</span></label>
             </div>
+            <details class="style-details">
+              <summary>Corner information</summary>
+            <div class="col">
+              <label><span>Diagram Title</span></label>
+              <input id="inp-diagram-title" type="text" value="SAMPLE SITE PLAN" />
+            </div>
+            <div class="col">
+              <label><span>Subtitle</span></label>
+              <input id="inp-diagram-sub" type="text" value="3D Site Analysis & Topography Study" />
+            </div>
+              <div class="grid-2">
+              <label class="chk-row"><input id="chk-title-block" type="checkbox" checked /><span>Title Block</span></label>
+              <label class="chk-row"><input id="chk-scale-bar" type="checkbox" checked /><span>Scale Bar</span></label>
+                <label class="chk-row"><input id="chk-diagram-sub" type="checkbox" checked /><span>Subtitle</span></label>
+              </div>
+              <div class="grid-2">
+                <div class="col"><label for="sel-info-corner">Information position</label><select id="sel-info-corner"><option value="auto">Automatic</option><option value="left">Bottom left</option><option value="right">Bottom right</option></select></div>
+                <div class="col"><label for="sel-credit-corner">Source credits</label><select id="sel-credit-corner"><option value="left">Bottom left</option><option value="right">Bottom right</option></select></div>
+              </div>
+            </details>
             <div class="col">
               <label><span>Base Plate Opacity</span><span id="val-plate-opacity" class="val-readout">16%</span></label>
               <input id="sl-plate-opacity" type="range" min="0" max="50" step="2" value="16" />

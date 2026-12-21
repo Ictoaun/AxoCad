@@ -259,7 +259,9 @@
     // Camera HUD
     document.getElementById("chk-satellite-water").addEventListener("change",e=>{state.showSatelliteWater=e.target.checked;renderScene();});
     document.getElementById("chk-trees").addEventListener("change",e=>{state.showTreeDots=e.target.checked;renderScene();});
-    document.getElementById("chk-mark").addEventListener("change",e=>{state.watermark=e.target.checked;renderScene();});
+    document.getElementById("chk-diagram-sub").addEventListener("change",e=>{state.showDiagramSubtitle=e.target.checked;renderScene();});
+    document.getElementById("sel-info-corner").addEventListener("change",e=>{state.infoCorner=e.target.value;renderScene();});
+    document.getElementById("sel-credit-corner").addEventListener("change",e=>{state.creditCorner=e.target.value;renderScene();});
     function enableTilt(){
       // Military projection has a fixed vertical scale.
       if(state.projection==="mil"){state.projection="iso";document.getElementById("sel-proj").value="iso";}

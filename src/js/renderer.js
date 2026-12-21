@@ -1171,6 +1171,15 @@
         if (!isSvg) targetCtx.restore();
       }
 
+      const originalBottomPad = (exportOpts || isSvg) ? paperMargin+4 : (state.showSection ? 196 : 62);
+      const creditLines=[];
+      const creditWidth=Math.max(60,W-2*paperMargin);
+      for(const line of exportOpts?.omitCredits?[]:sourceCredits(state.dataSources)){
+        let row="";
+        for(const word of line.split(" ")){if(row&&estimateTextWidthPx(row+" "+word,10,false)>creditWidth){creditLines.push(row);row=word;}else row+=(row?" ":"")+word;}
+        if(row)creditLines.push(row);
+      }
+      const bottomPad=originalBottomPad+(creditLines.length?creditLines.length*12+8:0);
       // 10. Analysis Legend Card
       const showLegend = state.showLegend && (state.analysisOverlay !== "none" || state.bldgHeatmap || (state.showShadows && state.shadowMode !== "instant") || state.showWind);
       let legW = 0, legH = 0;
@@ -1220,15 +1229,6 @@
         legH = 24 + items.length * 14.5;
         const calloutsOnRight = state.calloutSide === "right" || (state.calloutSide === "float" && Number(state.calloutX ?? 80) >= 50);
         const lx = calloutsOnRight ? paperMargin : W-legW-paperMargin;
-        const originalBottomPad = (exportOpts || isSvg) ? paperMargin+4 : (state.showSection ? 196 : 62);
-      const creditLines=[];
-      const creditWidth=Math.max(28,Math.floor((W-2*paperMargin)/5.6));
-      for(const line of exportOpts?.omitCredits?[]:sourceCredits(state.dataSources)){
-        let row="";
-        for(const word of line.split(" ")){if(row&&(row+" "+word).length>creditWidth){creditLines.push(row);row=word;}else row+=(row?" ":"")+word;}
-        if(row)creditLines.push(row);
-      }
-      const bottomPad=originalBottomPad+(creditLines.length?creditLines.length*11+6:0);
         const ly = H - legH - bottomPad;
 
         if (isSvg) {
@@ -1256,23 +1256,16 @@
       }
 
       // 11. Title Block & Scale Bar
-      const cornerRight = state.calloutSide === "left" || (state.calloutSide === "float" && Number(state.calloutX ?? 80) >= 50);
+      const autoRight = state.calloutSide === "left" || (state.calloutSide === "float" && Number(state.calloutX ?? 80) >= 50);
+      const cornerRight = state.infoCorner==="right"||(state.infoCorner!=="left"&&autoRight);
       const anchorX = cornerRight ? W-paperMargin : paperMargin;
-      const originalBottomPad = (exportOpts || isSvg) ? paperMargin+4 : (state.showSection ? 196 : 62);
-      const creditLines=[];
-      const creditWidth=Math.max(28,Math.floor((W-2*paperMargin)/5.6));
-      for(const line of exportOpts?.omitCredits?[]:sourceCredits(state.dataSources)){
-        let row="";
-        for(const word of line.split(" ")){if(row&&(row+" "+word).length>creditWidth){creditLines.push(row);row=word;}else row+=(row?" ":"")+word;}
-        if(row)creditLines.push(row);
-      }
-      const bottomPad=originalBottomPad+(creditLines.length?creditLines.length*11+6:0);
-      const tbX = (showLegend && !cornerRight && W > 620) ? (paperMargin + legW + 16) : anchorX;
-      const titleY = (showLegend && !cornerRight && W <= 620) ? (H - legH - bottomPad - 12) : (H - bottomPad);
-      const maxTbW = Math.max(120, W - 210);
-
+      const legendRight=!(state.calloutSide==="right"||(state.calloutSide==="float"&&Number(state.calloutX??80)>=50));
+      const sameSide=showLegend&&legendRight===cornerRight;
+      const tbX=anchorX;
+      const titleY=H-bottomPad-(sameSide?legH+14:0);
+      const maxTbW = Math.max(60,W-2*paperMargin-(showLegend&&!sameSide?legW+16:0));
       if (state.showTitleBlock && ((state.diagramTitle || "").trim() || (state.diagramSub || "").trim())) {
-        const tStr = (state.diagramTitle || "").trim(), sStr = (state.diagramSub || "").trim();
+        const tStr = (state.diagramTitle || "").trim(), sStr = state.showDiagramSubtitle!==false?(state.diagramSub || "").trim():"";
         if (isSvg) {
           const anc = cornerRight ? "end" : "start";
           if (tStr) svgCollector.push(`<text x="${tbX}" y="${sStr ? titleY - 14 : titleY}" text-anchor="${anc}" font-family="${escapeXml(state.fontFamily)}" font-size="13.5" font-weight="800" fill="${theme.calloutText}">${escapeXml(truncateSvgText(tStr, 13.5, maxTbW, true))}</text>`);
@@ -1303,16 +1296,12 @@
         }
       }
 
-      if(state.watermark){
-        const x=W/2,y=paperMargin+12;
-        if(isSvg)svgCollector.push(`<text x="${x}" y="${y}" text-anchor="middle" fill="${theme.calloutSub}" font-size="10">AxoCad v__AXO_VERSION__</text>`);
-        else {targetCtx.save();targetCtx.font="600 10px "+state.fontFamily;targetCtx.textAlign="center";targetCtx.fillStyle=theme.calloutSub;targetCtx.fillText("AxoCad v__AXO_VERSION__",x,y);targetCtx.restore();}
-      }
       if(creditLines.length){
+        const right=state.creditCorner==="right",x=right?W-paperMargin:paperMargin;
         creditLines.forEach((line,i)=>{
-          const y=H-originalBottomPad-(creditLines.length-1-i)*11;
-          if(isSvg)svgCollector.push(`<text x="${paperMargin}" y="${y}" font-size="9" fill="${theme.calloutSub}">${escapeXml(line)}</text>`);
-          else {targetCtx.save();targetCtx.font=`9px ${state.fontFamily}`;targetCtx.fillStyle=theme.calloutSub;targetCtx.textAlign="left";targetCtx.fillText(line,paperMargin,y);targetCtx.restore();}
+          const y=H-originalBottomPad-(creditLines.length-1-i)*12;
+          if(isSvg)svgCollector.push(`<text x="${x}" y="${y}" text-anchor="${right?"end":"start"}" font-size="10" fill="${theme.calloutText}">${escapeXml(line)}</text>`);
+          else {targetCtx.save();targetCtx.font=`10px ${state.fontFamily}`;targetCtx.fillStyle=theme.calloutText;targetCtx.textAlign=right?"right":"left";targetCtx.fillText(line,x,y);targetCtx.restore();}
         });
       }
       // Exports get a quiet presentation frame. The interactive viewport stays uncluttered.

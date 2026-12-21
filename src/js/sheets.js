@@ -21,7 +21,7 @@
       canvas.width=width;canvas.height=height;
       const pen=canvas.getContext("2d",{alpha:false});
       if(!pen)throw Error("Cannot allocate sheet. Select a lower dpi.");
-      const fields=["zoom","panX","panY","pitch","yaw","projection","explosion","calloutSide","showTitleBlock","watermark","exportFrame"];
+      const fields=["zoom","panX","panY","pitch","yaw","projection","explosion","calloutSide","showTitleBlock","exportFrame"];
       const saved=Object.fromEntries(fields.map(k=>[k,state[k]]));
       const panel=(x,y,w,h,second=false)=>{
         const dest=w===width&&h===height?canvas:document.createElement("canvas");
@@ -42,7 +42,7 @@
           pen.fillStyle="#fff";pen.fillRect(0,0,width,height);
           explode();
           panel(0,0,wide?a:width,wide?height:a);
-          plan();state.showTitleBlock=false;state.watermark=false;
+          plan();state.showTitleBlock=false;
           panel(wide?a+gap:0,wide?0:a+gap,wide?width-a-gap:width,wide?height:height-a-gap,true);
         }else{
           if(layout==="plan")plan();

@@ -14,3 +14,4 @@ const html=read('src/template.html').replace('<!-- AXOCAD_CSS -->',()=>read('src
 mkdirSync(new URL('../dist/',import.meta.url),{recursive:true});
 writeFileSync(new URL('../dist/AxoCAD.html',import.meta.url),html);
 writeFileSync(new URL('../dist/AxoCad-v'+version+'.html',import.meta.url),html);
+writeFileSync(new URL('../dist/AxoCad_v'+version+'.html',import.meta.url),html);

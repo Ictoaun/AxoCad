@@ -47,6 +47,10 @@ async function load(p,f,shape='square'){
   validateLayers(parsed.layers);
   const pts=parsed.layers.flatMap(l=>l.primitives.flatMap(q=>[...(q.points||[]),...(q.holes||[]).flat(),...(q.type==='line'?[[q.x1,q.y1],[q.x2,q.y2]]:[])]));
   const invalid=pts.filter(v=>!v.every(Number.isFinite)||Math.abs(v[0])>48.1||Math.abs(v[1])>48.1).length;
+  const rings=parsed.layers.flatMap(l=>l.primitives.filter(p=>p.type==='poly'));
+  for(const p of rings){
+    if(!isSimpleRing(p.points)||!(p.holes||[]).every(h=>isSimpleRing(h)&&h.every(q=>pointInPoly(...q,p.points))))throw Error('Invalid face in '+f.name);
+  }
   replaceSceneLayers(parsed.layers,f.name,{siteRadiusM:f.radius,siteClipShape:shape,geoLat:f.lat,geoLon:f.lon,diagramTitle:f.name,diagramSub:'Regression fixture',resetTerrain:true});
   Object.assign(state,{showShadows:false,explosion:0,theme:'vellum',yaw:40,pitch:32,calloutSide:'right',calloutArrange:'auto',fontFamily:'Arial, sans-serif'});
   fitDrawing();renderScene();

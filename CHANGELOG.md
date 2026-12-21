@@ -1,3 +1,11 @@
+# AxoCad v1.3.3 — Mapping accuracy & geometry refinement (development)
+
+- Confirmed the Nairn bank protrusions originate in competing vector/satellite water masks rather than the Canvas/GPU renderer. The detailed source geometry is preserved. Exact supplementary vector faces no longer pass through a raster mask; overlapping copies of mapped banks are withheld.
+- Only independent satellite wet observations are accepted. Connected components adjacent to mapped water, isolated cells, and sub-resolution cut-out remnants are suppressed. Keep real independent mapped and classified bodies, islands and bridge crossings; unknown geography remains neutral.
+- Consolidate existing title, subtitle and scale controls into Corner information. Choose the information and attribution corners independently; source credits cannot be hidden. Remove the optional AxoCad watermark.
+- Add multi-radius Nairn comparisons, native classification conflict tests, polygon validity checks, zoom/orientation sweeps and export/UI tests. Preserve eight layers, original baseline, full-detail outputs and performance engine; no additional runtime services or dependencies.
+- Build the named standalone `dist/AxoCad_v1.3.3.html`. See [source comparison, verification and limitations](docs/MAPPING_1_3_3.md).
+
 # AxoCad v1.3.2 — Water, clipping and output quality (development)
 
 ## Mapping
