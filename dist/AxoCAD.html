@@ -1930,6 +1930,7 @@
 
     function invalidateRoadCache() {
       cachedRoadUnion = null;
+      groundBucketCache=null;drapedTextureCache=null;
     }
 
     function finalizeTerrainGrid(heightsM, N, sourceLabel, mode = "custom") {
@@ -2674,11 +2675,10 @@
         if (!l.visible || !l.extrude) return;
         l.primitives.forEach(p => {
           if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sumZ = 0;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           p.points.forEach(pt => {
             if (pt[0] < minX) minX = pt[0]; if (pt[0] > maxX) maxX = pt[0];
             if (pt[1] < minY) minY = pt[1]; if (pt[1] > maxY) maxY = pt[1];
-            if (draped) sumZ += sampleTerrainPhysicalSlabZ(pt[0], pt[1]);
           });
           out.push({
             pts: p.points, holes:p.holes||[], minX, maxX, minY, maxY,
@@ -2687,6 +2687,7 @@
           });
         });
       });
+      out.index=makeSiteIndex(out);
       return out;
     }
 
@@ -2696,8 +2697,9 @@
       const invZ = 1 / sunVec[2];
 
       // 1. Building ray intersection (respecting each building's real terrain baseZ)
-      for (let i = 0; i < bldgs.length; i++) {
-        const b = bldgs[i];
+      const maxDistance=bldgs.index?clamp((bldgs.index.maxTop-baseZ)*invZ,0,120):120;
+      const candidates=bldgs.index?.query(px,py,px+sunVec[0]*maxDistance,py+sunVec[1]*maxDistance)??bldgs;
+      for(const b of candidates){
         const bTop = b.baseZ + b.h;
         const bBot = b.baseZ + b.minH;
         if (bTop <= baseZ + 0.15) continue;
@@ -2787,9 +2789,8 @@
               const dz = (t.heightsM ? sampleTerrainPhysicalSlabZ(qx, qy) : 0) - baseZ;
               maxSin = Math.max(maxSin, dz / Math.hypot(d, dz));
             }
-            for (let b = 0; b < bldgs.length; b++) {
-              const bl = bldgs[b];
-              const qx = px + dx * 6, qy = py + dy * 6;
+            const qx = px + dx * 6, qy = py + dy * 6;
+            for(const bl of bldgs.index?.query(qx,qy,qx,qy)??bldgs){
               if (qx >= bl.minX && qx <= bl.maxX && qy >= bl.minY && qy <= bl.maxY && pointInPoly(qx, qy, bl.pts)) {
                 const dz = bl.baseZ + bl.h - baseZ;
                 if (dz > 0) maxSin = Math.max(maxSin, dz / Math.hypot(6, dz));
@@ -2846,8 +2847,8 @@
           let factor = 1.0;
 
           // 1. Building leeward wake cavity (~4.5x H downwind shelter)
-          for (let i = 0; i < bldgs.length; i++) {
-            const b = bldgs[i];
+          const nearby=bldgs.index?.query(px,py,px+upwindX*38,py+upwindY*38)??bldgs;
+          for(const b of nearby){
             const reach = clamp(b.h * 4.2, 5, 38);
             for (let dist = 1.5; dist <= reach; dist += Math.max(2.5, reach / 6)) {
               const qx = px + upwindX * dist, qy = py + upwindY * dist;
@@ -3603,15 +3604,28 @@
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       polyCCW.forEach(p => { if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0]; if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; });
       const c0 = clamp(Math.floor((minX + 50) / cell), 0, gridSize - 2);
-      const c1 = clamp(Math.ceil((maxX + 50) / cell), 0, gridSize - 2);
+      const c1 = clamp(Math.floor((maxX + 50) / cell), 0, gridSize - 2);
       const r0 = clamp(Math.floor((minY + 50) / cell), 0, gridSize - 2);
-      const r1 = clamp(Math.ceil((maxY + 50) / cell), 0, gridSize - 2);
+      const r1 = clamp(Math.floor((maxY + 50) / cell), 0, gridSize - 2);
 
       const pieces = [];
       for (let r = r0; r <= r1; r++) {
         const y0 = -50 + r * cell, y1 = y0 + cell;
         for (let c = c0; c <= c1; c++) {
           const x0 = -50 + c * cell, x1 = x0 + cell;
+          // A triangle contained in a cell and on one side of its diagonal
+          // needs no box or face intersections. Never merge across a ridge.
+          const contained=minX>=x0&&maxX<=x1&&minY>=y0&&maxY<=y1;
+          const lower=y0-x0;
+          if(contained&&polyCCW.every(q=>q[1]-q[0]<=lower) ||
+             contained&&polyCCW.every(q=>q[1]-q[0]>=lower)){
+            const p=polyCCW.slice();
+            if(Math.abs(signedPolyArea(p))>1e-6){
+              p.faceId=2*(r*(gridSize-1)+c)+(p.every(q=>q[1]-q[0]<=lower)?0:1);
+              pieces.push(p);
+            }
+            continue;
+          }
           const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
           const cp = clipPolygonToConvex(polyCCW, box);
           if(cp.length<3)continue;
@@ -3628,7 +3642,7 @@
     }
 
     // Grid-conforming geometry shared by the viewport, SVG and CAD exporters.
-    const drapePieceCache=new WeakMap(), buildingDatumCache=new WeakMap(), physicalDatumCache=new WeakMap();
+    const buildingDatumCache=new WeakMap(), physicalDatumCache=new WeakMap();
     let groundBucketCache=null;
     function calloutGutter(w){return Math.min(270,Math.max(125,w*0.24));}
     function explodedTerrainBase(){
@@ -3636,12 +3650,11 @@
       return state.explosion>0&&t.enabled&&t.showMesh&&t.heightsM?Math.max(0,(t.maxM-t.minM)*(t.reliefScale??1)/getMetersPerSlab())+3:0;
     }
     function drapePieces(p,N){
-      const old=drapePieceCache.get(p);
-      if(old&&old.N===N)return old.parts;
+      renderStats.clippedFeatures++;
       const parts=[];
       for(const tri of triangulatePolygonWithHoles(p.points||p.outer,p.holes||[]))
         parts.push(...clipPolyToTerrainGrid(ensureCCW(tri),N));
-      drapePieceCache.set(p,{N,parts});return parts;
+      return parts;
     }
     function terrainSegmentPoints(a,b,N){
       const cell=100/(N-1),dx=b[0]-a[0],dy=b[1]-a[1],ts=[0,1];
@@ -3682,17 +3695,13 @@
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
       return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,parking:theme.parkingSurface,plaza:theme.defaultPlaza,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
-    function getDrapedGroundBuckets(layers){
+    function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
-      if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i]))return groundBucketCache.buckets;
+      if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i])){
+        return prepareGroundFaces(groundBucketCache.buckets,N,vector);
+      }
       const buckets=new Map();buckets.plan=[];
-      const add=(layer,p)=>{
-        buckets.plan.push({layer,p});
-        for(const poly of drapePieces(p,N)){
-          let list=buckets.get(poly.faceId);if(!list)buckets.set(poly.faceId,list=[]);
-          list.push({layer,p,poly});
-        }
-      };
+      const add=(layer,p)=>buckets.plan.push({layer,p});
       const union=layers.some(l=>["road","footpath"].includes(l.kind))?getUnifiedRoadSurfaces():null;
       for(const l of layers){
         for(const p of l.primitives)if(p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
@@ -3713,7 +3722,22 @@
           }
         }
       }
-      groundBucketCache={sig:signature,buckets};return buckets;
+      buckets.layers=[...new Set(buckets.plan.map(item=>item.layer))];
+      groundBucketCache={sig:signature,buckets};
+      return prepareGroundFaces(buckets,N,vector);
+    }
+    function prepareGroundFaces(buckets,N,vector){
+      // The colour texture only needs plan geometry. Build face intersections
+      // on demand for close-up vector rendering and presentation exports.
+      if(vector&&!buckets.ready){
+        for(const {layer,p} of buckets.plan)for(const poly of drapePieces(p,N)){
+          let list=buckets.get(poly.faceId);
+          if(!list)buckets.set(poly.faceId,list=[]);
+          list.push({layer,p,poly});
+        }
+        buckets.ready=true;
+      }
+      return buckets;
     }
     let drapedTextureCache=null;
     function terrainAreaStyle(layer,p,theme,analysis){
@@ -3726,7 +3750,7 @@
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
     function getDrapedTexture(base,buckets,theme,analysis){
-      const size=512,styles=[...new Set(buckets.plan.map(item=>item.layer))].map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
+      const size=512,styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
       if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
@@ -3805,6 +3829,94 @@
       return faces.filter(f => f.alive).map(f => ({ v: f.pts, n: f.n }));
     }
 
+    // Runtime caches belong to the renderer, never to a project or a download.
+    const renderStats = {
+      buildingsBuilt:0, buildingHits:0, clippedFeatures:0, terrainFaces:0,
+      terrainReuses:0, terrainStride:1, workerJobs:0, workerFallbacks:0, gpuBatches:0
+    };
+
+    // Index conservative bounds. A query only narrows the candidates; the
+    // original polygon / ray tests still decide every intersection.
+    function makeSiteIndex(items,half=50) {
+      if(items.length<64)return null;
+      const n=Math.min(64,Math.ceil(Math.sqrt(items.length/4)));
+      const cell=x=>Math.min(n-1,Math.max(0,Math.floor((x+half)*n/(2*half))));
+      const bins=Array.from({length:n*n},()=>[]);
+      const marks=new Uint32Array(items.length);
+      let serial=0,maxTop=-Infinity;
+      const all=[];
+      for(let i=0;i<items.length;i++){
+        const b=items[i];
+        maxTop=Math.max(maxTop,b.baseZ+b.h);
+        const x0=cell(b.minX),x1=cell(b.maxX),y0=cell(b.minY),y1=cell(b.maxY);
+        if((x1-x0+1)*(y1-y0+1)>64){all.push(i);continue;}
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)bins[y*n+x].push(i);
+      }
+      const result=[];
+      return {maxTop, query(ax,ay,bx,by){
+        const x0=cell(Math.min(ax,bx)),x1=cell(Math.max(ax,bx));
+        const y0=cell(Math.min(ay,by)),y1=cell(Math.max(ay,by));
+        // Scratch list consumed synchronously by one query at a time.
+        result.length=0;
+        if(++serial>=4294967295){marks.fill(0);serial=1;}
+        for(const id of all)result.push(items[id]);
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+          for(const id of bins[y*n+x])if(marks[id]!==serial){
+            marks[id]=serial;result.push(items[id]);
+          }
+        }
+        return result;
+      }};
+    }
+
+    // Store exact coordinates once, packed by face. Heights, roof settings,
+    // layer spacing and the source DEM can change independently of the camera.
+    const buildingMeshes=new WeakMap();
+    function buildingMesh(p,base,skirt,draped){
+      const t=state.terrain, scale=state.heightScale||1;
+      const dem=draped?t.heightsM:null,old=buildingMeshes.get(p);
+      if(old&&old.base===base&&old.skirt===skirt&&old.dem===dem&&old.relief===t.reliefScale&&
+        old.radius===state.siteRadiusM&&old.scale===scale&&old.roofs===state.showRoofs&&
+        old.points===p.points&&old.holes===p.holes&&old.h===p.h&&old.minH===p.minH&&
+        old.roofShape===p.roofShape&&old.roofH===p.roofH&&old.roofDir===p.roofDir&&old.roofOrient===p.roofOrient){
+        renderStats.buildingHits++;
+        return old;
+      }
+      const faces=buildExtrudedFaces(p,base,scale,state.showRoofs,skirt);
+      if(draped)conformBuildingWalls(faces.walls,p);
+      const list=faces.walls.concat(faces.roofs);
+      const buffer=new Float64Array(list.reduce((n,f)=>n+5+3*f.pts3.length,0));
+      let i=0;
+      for(const f of list){
+        buffer[i++]=f.pts3.length;
+        buffer[i++]=(f.subtle?1:0)|(f.foundation?2:0);
+        for(const value of f.n)buffer[i++]=value;
+        for(const q of f.pts3){buffer[i++]=q[0];buffer[i++]=q[1];buffer[i++]=q[2];}
+      }
+      const mesh={base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
+        roofs:state.showRoofs,points:p.points,holes:p.holes,h:p.h,minH:p.minH,roofShape:p.roofShape,
+        roofH:p.roofH,roofDir:p.roofDir,roofOrient:p.roofOrient,buffer,wallCount:faces.walls.length};
+      buildingMeshes.set(p,mesh);
+      renderStats.buildingsBuilt++;
+      return mesh;
+    }
+
+    function projectBuilding(mesh,project,sun){
+      const a=mesh.buffer,walls=[],roofs=[];
+      for(let i=0,index=0;i<a.length;index++){
+        const n=a[i++],flags=a[i++];
+        const dot=a[i++]*sun[0]+a[i++]*sun[1]+a[i++]*sun[2];
+        const pts=new Array(n);
+        let depth=0;
+        for(let j=0;j<n;j++){
+          const point=project(a[i++],a[i++],a[i++]);
+          pts[j]=point;depth+=point.depth;
+        }
+        (index<mesh.wallCount?walls:roofs).push({pts,avgD:depth/n,dot,subtle:flags&1,foundation:flags&2});
+      }
+      const order=(a,b)=>a.avgD-b.avgD;
+      return {walls:walls.sort(order),roofs:roofs.sort(order)};
+    }
     // =========================================================================
     // 5. 3D PROJECTION, ROOFS, TRIANGULATION & ARCHITECTURAL RENDERER
     // =========================================================================
@@ -4096,7 +4208,9 @@
       }
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
-      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers):null;
+      const exporting=isSvg||!!exportOpts;
+      const vectorDrape=exporting||state.siteRadiusM>500||state.zoom>1.6;
+      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
       // from that gutter prevents callouts from sitting over the site footprint.
@@ -4162,7 +4276,7 @@
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
         const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
-        const farLod = detail < 0.24;
+        const farLod = !exporting && detail < 0.24;
         const widthScale = clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
         
@@ -4172,7 +4286,7 @@
         layer.primitives.forEach(p => {
           if (p.type !== "poly" || !Array.isArray(p.points) || p.points.length < 3) return;
           const areaTolerance = (0.015 + 0.55 * (1 - detail)) / Math.max(0.1, unitScale);
-          const areaPts = p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
+          const areaPts = !exporting && !p.holes?.length && p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
           if (areaPts.length < 3) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const outer = areaPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -4207,10 +4321,10 @@
           rawPts.forEach(q => {
             if (!Array.isArray(q) || !Number.isFinite(Number(q[0])) || !Number.isFinite(Number(q[1]))) return;
             const prev = pts[pts.length - 1];
-            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > 0.025) pts.push(q);
+            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > (exporting?0:0.025)) pts.push(q);
           });
           if (pts.length < 2) return;
-          const drawPts = detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
+          const drawPts = !exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
           if (drawPts.length < 2) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const screenPts = drawPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -4218,7 +4332,7 @@
           for (let i = 1; i < screenPts.length; i++) lengthPx += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
           const priority = roadPriority(p.highway);
           const minPathPx = (priority >= 6 ? 1.7 : (isFoot ? 0.45 : 2.6)) + (1 - detail) * (priority >= 6 || isFoot ? 0.7 : 1.7);
-          if (detail < 0.46 && lengthPx < minPathPx) return;
+          if (!exporting && detail < 0.46 && lengthPx < minPathPx) return;
           const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
           const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
           const screenWidth = clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
@@ -4230,7 +4344,7 @@
         const occupied = new Map(), filtered = [];
         // The extra screen-space pass is reserved for genuinely dense, zoomed-out
         // networks; small sites keep the faster direct path rendering.
-        const densityLod = detail < 0.72 && candidates.length > 120;
+        const densityLod = !exporting && detail < 0.72 && candidates.length > 120;
         if (densityLod) candidates.sort((a, b) => b.priority - a.priority || b.lengthPx - a.lengthPx);
         const cellSize = 2.15 - 0.55 * detail, sampleStep = Math.max(2.8, cellSize * 1.55);
         const angleDiff = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
@@ -4312,7 +4426,7 @@
       const needSolar = state.analysisOverlay === "solar" || (state.showShadows && (state.shadowMode === "cumulative" || state.shadowMode === "irradiance"));
       const solarData = needSolar ? getSolarAnalysis() : null;
       const windGrid = state.analysisOverlay === "wind" ? getWindShelterGrid() : null;
-      if (state.analysisOverlay === "flood" || state.showFlowPaths || state.floodFlagBldgs) recomputeFloodRisk();
+      if (state.analysisOverlay === "flood" || state.showFlowPaths) recomputeFloodRisk();
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
@@ -4374,7 +4488,6 @@
           faces.sort((a,b)=>a.depth-b.depth);
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
-          const vectorDrape=isSvg||!!(exportOpts&&exportOpts.scale>=2)||state.siteRadiusM>500||state.zoom>1.6;
           const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
           for(const f of faces){
             const q=f.q;
@@ -4591,26 +4704,19 @@
                 const datum=terrainBuildingDatum(p);
                 zLayerBase=datum.max; zSkirtBottom=datum.min-0.02;
               }
-              const { walls, roofs } = buildExtrudedFaces(p, zLayerBase, state.heightScale || 1, state.showRoofs, zSkirtBottom);
-              if(draped)conformBuildingWalls(walls,p);
+              const mesh=buildingMesh(p,zLayerBase,zSkirtBottom,!!draped);
+              const {walls,roofs}=projectBuilding(mesh,toScreen,sunVec);
               const hMeters = p.h * (state.heightScale || 1) * getMetersPerSlab();
               const isFloodFlagged = state.analysisOverlay === "flood" && state.floodFlagBldgs && cachedFloodRiskBldgs.has(p);
               const heatHex = isFloodFlagged ? "#ef4444" : (state.bldgHeatmap ? colorForBuildingHeightM(hMeters) : null);
               const baseWallHex = heatHex || (state.useOsmColors && p.wallColor ? p.wallColor : (theme.isDark ? "#334155" : "#e6ecf3"));
               const baseRoofHex = heatHex ? shadeHex(heatHex, 1.12) : (state.useOsmColors && p.roofColor ? p.roofColor : (p.fill || fillCol || (theme.isDark ? "#64748b" : "#ffffff")));
 
-              const sortFaces = list => list.map(face => {
-                const pts = face.pts3.map(q => toScreen(q[0], q[1], q[2]));
-                const avgD = pts.reduce((a, b) => a + b.depth, 0) / pts.length;
-                const dot = face.n[0] * sunVec[0] + face.n[1] * sunVec[1] + face.n[2] * sunVec[2];
-                return { pts, avgD, dot, subtle: face.subtle, foundation: face.foundation };
-              }).sort((a, b) => a.avgD - b.avgD);
-
-              sortFaces(walls).forEach(f => {
+              walls.forEach(f => {
                 const fac = theme.isDark ? (0.58 + 0.50 * ((f.dot + 1) * 0.5)) : (0.78 + 0.28 * ((f.dot + 1) * 0.5));
                 drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw);
               });
-              sortFaces(roofs).forEach(f => {
+              roofs.forEach(f => {
                 const fac = roofs.length === 1 ? (theme.isDark ? 0.96 : 1.0) : (theme.isDark ? (0.68 + 0.44 * ((f.dot + 1) * 0.5)) : (0.84 + 0.18 * ((f.dot + 1) * 0.5)));
                 drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw);
               });
@@ -7386,7 +7492,10 @@
         const roofHNorm = clamp(m.roofH * scale, 0, hNorm - minHNorm);
         buildings.push({ type: "poly", closed: true, h: hNorm, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
       };
-      buildingOutlines.forEach(b => { if (!groundParts.some(pt => pt.cx >= b.minX && pt.cx <= b.maxX && pt.cy >= b.minY && pt.cy <= b.maxY && pointInPoly(pt.cx, pt.cy, b.mPts))) pushB(b); });
+      const partsIndex=makeSiteIndex(groundParts,radiusM);
+      buildingOutlines.forEach(b => {
+        const parts=partsIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??groundParts;
+        if (!parts.some(pt => pt.cx >= b.minX && pt.cx <= b.maxX && pt.cy >= b.minY && pt.cy <= b.maxY && pointInPoly(pt.cx, pt.cy, b.mPts))) pushB(b); });
       buildingPartsRaw.forEach(pushB);
 
       const makeCategory = (name, kind, desc, color, fill, primitives, extra = {}) => ({

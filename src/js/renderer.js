@@ -289,7 +289,9 @@
       }
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
-      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers):null;
+      const exporting=isSvg||!!exportOpts;
+      const vectorDrape=exporting||state.siteRadiusM>500||state.zoom>1.6;
+      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
       // from that gutter prevents callouts from sitting over the site footprint.
@@ -355,7 +357,7 @@
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
         const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
-        const farLod = detail < 0.24;
+        const farLod = !exporting && detail < 0.24;
         const widthScale = clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
         
@@ -365,7 +367,7 @@
         layer.primitives.forEach(p => {
           if (p.type !== "poly" || !Array.isArray(p.points) || p.points.length < 3) return;
           const areaTolerance = (0.015 + 0.55 * (1 - detail)) / Math.max(0.1, unitScale);
-          const areaPts = p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
+          const areaPts = !exporting && !p.holes?.length && p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
           if (areaPts.length < 3) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const outer = areaPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -400,10 +402,10 @@
           rawPts.forEach(q => {
             if (!Array.isArray(q) || !Number.isFinite(Number(q[0])) || !Number.isFinite(Number(q[1]))) return;
             const prev = pts[pts.length - 1];
-            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > 0.025) pts.push(q);
+            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > (exporting?0:0.025)) pts.push(q);
           });
           if (pts.length < 2) return;
-          const drawPts = detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
+          const drawPts = !exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
           if (drawPts.length < 2) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const screenPts = drawPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -411,7 +413,7 @@
           for (let i = 1; i < screenPts.length; i++) lengthPx += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
           const priority = roadPriority(p.highway);
           const minPathPx = (priority >= 6 ? 1.7 : (isFoot ? 0.45 : 2.6)) + (1 - detail) * (priority >= 6 || isFoot ? 0.7 : 1.7);
-          if (detail < 0.46 && lengthPx < minPathPx) return;
+          if (!exporting && detail < 0.46 && lengthPx < minPathPx) return;
           const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
           const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
           const screenWidth = clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
@@ -423,7 +425,7 @@
         const occupied = new Map(), filtered = [];
         // The extra screen-space pass is reserved for genuinely dense, zoomed-out
         // networks; small sites keep the faster direct path rendering.
-        const densityLod = detail < 0.72 && candidates.length > 120;
+        const densityLod = !exporting && detail < 0.72 && candidates.length > 120;
         if (densityLod) candidates.sort((a, b) => b.priority - a.priority || b.lengthPx - a.lengthPx);
         const cellSize = 2.15 - 0.55 * detail, sampleStep = Math.max(2.8, cellSize * 1.55);
         const angleDiff = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
@@ -505,7 +507,7 @@
       const needSolar = state.analysisOverlay === "solar" || (state.showShadows && (state.shadowMode === "cumulative" || state.shadowMode === "irradiance"));
       const solarData = needSolar ? getSolarAnalysis() : null;
       const windGrid = state.analysisOverlay === "wind" ? getWindShelterGrid() : null;
-      if (state.analysisOverlay === "flood" || state.showFlowPaths || state.floodFlagBldgs) recomputeFloodRisk();
+      if (state.analysisOverlay === "flood" || state.showFlowPaths) recomputeFloodRisk();
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
@@ -567,7 +569,6 @@
           faces.sort((a,b)=>a.depth-b.depth);
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
-          const vectorDrape=isSvg||!!(exportOpts&&exportOpts.scale>=2)||state.siteRadiusM>500||state.zoom>1.6;
           const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
           for(const f of faces){
             const q=f.q;
@@ -784,26 +785,19 @@
                 const datum=terrainBuildingDatum(p);
                 zLayerBase=datum.max; zSkirtBottom=datum.min-0.02;
               }
-              const { walls, roofs } = buildExtrudedFaces(p, zLayerBase, state.heightScale || 1, state.showRoofs, zSkirtBottom);
-              if(draped)conformBuildingWalls(walls,p);
+              const mesh=buildingMesh(p,zLayerBase,zSkirtBottom,!!draped);
+              const {walls,roofs}=projectBuilding(mesh,toScreen,sunVec);
               const hMeters = p.h * (state.heightScale || 1) * getMetersPerSlab();
               const isFloodFlagged = state.analysisOverlay === "flood" && state.floodFlagBldgs && cachedFloodRiskBldgs.has(p);
               const heatHex = isFloodFlagged ? "#ef4444" : (state.bldgHeatmap ? colorForBuildingHeightM(hMeters) : null);
               const baseWallHex = heatHex || (state.useOsmColors && p.wallColor ? p.wallColor : (theme.isDark ? "#334155" : "#e6ecf3"));
               const baseRoofHex = heatHex ? shadeHex(heatHex, 1.12) : (state.useOsmColors && p.roofColor ? p.roofColor : (p.fill || fillCol || (theme.isDark ? "#64748b" : "#ffffff")));
 
-              const sortFaces = list => list.map(face => {
-                const pts = face.pts3.map(q => toScreen(q[0], q[1], q[2]));
-                const avgD = pts.reduce((a, b) => a + b.depth, 0) / pts.length;
-                const dot = face.n[0] * sunVec[0] + face.n[1] * sunVec[1] + face.n[2] * sunVec[2];
-                return { pts, avgD, dot, subtle: face.subtle, foundation: face.foundation };
-              }).sort((a, b) => a.avgD - b.avgD);
-
-              sortFaces(walls).forEach(f => {
+              walls.forEach(f => {
                 const fac = theme.isDark ? (0.58 + 0.50 * ((f.dot + 1) * 0.5)) : (0.78 + 0.28 * ((f.dot + 1) * 0.5));
                 drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw);
               });
-              sortFaces(roofs).forEach(f => {
+              roofs.forEach(f => {
                 const fac = roofs.length === 1 ? (theme.isDark ? 0.96 : 1.0) : (theme.isDark ? (0.68 + 0.44 * ((f.dot + 1) * 0.5)) : (0.84 + 0.18 * ((f.dot + 1) * 0.5)));
                 drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw);
               });

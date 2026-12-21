@@ -57,6 +57,7 @@
 
     function invalidateRoadCache() {
       cachedRoadUnion = null;
+      groundBucketCache=null;drapedTextureCache=null;
     }
 
     function finalizeTerrainGrid(heightsM, N, sourceLabel, mode = "custom") {
@@ -801,11 +802,10 @@
         if (!l.visible || !l.extrude) return;
         l.primitives.forEach(p => {
           if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sumZ = 0;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           p.points.forEach(pt => {
             if (pt[0] < minX) minX = pt[0]; if (pt[0] > maxX) maxX = pt[0];
             if (pt[1] < minY) minY = pt[1]; if (pt[1] > maxY) maxY = pt[1];
-            if (draped) sumZ += sampleTerrainPhysicalSlabZ(pt[0], pt[1]);
           });
           out.push({
             pts: p.points, holes:p.holes||[], minX, maxX, minY, maxY,
@@ -814,6 +814,7 @@
           });
         });
       });
+      out.index=makeSiteIndex(out);
       return out;
     }
 
@@ -823,8 +824,9 @@
       const invZ = 1 / sunVec[2];
 
       // 1. Building ray intersection (respecting each building's real terrain baseZ)
-      for (let i = 0; i < bldgs.length; i++) {
-        const b = bldgs[i];
+      const maxDistance=bldgs.index?clamp((bldgs.index.maxTop-baseZ)*invZ,0,120):120;
+      const candidates=bldgs.index?.query(px,py,px+sunVec[0]*maxDistance,py+sunVec[1]*maxDistance)??bldgs;
+      for(const b of candidates){
         const bTop = b.baseZ + b.h;
         const bBot = b.baseZ + b.minH;
         if (bTop <= baseZ + 0.15) continue;
@@ -914,9 +916,8 @@
               const dz = (t.heightsM ? sampleTerrainPhysicalSlabZ(qx, qy) : 0) - baseZ;
               maxSin = Math.max(maxSin, dz / Math.hypot(d, dz));
             }
-            for (let b = 0; b < bldgs.length; b++) {
-              const bl = bldgs[b];
-              const qx = px + dx * 6, qy = py + dy * 6;
+            const qx = px + dx * 6, qy = py + dy * 6;
+            for(const bl of bldgs.index?.query(qx,qy,qx,qy)??bldgs){
               if (qx >= bl.minX && qx <= bl.maxX && qy >= bl.minY && qy <= bl.maxY && pointInPoly(qx, qy, bl.pts)) {
                 const dz = bl.baseZ + bl.h - baseZ;
                 if (dz > 0) maxSin = Math.max(maxSin, dz / Math.hypot(6, dz));
@@ -973,8 +974,8 @@
           let factor = 1.0;
 
           // 1. Building leeward wake cavity (~4.5x H downwind shelter)
-          for (let i = 0; i < bldgs.length; i++) {
-            const b = bldgs[i];
+          const nearby=bldgs.index?.query(px,py,px+upwindX*38,py+upwindY*38)??bldgs;
+          for(const b of nearby){
             const reach = clamp(b.h * 4.2, 5, 38);
             for (let dist = 1.5; dist <= reach; dist += Math.max(2.5, reach / 6)) {
               const qx = px + upwindX * dist, qy = py + upwindY * dist;
