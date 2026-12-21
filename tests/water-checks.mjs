@@ -51,8 +51,16 @@ export async function waterChecks(page,out){
     water(backup).push(poly(-40,-8,35,8));fuseVectorSurfaces(primary,backup,R2,'square',ALL_SITE_FILTERS);
     const vectorBridge={wet:water(primary).some(p=>contains(p,0,0)),atGrade:water(primary).some(p=>contains(p,20,0)),island:water(primary).some(p=>contains(p,-32,0)),unknown:water(primary).some(p=>contains(p,40,0))};
     const satellite=make(),size=24,classes=new Uint8Array(size*size);
-    for(let r=10;r<14;r++)for(let c=2;c<21;c++)classes[r*size+c]=2;
+    for(let r=10;r<14;r++)for(let c=9;c<21;c++)classes[r*size+c]=2;
     addEstimatedCover(satellite,fuseClassifications({size,classes,source:'io'},null),R2,'square',ALL_SITE_FILTERS);
+    const conflicting=make(),conflictClasses=new Uint8Array(size*size);
+    for(let r=10;r<14;r++)for(let c=2;c<21;c++)conflictClasses[r*size+c]=2;
+    addEstimatedCover(conflicting,{size,classes:conflictClasses,source:'io'},R2,'square',ALL_SITE_FILTERS);
+    const conflictWithheld=water(conflicting).length===1;
+    const duplicate=make(),duplicateBackup=parseOSMElements([],0,0,R2);
+    water(duplicateBackup).push(poly(-41,-11,-19,11));
+    fuseVectorSurfaces(duplicate,duplicateBackup,R2,'square',ALL_SITE_FILTERS);
+    const duplicateWithheld=water(duplicate).length===1;
     const satelliteBridge={wet:water(satellite).some(p=>contains(p,0,0)),atGrade:water(satellite).some(p=>contains(p,20,0)),island:water(satellite).some(p=>contains(p,-32,0)),unknown:water(satellite).some(p=>contains(p,40,0))};
     // The actual Nairn request, with complete frozen OSM response, all four
     // original PBF tiles and both 10 m classification products.
@@ -65,30 +73,33 @@ export async function waterChecks(page,out){
       return {size:canvas.width,source,classes:classifyRaster({size:canvas.width,pixels:pen.getImageData(0,0,canvas.width,canvas.height).data},source==='io'?IO_PALETTE:ESA_PALETTE)};
     };
     const fused=fuseClassifications(await raster('io'),await raster('esa'));
-    const nairn=[];
-    for(const shape of ['square','circle']){
-      const t=performance.now(),args=[f.elements,f.lat,f.lon,f.radius,shape];
+    const nairn=[],radiusViews=[];
+    for(const radius of [340,500,f.radius])for(const shape of ['square','circle']){
+      const gridSize=Math.round(fused.size*radius/f.radius);
+      const crop=arr=>{const out=new Uint8Array(gridSize*gridSize);for(let y=0;y<gridSize;y++)for(let x=0;x<gridSize;x++){
+        const cx=Math.floor((x+.5-gridSize/2)*radius/f.radius*fused.size/gridSize+fused.size/2);
+        const cy=Math.floor((y+.5-gridSize/2)*radius/f.radius*fused.size/gridSize+fused.size/2);
+        out[y*gridSize+x]=arr[cy*fused.size+cx];}return out;};
+      const cover={...fused,size:gridSize,classes:crop(fused.classes),origin:crop(fused.origin)};
+      const t=performance.now(),args=[f.elements,f.lat,f.lon,radius,shape];
       const parsed=parseOSMElements(...args),direct=water(parsed).slice(),parseMs=performance.now()-t;
       const worker=await processSiteInWorker(args,new AbortController().signal);
       const parity=JSON.stringify(worker)===JSON.stringify(parsed);
       const start=performance.now();
-      fuseVectorSurfaces(parsed,makeVectorResult(tiles,f.lat,f.lon,f.radius,shape),f.radius,shape,ALL_SITE_FILTERS);
-      addEstimatedCover(parsed,fused,f.radius,shape,ALL_SITE_FILTERS);
+      fuseVectorSurfaces(parsed,makeVectorResult(tiles,f.lat,f.lon,radius,shape),radius,shape,ALL_SITE_FILTERS);
+      addEstimatedCover(parsed,cover,radius,shape,ALL_SITE_FILTERS);
       const fusionMs=performance.now()-start;
       validateLayers(parsed.layers);
       const areas=water(parsed),inside=(x,y)=>areas.some(p=>contains(p,x,y));
-      let seamSamples=0,seamGaps=0;
-      for(let y=-25;y<=-4;y+=.05)for(let x=24;x<=36;x+=.05){
-        const col=Math.floor((x+48)*fused.size/96),row=Math.floor((y+48)*fused.size/96);
-        if(fused.classes[row*fused.size+col]!==2||direct.some(p=>contains(p,x,y)))continue;
-        if(!direct.some(p=>p.type==='poly'&&p.points.some((q,i)=>distPtToSeg(x,y,...q,...p.points[(i+1)%p.points.length])<.14)))continue;
-        seamSamples++;if(!inside(x,y))seamGaps++;
-      }
+      const additions=areas.filter(p=>!direct.includes(p)&&p.estimatedCover);
+      const directPreserved=direct.every(p=>areas.includes(p));
+      const fallbackArea=additions.reduce((a,p)=>a+waterFaceArea(p)*(radius/48)**2,0);
+      const satelliteArea=additions.filter(p=>p.waterType==='satellite-classified water').reduce((a,p)=>a+waterFaceArea(p)*(radius/48)**2,0);
       const river=f.elements.find(e=>e.tags?.name==='River Nairn'&&e.tags?.waterway==='river');
-      const to=g=>[(g.lon-f.lon)*111320*Math.cos(f.lat*Math.PI/180)*48/f.radius,-(g.lat-f.lat)*111320*48/f.radius];
+      const to=g=>[(g.lon-f.lon)*111320*Math.cos(f.lat*Math.PI/180)*48/radius,-(g.lat-f.lat)*111320*48/radius];
       let riverSamples=0,riverGaps=0;
       for(let i=1;i<river.geometry.length;i++){
-        const a=to(river.geometry[i-1]),b=to(river.geometry[i]),n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*f.radius/48/.25);
+        const a=to(river.geometry[i-1]),b=to(river.geometry[i]),n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*radius/48/.25);
         if(Math.min(...[a,b].map(p=>Math.max(...p.map(Math.abs))))>70)continue;
         for(let j=0;j<n;j++){
           const p=a.map((v,k)=>v+(b[k]-v)*j/n);
@@ -99,15 +110,20 @@ export async function waterChecks(page,out){
       // Sample across the confluence, beyond the end of the OSM line.
       // These are cartographic width checks, not a survey of the banks.
       const mouth=to(river.geometry.at(-1)),wetMouth=(t,w)=>direct.some(p=>contains(p,
-        mouth[0]+(.478*t+.878*w)*48/f.radius,mouth[1]+(-.878*t+.478*w)*48/f.radius));
+        mouth[0]+(.478*t+.878*w)*48/radius,mouth[1]+(-.878*t+.478*w)*48/radius));
       let dryMouth=0;
-      for(let t=4;t<=48;t++)for(let w=-4;w<=4;w++)if(!wetMouth(t,w))dryMouth++;
-      nairn.push({shape,dryMouth,parity,parseMs,fusionMs,seamSamples,seamGaps,riverSamples,riverGaps,sea:direct.filter(p=>p.isCoastlineFill).length,
+      for(let t=4;t<=48;t++)for(let w=-4;w<=4;w++)if(radius===f.radius&&!wetMouth(t,w))dryMouth++;
+      nairn.push({radius,shape,dryMouth,parity,parseMs,fusionMs,directPreserved,fallbackArea,satelliteArea,riverSamples,riverGaps,sea:direct.filter(p=>p.isCoastlineFill).length,
         valid:areas.every(valid),count:areas.length,buildings:parsed.counts.buildings,provenance:areas.some(p=>p.estimatedCover&&p.sourceIds?.includes('io')&&p.sourceIds?.includes('esa')),
         layers:parsed.layers.map(l=>l.name)});
       if(shape==='square'){
-        replaceSceneLayers(parsed.layers,'Nairn water regression',{siteRadiusM:f.radius,siteClipShape:shape,geoLat:f.lat,geoLon:f.lon,resetTerrain:true});
+        replaceSceneLayers(parsed.layers,'Nairn water regression',{siteRadiusM:radius,siteClipShape:shape,geoLat:f.lat,geoLon:f.lon,resetTerrain:true});
         state.layers.forEach(l=>l.visible=l.kind==='water');
+        Object.assign(state,{showShadows:false,explosion:0,pitch:35,projection:'iso',calloutSide:'none'});
+        for(const yaw of [0,90,180])for(const zoom of [.3,2]){
+          Object.assign(state,{yaw,zoom});const svg=[];renderScene(svg);
+          radiusViews.push(svg.length>0&&!/\b(?:NaN|Infinity)\b/.test(svg.join('')));
+        }
       }
     }
     // Rendering and full-resolution export on real fused water shapes.
@@ -118,6 +134,11 @@ export async function waterChecks(page,out){
     Object.assign(state.terrain,{enabled:true,drape:true,showMesh:true,showWireframe:false,showContours:false});
     fitDrawing();renderScene();
     const svg=()=>{const out=[];renderScene(out);return out.join('');};
+    const cameraSweep=[];
+    for(const yaw of [0,40,90,180,270])for(const zoom of [.25,1,4]){
+      Object.assign(state,{yaw,zoom});const v=svg();cameraSweep.push(v.startsWith('<svg')&&!/\b(?:NaN|Infinity)\b/.test(v));
+    }
+    Object.assign(state,{yaw:40});fitDrawing();renderScene();
     const originalSVG=svg(),mesh=buildUnified3DExportData(),waterMesh=mesh.groups.find(g=>g.name==='Water');
     const meshValid=!!waterMesh?.tris.length&&waterMesh.tris.every(t=>t.v.flat().every(Number.isFinite)&&t.n.every(Number.isFinite));
     const canvasPixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
@@ -130,7 +151,7 @@ export async function waterChecks(page,out){
     }
     const exportParity=originalSVG===svg()&&JSON.stringify(mesh.groups)===JSON.stringify(buildUnified3DExportData().groups);
     if(preferGPU)toggle.click();
-    return {bankGaps,islandWet,tileClip,holeClip,vectorBridge,satelliteBridge,nairn,renderer:{gpu,mae:diff*4/pixels.length,changed:changed*4/pixels.length,
+    return {bankGaps,islandWet,tileClip,holeClip,vectorBridge,satelliteBridge,conflictWithheld,duplicateWithheld,cameraSweep,radiusViews,nairn,renderer:{gpu,mae:diff*4/pixels.length,changed:changed*4/pixels.length,
       exportParity,meshValid,waterTriangles:waterMesh?.tris.length,terrainTriangles:mesh.groups.find(g=>g.name==='Topography')?.tris.length,
       svgValid:originalSVG.startsWith('<svg')&&!/\b(?:NaN|Infinity)\b/.test(originalSVG)}};
   },fixture);
@@ -140,14 +161,14 @@ export async function waterChecks(page,out){
   assert.deepEqual(result.tileClip,{count:2,valid:true,left:true,right:true,gap:false});
   assert.deepEqual(result.holeClip,{valid:true,wet:true,notch:false,island:false});
   for(const k of ['vectorBridge','satelliteBridge'])assert.deepEqual(result[k],{wet:true,atGrade:false,island:false,unknown:false});
+  assert.ok(result.conflictWithheld&&result.duplicateWithheld&&result.cameraSweep.every(Boolean)&&result.radiusViews.length===18&&result.radiusViews.every(Boolean));
   for(const r of result.nairn){
     assert.equal(r.dryMouth,0);
-    assert.ok(r.parity&&r.valid&&r.provenance&&r.sea===2);
+    assert.ok(r.parity&&r.valid&&r.directPreserved);
     assert.deepEqual(r.layers,['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Buildings']);
-    assert.ok(r.riverSamples>2000&&r.riverGaps===0);
-    // v1.3.0 left hundreds of dry points in this source-supported seam;
-    // remaining blocked / ambiguous cells are deliberately not filled.
-    assert.ok(r.seamSamples>650&&r.seamGaps<100,JSON.stringify(r));
+    assert.ok(r.riverSamples>400&&r.riverGaps===0,JSON.stringify(r));
+    if(r.radius===680&&r.shape==='square')assert.equal(r.fallbackArea,0);
+    assert.equal(r.satelliteArea,0,JSON.stringify(r));
     assert.ok(r.parseMs<5000&&r.fusionMs<10000,'Nairn processing budget');
   }
   const render=result.renderer;

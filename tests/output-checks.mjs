@@ -34,15 +34,24 @@ export async function outputChecks(page){
     water.primitives.push({type:'poly',points:[[2,0],[3,0],[1,1]],waterType:'satellite-classified water'});
     const initial=svg();
     document.getElementById('chk-satellite-water').click();
-    document.getElementById('chk-trees').click();document.getElementById('chk-mark').click();
+    document.getElementById('chk-trees').click();
+    const savedSources=state.dataSources,savedSub=state.diagramSub;
+    state.dataSources=['osm'];state.diagramSub='TEST CORNER SUBTITLE';
+    const sourceLeft=svg();
+    document.getElementById('chk-diagram-sub').click();
+    const position=document.getElementById('sel-credit-corner');position.value='right';position.dispatchEvent(new Event('change'));
+    const info=document.getElementById('sel-info-corner');info.value='right';info.dispatchEvent(new Event('change'));
     const after=svg();
     const preserved=green.primitives.at(-1).treeCrown&&water.primitives.length===count+1&&
       presentationLayers().find(l=>l.kind==='water').primitives.length===count;
     water.primitives.pop();document.getElementById('chk-satellite-water').click();
-    green.primitives.pop();document.getElementById('chk-mark').click();
-    return {off:!initial.includes('AxoCad v'),on:after.includes('AxoCad v'),tree:initial.includes('#ab1234')&&!after.includes('#ab1234'),preserved};
+    green.primitives.pop();document.getElementById('chk-trees').click();
+    document.getElementById('chk-diagram-sub').click();
+    position.value='left';position.dispatchEvent(new Event('change'));info.value='auto';info.dispatchEvent(new Event('change'));
+    state.dataSources=savedSources;state.diagramSub=savedSub;
+    return {noMark:!document.getElementById('chk-mark')&&!after.includes('AxoCad v'),subtitle:sourceLeft.includes('>TEST CORNER SUBTITLE</text>')&&!after.includes('>TEST CORNER SUBTITLE</text>'),credit:/text-anchor="end" font-size="10"[^>]*>[^<]*OpenStreetMap/.test(after),tree:initial.includes('#ab1234')&&!after.includes('#ab1234'),preserved};
   });
-  assert.deepEqual(style,{off:true,on:true,tree:true,preserved:true});
+  assert.deepEqual(style,{noMark:true,subtitle:true,credit:true,tree:true,preserved:true});
   const original=await camera();
   await click('btn-hdr-export3d');
   const dims=await page.evaluate(async()=>{

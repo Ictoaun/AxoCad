@@ -1056,45 +1056,83 @@
       if(added.length)layer.primitives=layer.primitives.concat(added);
       return added.length;
     }
-    // Surface masks used to exclude every occupied pixel (including the
-    // antialiased bank edge). Tracing the remainder at a different resolution
-    // then left a visible dry seam alongside mapped water. Seed only from
-    // genuinely uncovered, source-supported cells and let those cells overlap
-    // mapped water by up to two mask samples. Never extend beyond the source,
-    // across an island or into a conflicting mapped surface.
-    function waterSupplementMask(evidence,layers,radius,size,islands,threshold=128){
-      const water=footprintPixels(layers.filter(l=>l.kind==="water"),radius,size);
-      const blocked=footprintPixels(layers.filter(l=>l.kind!=="water").map(l=>({...l,
-        primitives:l.primitives.filter(p=>!((l.kind==="road"||l.kind==="footpath")&&p.bridge===true))
-      })),radius,size);
-      const allowed=new Uint8Array(size*size),mask=new Uint8Array(size*size);
-      for(let i=0;i<mask.length;i++){
-        const a=4*i+3;
-        if(!evidence[i]||blocked[a]>=threshold||(islands&&islands[a]>0))continue;
-        allowed[i]=1;
-        if(water[a]<128)mask[i]=1;
-      }
-      // Bounded two-sample overlap, only on the wet side of the existing
-      // shoreline. A source entirely inside mapped water creates no duplicate.
-      for(let pass=0;pass<2;pass++){
-        const next=mask.slice();
-        for(let r=0;r<size;r++)for(let c=0;c<size;c++){
-          const i=r*size+c;
-          if(mask[i]||!allowed[i]||water[4*i+3]<128)continue;
-          if((c>0&&mask[i-1])||(c+1<size&&mask[i+1])||
-             (r>0&&mask[i-size])||(r+1<size&&mask[i+size]))next[i]=1;
+    // A secondary source describes a water body, not permission to repaint
+    // its mapped shoreline. Compare whole source faces before subtraction.
+    const waterFaceArea=p=>Math.abs(signedPolyArea(p.points))-(p.holes||[]).reduce((a,h)=>a+Math.abs(signedPolyArea(h)),0);
+    const faceBounds=p=>p.points.reduce((b,[x,y])=>[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)],[Infinity,Infinity,-Infinity,-Infinity]);
+    const boundsMeet=(a,b)=>a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];
+    const faceRings=p=>[p.points,...(p.holes||[])];
+    function waterBlockerFaces(layers,radius){
+      const faces=[];
+      for(const l of layers)for(const p of l.primitives){
+        if(l.kind==="water"){
+          for(const h of p.holes||[])faces.push({points:h});
+          continue;
         }
-        mask.set(next);
+        if((l.kind==="road"||l.kind==="footpath")&&p.bridge===true)continue;
+        if(p.type==="poly"){faces.push(p);continue;}
+        const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
+        if(!pts?.length||!["road","footpath"].includes(l.kind))continue;
+        const w=(p.widthM||(l.kind==="footpath"?1.8:4.8))*24/radius;
+        for(let i=1;i<pts.length;i++){
+          const a=pts[i-1],b=pts[i],d=Math.atan2(b[1]-a[1],b[0]-a[0]),points=[];
+          for(let j=0;j<=8;j++){const t=d-Math.PI/2+j*Math.PI/8;points.push([b[0]+Math.cos(t)*w,b[1]+Math.sin(t)*w]);}
+          for(let j=0;j<=8;j++){const t=d+Math.PI/2+j*Math.PI/8;points.push([a[0]+Math.cos(t)*w,a[1]+Math.sin(t)*w]);}
+          faces.push({points});
+        }
       }
-      return mask;
+      return faces.filter(p=>p.points?.length>=3).map(p=>({rings:faceRings(p),bounds:faceBounds(p)}));
+    }
+    function supplementVectorWater(source,layers,radius){
+      const mapped=layers.find(l=>l.kind==="water").primitives.filter(p=>p.type==="poly");
+      const indexed=mapped.map(p=>({rings:faceRings(p),bounds:faceBounds(p)}));
+      const blockers=waterBlockerFaces(layers,radius),added=[];
+      for(const p of source.primitives){
+        if(p.type!=="poly")continue;
+        const bounds=faceBounds(p),rings=faceRings(p);
+        try{
+          const nearby=indexed.filter(q=>boundsMeet(bounds,q.bounds)).map(q=>q.rings);
+          if(nearby.length){
+            const overlap=polygonParts(polygonEngine.intersection(rings,nearby)).reduce((a,q)=>a+waterFaceArea(q),0);
+            // Generalised copies of the same bank are not new water.
+            if(overlap>=waterFaceArea(p)*0.5)continue;
+          }
+          const obstacles=blockers.filter(q=>boundsMeet(bounds,q.bounds)).map(q=>q.rings);
+          const cuts=nearby.concat(obstacles);
+          const pieces=cuts.length?polygonParts(polygonEngine.difference(rings,cuts)):[p];
+          for(const q of pieces)if(meaningfulSupplement(q,radius))added.push({...p,...q,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],generalized:true,estimatedCover:true,waterType:"mapped tile water"});
+        }catch(err){console.warn("Skipped ambiguous supplementary water face",err);}
+      }
+      return added;
+    }
+    // Use native classification cells to identify independent observations.
+    // Eight-connected wet components within one native cell of mapped water
+    // cannot resolve which side of its bank is wet. Withhold the whole
+    // conflicting component rather than tracing a stepped strip along it.
+    function independentWaterCells(classes,n,layers,radius){
+      const mapped=footprintPixels(layers.filter(l=>l.kind==="water"),radius,n);
+      const seen=new Uint8Array(n*n),accepted=new Uint8Array(n*n),queue=new Int32Array(n*n);
+      for(let i=0;i<classes.length;i++){
+        if(classes[i]!==2||seen[i])continue;
+        let head=0,tail=1,conflict=false;queue[0]=i;seen[i]=1;
+        while(head<tail){
+          const index=queue[head++],r=Math.floor(index/n),c=index%n;
+          for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+            const y=r+dy,x=c+dx;if(y<0||x<0||y>=n||x>=n)continue;
+            const j=y*n+x;
+            if(mapped[j*4+3]>0)conflict=true;
+            if(classes[j]===2&&!seen[j]){seen[j]=1;queue[tail++]=j;}
+          }
+        }
+        if(!conflict&&tail>=2)for(let j=0;j<tail;j++)accepted[queue[j]]=1;
+      }
+      return accepted;
     }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters){
       if(!vector)return 0;
       const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
       const size=640;
       let added=0;
-      const islandHoles=primary.layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
-      const islands=islandHoles.length?footprintPixels([{primitives:islandHoles}],radius,size):null;
       // Recover missing categories directly, then cross-check partially
       // populated categories with conservative overlap tests.
       for(const kind of ["building","road","footpath"]){
@@ -1110,13 +1148,17 @@
         if(!filters[FILTER_FOR_KIND[kind]])continue;
         const l=primary.layers.find(l=>l.kind===kind),source=vector.layers.find(v=>v.kind===kind);
         if(!source.primitives.length)continue;
+        if(kind==="water"){
+          const additions=supplementVectorWater(source,primary.layers,radius);
+          if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
+          continue;
+        }
         const pixels=footprintPixels([source],radius,size);
         let mask=new Uint8Array(size*size);
         for(let i=0;i<mask.length;i++){
           const a=4*i+3;
-          if(pixels[a]>=128&&(kind==="water"||occupied[a]<128))mask[i]=1;
+          if(pixels[a]>=128&&occupied[a]<128)mask[i]=1;
         }
-        if(kind==="water")mask=waterSupplementMask(mask,primary.layers,radius,size,islands);
         const additions=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius)).map(p=>({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],generalized:true,estimatedCover:true,...(kind==="water"?{waterType:"mapped tile water"}:kind==="green"?{fill:"#9ab88e"}:{})}));
         if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
       }
@@ -1189,6 +1231,8 @@
       const occupied=footprintPixels(layers,radius,size);
       const islands=layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
       const land=islands.length?footprintPixels([{primitives:islands}],radius,size):null;
+      const independent=filters.water&&classes.includes(2)?independentWaterCells(classes,n,layers,radius):null;
+      const waterBlocked=independent?footprintPixels(layers.filter(l=>l.kind!=="water").map(l=>({...l,primitives:l.primitives.filter(p=>!((l.kind==="road"||l.kind==="footpath")&&p.bridge===true))})),radius,size):null;
       let added=0;const providers=new Set();
       // Union each semantic class before tracing contours. Splitting by
       // source created seams, tiny slivers and holes wherever provenance changed.
@@ -1200,10 +1244,9 @@
         for(let r=0;r<size;r++)for(let c=0;c<size;c++){
           const index=r*size+c,alpha=4*index+3,src=Math.floor(r/factor)*n+Math.floor(c/factor);
           // Retain an antialias margin at mapped boundaries, including island holes.
-          if(classes[src]!==k || (k!==2&&occupied[alpha]>0))continue;
+          if(classes[src]!==k || (k===2?(!independent[src]||waterBlocked[alpha]>0||(land&&land[alpha]>0)):occupied[alpha]>0))continue;
           mask[index]=1;
         }
-        if(k===2)mask=waterSupplementMask(mask,layers,radius,size,land,1);
         for(let r=0;r<size;r++)for(let c=0;c<size;c++){
           if(!mask[r*size+c])continue;
           const src=Math.floor(r/factor)*n+Math.floor(c/factor);
@@ -1216,13 +1259,18 @@
         const sourceIds=[...sources].filter(id=>Object.hasOwn(SOURCE_CATALOG,id));
         const source=sourceIds.map(id=>SOURCE_CATALOG[id].name).join(" + ")||"Satellite land cover";
         const coverageEvidence=agreed&&single?"mixed":agreed?"agreement":"single-source";
-        const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,8,0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
+        // A tiny remainder after obstructed cells are cut out is not a
+        // resolved water body at the classifier's native resolution.
+        const resolution=Math.max(10,2*radius/n);
+        const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
         if(!estimates.length)continue;
         providers.add(source);layer.primitives=estimates.concat(layer.primitives);added+=estimates.length;
       }
       updateFusedCounts(result);
+      let withheld=0;if(independent)for(let i=0;i<classes.length;i++)if(classes[i]===2&&!independent[i])withheld++;
+      const withheldNote=withheld?" "+withheld+" water classification cells withheld because they touch mapped water or lack a connected observation.":"";
       const conflict=raster.conflict?" "+raster.conflict+" source cells with contradictory class evidence were kept neutral unless mapped.":"";
-      return (added?added+" estimated areas from "+[...providers].join(" and ")+". Estimated water is excluded from flood sources.":"No additional confident satellite land cover found.")+conflict;
+      return (added?added+" estimated areas from "+[...providers].join(" and ")+". Estimated water is excluded from flood sources.":"No additional confident satellite land cover found.")+conflict+withheldNote;
     }
 
     // Count overlapping gardens, trees and grass once. Cache by immutable
