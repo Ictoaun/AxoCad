@@ -4,7 +4,7 @@
 
 The benchmark build, before a follow-up PNG seam fix, has SHA-256 `3b5b4e405b0f6f8a07ac64316e5ae3d0f3d3f165b66be89c07d9666f3cdf59b2`.
 
-The current standalone HTML has SHA-256 `1d4dd04d9e863e2762375c1f5ef62262f84caaec7225704f47a0a135028c85cd`. The follow-up changed PNG rendering only. Refer to the [draft PR checks](https://github.com/Ictoaun/AxoCad/pull/12/checks) for the latest repeat run.
+The current standalone HTML has SHA-256 `713f03603cecbcb2442a5b34312d809a8ec5e2bdcec6ec49af0b4c0bef30b9de`. The follow-up changed PNG rendering only. Refer to the [draft PR checks](https://github.com/Ictoaun/AxoCad/pull/12/checks) for the latest repeat run.
 
 ## Measured results
 

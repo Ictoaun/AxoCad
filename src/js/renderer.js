@@ -601,13 +601,17 @@
               }
             }
             faces.sort((a,b)=>a.depth-b.depth);
+            // A half CSS pixel leaves uncovered antialiased edges in 1× PNG.
+            // Allow enough source texels for the expanded clip at print scale.
+            const overlap=exportOpts?Math.max(.5,1.2/dpr):.5;
+            const padding=exportOpts&&texture?Math.max(2,Math.ceil(3*texture.size/(100*unitScale))):2;
             for(const f of faces){
               const q=f.q;
               if(showMesh||texture){
                 if(texture){
                   const uvs=(texture.size-1)/(N-1);
                   const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
-                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]));
+                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]),overlap,padding);
                 }else{
                   const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
                   const fill=rgbToHex(r,g,b);
