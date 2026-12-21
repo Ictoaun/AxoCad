@@ -1,3 +1,5 @@
+import {rendererChecks} from './renderer-checks.mjs';
+import {workerChecks} from './worker-checks.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -112,10 +114,18 @@ try{
  for(const [i,r] of after.entries()){assert.equal(r.key,before.rows[i].key);assert.ok(Math.abs(r.x-before.rows[i].x+30)<2);assert.ok(Math.abs(r.y-before.rows[i].y)<2);}
  const steps=after.slice(1).map((r,i)=>r.y-after[i].y);
  assert.ok(Math.max(...steps)-Math.min(...steps)<1);
+ const one=after[2],ox=before.rect.left+one.x+12,oy=before.rect.top+one.y+12;
+ await page.keyboard.down('Shift');
+ await page.mouse.move(ox,oy);await page.mouse.down();await page.mouse.move(ox+17,oy+3,{steps:4});await page.mouse.up();
+ await page.keyboard.up('Shift');
+ await page.waitForFunction(()=>Object.keys(state.calloutOffsets).length===1);
+ const individual=await page.evaluate(()=>{renderScene();return lastCalloutHitAreas.map(x=>({...x}));});
+ for(let i=0;i<8;i++)assert.ok(Math.abs(individual[i].x-after[i].x-(i===2?17:0))<2);
  const saved=await page.evaluate(()=>JSON.stringify(state));
  await page.evaluate(saved=>{state.calloutGroupOffset={x:0,y:0};parseAnyJSON(saved,'fixture.json');},saved);
  assert.equal(await page.evaluate(()=>JSON.stringify(state.calloutGroupOffset)),JSON.stringify(JSON.parse(saved).calloutGroupOffset));
- check('group drag, even spacing and project round trip');
+ assert.deepEqual(await page.evaluate(()=>state.calloutOffsets),JSON.parse(saved).calloutOffsets);
+ check('group drag, individual override, even spacing and project round trip');
  await frame(page,'steep');
  for(const overlay of ['elevation','slope','aspect','flood','solar','wind']){
   const valid=await page.evaluate(overlay=>{state.analysisOverlay=overlay;renderScene();const svg=[];renderScene(svg);return svg.length>4&&!/\b(?:NaN|Infinity)\b/.test(svg.join(''));},overlay);
@@ -123,6 +133,13 @@ try{
   await page.locator('#axo-canvas').screenshot({path:resolve(out,'analysis-'+overlay+'.png')});
  }
  check('all six analysis modes render');
+ const section=await page.evaluate(()=>{
+   state.showSection=true;state.sectionAngle=31;state.sectionOffset=2;renderScene();
+   const svg=[];renderSectionProfile(lastSectionSeg,svg);state.showSection=false;
+   return svg.join('');
+ });
+ assert.match(section,/<svg[^>]+>/);assert.match(section,/<\/svg>/);assert(!/NaN|Infinity/.test(section));
+ check('section line and profile SVG');
  const slope=await page.evaluate(()=>{
   const N=11,cell=100/(N-1)*getMetersPerSlab();
   finalizeTerrainGrid(Array.from({length:N*N},(_,i)=>(i%N)*cell*.5),N,'Analytic 50% ramp','custom');
@@ -234,6 +251,7 @@ try{
  results.stress={features:stress.elements.length,parseMs:dense.parseMs,loadMs:dense.loadMs,renderMs:median(dense.timings)};
  assert(dense.counts.buildings===441&&dense.invalid===0&&dense.loadMs<10000&&median(dense.timings)<250&&dense.svgValid);
  check('dense stress benchmark');
+ await workerChecks(page,fixture,stress);check('worker parity, progressive batches, cancellation and blocked worker fallback');
  // Exercise actual fetch controller. First mirror fails, next serves frozen OSM;
  // raster/vector HTTP requests are blocked to force graceful detailed-only mode.
  mockSite=fixture;failFirst=true;overpassRequests=0;
@@ -265,6 +283,12 @@ try{
   }finally{regionalDEM=original;}
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
+ const gpuPage=await open('dist/AxoCAD.html');await load(gpuPage,fixture);
+ results.renderer=await rendererChecks(gpuPage,out);
+ check('terrain cache, export parity, small paths and unavailable WebGL fallback');
+ if(results.renderer.active)check('WebGL 2 visual comparison'+(results.renderer.loss?' and context loss':''));
+ else console.log('SKIP WebGL 2 context unavailable');
+ await gpuPage.close();
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

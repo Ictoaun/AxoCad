@@ -18,6 +18,13 @@ Browser reports and images/downloads are in test-results/ (ignored locally); CI 
 | Exports | Download PNG/SVG, GeoJSON, glTF, OBJ+MTL, DXF, STL and DAE; check signatures/structure and finite 3D vertices/normals. These tests do not establish watertightness or native CAD import interoperability. |
 | Performance | Real fixture parse <3 s, initial load <5 s, median of five warm render calls <100 ms and <max(50 ms, 3× baseline). Dense case (441 buildings, 22 transport ways) initial load <10 s, median warm render <250 ms. These are coarse regression ceilings, not a promise of constant 60 FPS on all hardware. Record timing, browser and fixture size; don't compare different machines as a speedup claim. |
 
+## Additional v1.3 checks
+
+- Verify the worker parser against synchronous output on all five geographical fixtures and the eight-layer synthetic site. Test cancellation, ordered batches and worker failure.
+- Verify grouped and individual callout edits, project persistence, a section profile, all six overlays, finite export geometry, a subpixel path in SVG and full 65×65 grid output despite reduced preview detail.
+- Compare GPU and Canvas pixels when WebGL 2 is available. The full viewport must have mean absolute channel error below 3 and fewer than 4% of pixels with mean channel change over 25. Check exact SVG, PNG raster and CAD group equality across the renderer switch. Simulate an unavailable context, and force loss when supported. A skipped WebGL run cannot establish GPU compatibility.
+- Run [the paired performance and 4,096-building stress tests](PERFORMANCE.md). The normal PR job fetches one pinned v1.2 commit for the comparison. Application network requests remain intercepted during the tests. Chromium is required for the CDP measurements, including when the separate browser compatibility suite is run in Firefox.
+
 ## Accuracy benchmark roadmap
 Current geometry accuracy is against analytic exact shapes. Real partial extracts are deterministic classification/geometry regressions, **not independent truth**. For data accuracy, collect independent, openly licensed holdout labels for complete urban, rural, coastal, steep and data-poor tiles. Compare common CRS and raster/grid, report feature precision/recall, per-class IoU, unknown coverage, drift from mapped source, and vertical error (MAE/RMSE with vertical datum). Provisional targets for high-resolution labelled tiles: building/road/water IoU ≥0.85, green ≥0.75, unknown/non-inferred area disclosed, no whole-tile false water, no measurable out-of-clip geometry. Stratify by data resolution and terrain; do not force 100% fill or claim these targets are met until measured. Do not silently re-label unknown or fill with satellite assumptions.
 

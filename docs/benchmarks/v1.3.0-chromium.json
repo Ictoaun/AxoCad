@@ -1,0 +1,242 @@
+{
+  "browser": "143.0.7499.4",
+  "fixtures": [
+    {
+      "name": "leicester",
+      "counts": {
+        "repairedAreas": 0,
+        "rejectedAreas": 0,
+        "buildings": 14,
+        "roads": 15,
+        "roadAreas": 0,
+        "footpaths": 15,
+        "footpathAreas": 0,
+        "green": 6,
+        "beaches": 0,
+        "water": 1,
+        "bufferedWaterways": 0,
+        "seaAreas": 0,
+        "parking": 2,
+        "plazas": 0
+      },
+      "coverage": "Selected features cover about 50% of the tile (50% detailed mapped, 0% supplementary / estimated cover). Unclassified ground remains neutral. Some canopy or hedge widths are estimated. Quality: 1 approximate features. Sources: OpenStreetMap contributors. Coverage is not an accuracy score.",
+      "parseMs": 11.5,
+      "loadMs": 23.300000000046566,
+      "renderMs": 0.5999999998603016,
+      "baselineRenderMs": 0.8000000000465661
+    },
+    {
+      "name": "highlands",
+      "counts": {
+        "repairedAreas": 0,
+        "rejectedAreas": 0,
+        "buildings": 0,
+        "roads": 0,
+        "roadAreas": 0,
+        "footpaths": 2,
+        "footpathAreas": 0,
+        "green": 1,
+        "beaches": 0,
+        "water": 1,
+        "bufferedWaterways": 1,
+        "seaAreas": 0,
+        "parking": 0,
+        "plazas": 0
+      },
+      "coverage": "Selected features cover about 5% of the tile (3% detailed mapped, 1% supplementary / estimated cover). Unclassified ground remains neutral. Some channel widths are estimated. Quality: 1 approximate features. Sources: OpenStreetMap contributors. Coverage is not an accuracy score.",
+      "parseMs": 3.800000000046566,
+      "loadMs": 10.699999999953434,
+      "renderMs": 0.10000000009313226,
+      "baselineRenderMs": 0.10000000009313226
+    },
+    {
+      "name": "venice",
+      "counts": {
+        "repairedAreas": 0,
+        "rejectedAreas": 0,
+        "buildings": 15,
+        "roads": 0,
+        "roadAreas": 0,
+        "footpaths": 14,
+        "footpathAreas": 0,
+        "green": 2,
+        "beaches": 0,
+        "water": 10,
+        "bufferedWaterways": 3,
+        "seaAreas": 0,
+        "parking": 0,
+        "plazas": 1
+      },
+      "coverage": "Selected features cover about 17% of the tile (17% detailed mapped, 0% supplementary / estimated cover). Unclassified ground remains neutral. Some channel widths are estimated. Quality: 3 approximate features. Sources: OpenStreetMap contributors. Coverage is not an accuracy score.",
+      "parseMs": 7,
+      "loadMs": 20.199999999953434,
+      "renderMs": 0.8000000000465661,
+      "baselineRenderMs": 1.1000000000931323
+    },
+    {
+      "name": "manhattan",
+      "counts": {
+        "repairedAreas": 0,
+        "rejectedAreas": 0,
+        "buildings": 15,
+        "roads": 15,
+        "roadAreas": 0,
+        "footpaths": 15,
+        "footpathAreas": 0,
+        "green": 15,
+        "beaches": 1,
+        "water": 1,
+        "bufferedWaterways": 0,
+        "seaAreas": 0,
+        "parking": 0,
+        "plazas": 0
+      },
+      "coverage": "Selected features cover about 28% of the tile (27% detailed mapped, 0% supplementary / estimated cover). Unclassified ground remains neutral. Some canopy or hedge widths are estimated. Quality: 5 approximate features. Sources: OpenStreetMap contributors. Coverage is not an accuracy score.",
+      "parseMs": 2.5,
+      "loadMs": 13.5,
+      "renderMs": 0.5999999998603016,
+      "baselineRenderMs": 0.8000000000465661
+    },
+    {
+      "name": "sydney",
+      "counts": {
+        "repairedAreas": 0,
+        "rejectedAreas": 0,
+        "buildings": 39,
+        "roads": 0,
+        "roadAreas": 0,
+        "footpaths": 11,
+        "footpathAreas": 0,
+        "green": 0,
+        "beaches": 0,
+        "water": 1,
+        "bufferedWaterways": 0,
+        "seaAreas": 0,
+        "parking": 0,
+        "plazas": 5
+      },
+      "coverage": "Selected features cover about 54% of the tile (54% detailed mapped, 0% supplementary / estimated cover). Unclassified ground remains neutral. Quality: 0 approximate features. Sources: OpenStreetMap contributors. Coverage is not an accuracy score.",
+      "parseMs": 3.2000000001862645,
+      "loadMs": 11.900000000139698,
+      "renderMs": 0.9000000001396984,
+      "baselineRenderMs": 1.3000000000465661
+    }
+  ],
+  "visual": [
+    {
+      "scenario": "assembled",
+      "mae": 0,
+      "changedFraction": 0
+    },
+    {
+      "scenario": "exploded",
+      "mae": 0,
+      "changedFraction": 0
+    },
+    {
+      "scenario": "steep",
+      "mae": 0.004533179012345676,
+      "changedFraction": 0
+    }
+  ],
+  "checks": [
+    "analytic area, width, courtyard hole and clipping",
+    "visual assembled",
+    "visual exploded",
+    "visual steep",
+    "group drag, individual override, even spacing and project round trip",
+    "all six analysis modes render",
+    "section line and profile SVG",
+    "analytic slope, aspect and elevation",
+    "presentation, GIS and CAD export signatures / finite mesh",
+    "geography leicester",
+    "geography highlands",
+    "geography venice",
+    "geography manhattan",
+    "geography sydney",
+    "antimeridian and circular clip",
+    "directed coastline fills sea, not land",
+    "satellite fallback provenance, conflicts and unknown paving",
+    "partial building recovery, satellite provenance seam and mapped exclusion",
+    "north-up land/water raster alignment",
+    "dense stress benchmark",
+    "worker parity, progressive batches, cancellation and blocked worker fallback",
+    "mirror fallback and total outage retains drawing",
+    "adaptive 65-grid rendering, regional attribution and stale DEM rejection",
+    "terrain cache, export parity, small paths and unavailable WebGL fallback",
+    "WebGL 2 visual comparison and context loss",
+    "no unexpected browser errors"
+  ],
+  "analytic": {
+    "nonempty": true,
+    "building": 399.99999999014585,
+    "green": 1500.0000000014566,
+    "parking": 500.00000002608977,
+    "road": 3789.91929224135,
+    "water": 3380.0000018142327,
+    "greenHoles": 1,
+    "pathCount": 1,
+    "parkingCount": 1,
+    "roadBounds": true
+  },
+  "slope": {
+    "deg": 26.565052032470703,
+    "aspect": 270,
+    "height": 62.5,
+    "expectedHeight": 62.5
+  },
+  "mesh": {
+    "groups": 11,
+    "tris": 2612,
+    "valid": true
+  },
+  "coast": {
+    "count": 1,
+    "area": 0.5,
+    "water": true,
+    "land": false
+  },
+  "cover": {
+    "conflict": 24,
+    "neutral": true,
+    "green": 1,
+    "water": 2,
+    "estimates": true,
+    "noPaving": true
+  },
+  "gapRecovery": {
+    "recovered": 1,
+    "buildingCount": 2,
+    "greenCount": 1,
+    "agreement": 288,
+    "single": 288,
+    "holes": 2,
+    "originalBuildingMasked": true,
+    "newBuildingMasked": true,
+    "noSeam": true,
+    "evidence": true
+  },
+  "stress": {
+    "features": 463,
+    "parseMs": 5.699999999953434,
+    "loadMs": 29.5,
+    "renderMs": 3.199999999953434
+  },
+  "renderer": {
+    "active": true,
+    "mae": 0.08280776143984805,
+    "changed": 0.0004622261285443935,
+    "reused": true,
+    "exact": true,
+    "bypass": true,
+    "backend": "WebGL 2",
+    "loss": true,
+    "resolution": {
+      "reduced": 128,
+      "full": 8192,
+      "analysis": 8192,
+      "recovered": true
+    }
+  },
+  "errors": []
+}

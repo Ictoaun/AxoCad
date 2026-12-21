@@ -42,6 +42,8 @@
     }
 
     function invalidateTerrainCaches() {
+      terrainFrame=null;drapedTextureCache=null;
+      if(terrainGPU)terrainGPU.source=null;
       cachedContours = [];
       cachedSlopeData = null;
       cachedHydro = null;
@@ -57,6 +59,7 @@
 
     function invalidateRoadCache() {
       cachedRoadUnion = null;
+      groundBucketCache=null;drapedTextureCache=null;
     }
 
     function finalizeTerrainGrid(heightsM, N, sourceLabel, mode = "custom") {
@@ -801,11 +804,10 @@
         if (!l.visible || !l.extrude) return;
         l.primitives.forEach(p => {
           if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sumZ = 0;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           p.points.forEach(pt => {
             if (pt[0] < minX) minX = pt[0]; if (pt[0] > maxX) maxX = pt[0];
             if (pt[1] < minY) minY = pt[1]; if (pt[1] > maxY) maxY = pt[1];
-            if (draped) sumZ += sampleTerrainPhysicalSlabZ(pt[0], pt[1]);
           });
           out.push({
             pts: p.points, holes:p.holes||[], minX, maxX, minY, maxY,
@@ -814,6 +816,7 @@
           });
         });
       });
+      out.index=makeSiteIndex(out);
       return out;
     }
 
@@ -823,8 +826,9 @@
       const invZ = 1 / sunVec[2];
 
       // 1. Building ray intersection (respecting each building's real terrain baseZ)
-      for (let i = 0; i < bldgs.length; i++) {
-        const b = bldgs[i];
+      const maxDistance=bldgs.index?clamp((bldgs.index.maxTop-baseZ)*invZ,0,120):120;
+      const candidates=bldgs.index?.query(px,py,px+sunVec[0]*maxDistance,py+sunVec[1]*maxDistance)??bldgs;
+      for(const b of candidates){
         const bTop = b.baseZ + b.h;
         const bBot = b.baseZ + b.minH;
         if (bTop <= baseZ + 0.15) continue;
@@ -914,9 +918,8 @@
               const dz = (t.heightsM ? sampleTerrainPhysicalSlabZ(qx, qy) : 0) - baseZ;
               maxSin = Math.max(maxSin, dz / Math.hypot(d, dz));
             }
-            for (let b = 0; b < bldgs.length; b++) {
-              const bl = bldgs[b];
-              const qx = px + dx * 6, qy = py + dy * 6;
+            const qx = px + dx * 6, qy = py + dy * 6;
+            for(const bl of bldgs.index?.query(qx,qy,qx,qy)??bldgs){
               if (qx >= bl.minX && qx <= bl.maxX && qy >= bl.minY && qy <= bl.maxY && pointInPoly(qx, qy, bl.pts)) {
                 const dz = bl.baseZ + bl.h - baseZ;
                 if (dz > 0) maxSin = Math.max(maxSin, dz / Math.hypot(6, dz));
@@ -973,8 +976,8 @@
           let factor = 1.0;
 
           // 1. Building leeward wake cavity (~4.5x H downwind shelter)
-          for (let i = 0; i < bldgs.length; i++) {
-            const b = bldgs[i];
+          const nearby=bldgs.index?.query(px,py,px+upwindX*38,py+upwindY*38)??bldgs;
+          for(const b of nearby){
             const reach = clamp(b.h * 4.2, 5, 38);
             for (let dist = 1.5; dist <= reach; dist += Math.max(2.5, reach / 6)) {
               const qx = px + upwindX * dist, qy = py + upwindY * dist;
@@ -1221,7 +1224,7 @@
       return { tex: terrainTexCanvas, size: TEX_SIZE };
     }
 
-    function drawTexturedTri(targetCtx, tex, texSize, p0, p1, p2, uv0, uv1, uv2) {
+    function drawTexturedTri(targetCtx, tex, texSize, p0, p1, p2, uv0, uv1, uv2, overlap=0.5, padding=2) {
       const [u0, v0] = uv0, [u1, v1] = uv1, [u2, v2] = uv2;
       const x0 = p0.x, y0 = p0.y, x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
       const det = u0 * (v1 - v2) + u1 * (v2 - v0) + u2 * (v0 - v1);
@@ -1233,11 +1236,11 @@
       const e = (x0 * (u1 * v2 - u2 * v1) + x1 * (u2 * v0 - u0 * v2) + x2 * (u0 * v1 - u1 * v0)) / det;
       const f = (y0 * (u1 * v2 - u2 * v1) + y1 * (u2 * v0 - u0 * v2) + y2 * (u0 * v1 - u1 * v0)) / det;
       const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
-      const expand = (x, y) => { const dx = x - cx, dy = y - cy, len = Math.hypot(dx, dy); return len > 0.01 ? [x + (dx / len) * 0.5, y + (dy / len) * 0.5] : [x, y]; };
+      const expand = (x, y) => { const dx = x - cx, dy = y - cy, len = Math.hypot(dx, dy); return len > 0.01 ? [x + (dx / len) * overlap, y + (dy / len) * overlap] : [x, y]; };
       const [ex0, ey0] = expand(x0, y0), [ex1, ey1] = expand(x1, y1), [ex2, ey2] = expand(x2, y2);
-      const sx = Math.max(0, Math.floor(Math.min(u0, u1, u2)) - 2), sy = Math.max(0, Math.floor(Math.min(v0, v1, v2)) - 2);
-      const sw = Math.min(texSize, Math.ceil(Math.max(u0, u1, u2)) + 2) - sx;
-      const sh = Math.min(texSize, Math.ceil(Math.max(v0, v1, v2)) + 2) - sy;
+      const sx = Math.max(0, Math.floor(Math.min(u0, u1, u2)) - padding), sy = Math.max(0, Math.floor(Math.min(v0, v1, v2)) - padding);
+      const sw = Math.min(texSize, Math.ceil(Math.max(u0, u1, u2)) + padding) - sx;
+      const sh = Math.min(texSize, Math.ceil(Math.max(v0, v1, v2)) + padding) - sy;
       if (sw <= 0 || sh <= 0) return;
 
       targetCtx.save();

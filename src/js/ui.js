@@ -169,6 +169,10 @@
     document.getElementById("chk-topo-mesh").addEventListener("change", e => { state.terrain.showMesh = e.target.checked; renderScene(); });
     document.getElementById("chk-topo-contours").addEventListener("change", e => { state.terrain.showContours = e.target.checked; renderScene(); });
     document.getElementById("chk-topo-wire").addEventListener("change", e => { state.terrain.showWireframe = e.target.checked; renderScene(); });
+    document.getElementById("chk-terrain-gpu").addEventListener("change",e=>{
+      if(e.target.checked)preferGPU=true;else disableTerrainGPU();
+      renderScene();
+    });
     document.getElementById("chk-drape").addEventListener("change", e => { state.terrain.drape = e.target.checked; renderScene(); });
     document.getElementById("sel-analysis").addEventListener("change", e => {
       const requested = e.target.value;

@@ -624,7 +624,10 @@
         const roofHNorm = clamp(m.roofH * scale, 0, hNorm - minHNorm);
         buildings.push({ type: "poly", closed: true, h: hNorm, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
       };
-      buildingOutlines.forEach(b => { if (!groundParts.some(pt => pt.cx >= b.minX && pt.cx <= b.maxX && pt.cy >= b.minY && pt.cy <= b.maxY && pointInPoly(pt.cx, pt.cy, b.mPts))) pushB(b); });
+      const partsIndex=makeSiteIndex(groundParts,radiusM);
+      buildingOutlines.forEach(b => {
+        const parts=partsIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??groundParts;
+        if (!parts.some(pt => pt.cx >= b.minX && pt.cx <= b.maxX && pt.cy >= b.minY && pt.cy <= b.maxY && pointInPoly(pt.cx, pt.cy, b.mPts))) pushB(b); });
       buildingPartsRaw.forEach(pushB);
 
       const makeCategory = (name, kind, desc, color, fill, primitives, extra = {}) => ({

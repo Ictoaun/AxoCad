@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Atlas Contour — terrain and linked callouts, 2026-12-20 -->
-  <title>AxoCad 1.2 — 3D Site Analysis & CAD Studio</title>
+  <title>AxoCad 1.3.0 dev — 3D Site Analysis & CAD Studio</title>
   <!-- Optional Leaflet map picker (gracefully falls back offline) -->
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -1022,6 +1022,10 @@
               <label class="chk-row"><input id="chk-topo-wire" type="checkbox" /><span>Mesh Wireframe</span></label>
               <label class="chk-row"><input id="chk-drape" type="checkbox" checked /><span>Drape Features</span></label>
             </div>
+            <div class="grid-2">
+              <label class="chk-row" title="Accelerate the live terrain surface. Close-up vectors, perspective, wireframes and exports use Canvas or SVG."><input id="chk-terrain-gpu" type="checkbox" /><span>GPU terrain</span></label>
+              <span class="val-readout" id="terrain-backend">Canvas</span>
+            </div>
           </div>
 
           <div class="card">
@@ -1915,6 +1919,8 @@
     }
 
     function invalidateTerrainCaches() {
+      terrainFrame=null;drapedTextureCache=null;
+      if(terrainGPU)terrainGPU.source=null;
       cachedContours = [];
       cachedSlopeData = null;
       cachedHydro = null;
@@ -1930,6 +1936,7 @@
 
     function invalidateRoadCache() {
       cachedRoadUnion = null;
+      groundBucketCache=null;drapedTextureCache=null;
     }
 
     function finalizeTerrainGrid(heightsM, N, sourceLabel, mode = "custom") {
@@ -2674,11 +2681,10 @@
         if (!l.visible || !l.extrude) return;
         l.primitives.forEach(p => {
           if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sumZ = 0;
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
           p.points.forEach(pt => {
             if (pt[0] < minX) minX = pt[0]; if (pt[0] > maxX) maxX = pt[0];
             if (pt[1] < minY) minY = pt[1]; if (pt[1] > maxY) maxY = pt[1];
-            if (draped) sumZ += sampleTerrainPhysicalSlabZ(pt[0], pt[1]);
           });
           out.push({
             pts: p.points, holes:p.holes||[], minX, maxX, minY, maxY,
@@ -2687,6 +2693,7 @@
           });
         });
       });
+      out.index=makeSiteIndex(out);
       return out;
     }
 
@@ -2696,8 +2703,9 @@
       const invZ = 1 / sunVec[2];
 
       // 1. Building ray intersection (respecting each building's real terrain baseZ)
-      for (let i = 0; i < bldgs.length; i++) {
-        const b = bldgs[i];
+      const maxDistance=bldgs.index?clamp((bldgs.index.maxTop-baseZ)*invZ,0,120):120;
+      const candidates=bldgs.index?.query(px,py,px+sunVec[0]*maxDistance,py+sunVec[1]*maxDistance)??bldgs;
+      for(const b of candidates){
         const bTop = b.baseZ + b.h;
         const bBot = b.baseZ + b.minH;
         if (bTop <= baseZ + 0.15) continue;
@@ -2787,9 +2795,8 @@
               const dz = (t.heightsM ? sampleTerrainPhysicalSlabZ(qx, qy) : 0) - baseZ;
               maxSin = Math.max(maxSin, dz / Math.hypot(d, dz));
             }
-            for (let b = 0; b < bldgs.length; b++) {
-              const bl = bldgs[b];
-              const qx = px + dx * 6, qy = py + dy * 6;
+            const qx = px + dx * 6, qy = py + dy * 6;
+            for(const bl of bldgs.index?.query(qx,qy,qx,qy)??bldgs){
               if (qx >= bl.minX && qx <= bl.maxX && qy >= bl.minY && qy <= bl.maxY && pointInPoly(qx, qy, bl.pts)) {
                 const dz = bl.baseZ + bl.h - baseZ;
                 if (dz > 0) maxSin = Math.max(maxSin, dz / Math.hypot(6, dz));
@@ -2846,8 +2853,8 @@
           let factor = 1.0;
 
           // 1. Building leeward wake cavity (~4.5x H downwind shelter)
-          for (let i = 0; i < bldgs.length; i++) {
-            const b = bldgs[i];
+          const nearby=bldgs.index?.query(px,py,px+upwindX*38,py+upwindY*38)??bldgs;
+          for(const b of nearby){
             const reach = clamp(b.h * 4.2, 5, 38);
             for (let dist = 1.5; dist <= reach; dist += Math.max(2.5, reach / 6)) {
               const qx = px + upwindX * dist, qy = py + upwindY * dist;
@@ -3094,7 +3101,7 @@
       return { tex: terrainTexCanvas, size: TEX_SIZE };
     }
 
-    function drawTexturedTri(targetCtx, tex, texSize, p0, p1, p2, uv0, uv1, uv2) {
+    function drawTexturedTri(targetCtx, tex, texSize, p0, p1, p2, uv0, uv1, uv2, overlap=0.5, padding=2) {
       const [u0, v0] = uv0, [u1, v1] = uv1, [u2, v2] = uv2;
       const x0 = p0.x, y0 = p0.y, x1 = p1.x, y1 = p1.y, x2 = p2.x, y2 = p2.y;
       const det = u0 * (v1 - v2) + u1 * (v2 - v0) + u2 * (v0 - v1);
@@ -3106,11 +3113,11 @@
       const e = (x0 * (u1 * v2 - u2 * v1) + x1 * (u2 * v0 - u0 * v2) + x2 * (u0 * v1 - u1 * v0)) / det;
       const f = (y0 * (u1 * v2 - u2 * v1) + y1 * (u2 * v0 - u0 * v2) + y2 * (u0 * v1 - u1 * v0)) / det;
       const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3;
-      const expand = (x, y) => { const dx = x - cx, dy = y - cy, len = Math.hypot(dx, dy); return len > 0.01 ? [x + (dx / len) * 0.5, y + (dy / len) * 0.5] : [x, y]; };
+      const expand = (x, y) => { const dx = x - cx, dy = y - cy, len = Math.hypot(dx, dy); return len > 0.01 ? [x + (dx / len) * overlap, y + (dy / len) * overlap] : [x, y]; };
       const [ex0, ey0] = expand(x0, y0), [ex1, ey1] = expand(x1, y1), [ex2, ey2] = expand(x2, y2);
-      const sx = Math.max(0, Math.floor(Math.min(u0, u1, u2)) - 2), sy = Math.max(0, Math.floor(Math.min(v0, v1, v2)) - 2);
-      const sw = Math.min(texSize, Math.ceil(Math.max(u0, u1, u2)) + 2) - sx;
-      const sh = Math.min(texSize, Math.ceil(Math.max(v0, v1, v2)) + 2) - sy;
+      const sx = Math.max(0, Math.floor(Math.min(u0, u1, u2)) - padding), sy = Math.max(0, Math.floor(Math.min(v0, v1, v2)) - padding);
+      const sw = Math.min(texSize, Math.ceil(Math.max(u0, u1, u2)) + padding) - sx;
+      const sh = Math.min(texSize, Math.ceil(Math.max(v0, v1, v2)) + padding) - sy;
       if (sw <= 0 || sh <= 0) return;
 
       targetCtx.save();
@@ -3603,15 +3610,28 @@
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       polyCCW.forEach(p => { if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0]; if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; });
       const c0 = clamp(Math.floor((minX + 50) / cell), 0, gridSize - 2);
-      const c1 = clamp(Math.ceil((maxX + 50) / cell), 0, gridSize - 2);
+      const c1 = clamp(Math.floor((maxX + 50) / cell), 0, gridSize - 2);
       const r0 = clamp(Math.floor((minY + 50) / cell), 0, gridSize - 2);
-      const r1 = clamp(Math.ceil((maxY + 50) / cell), 0, gridSize - 2);
+      const r1 = clamp(Math.floor((maxY + 50) / cell), 0, gridSize - 2);
 
       const pieces = [];
       for (let r = r0; r <= r1; r++) {
         const y0 = -50 + r * cell, y1 = y0 + cell;
         for (let c = c0; c <= c1; c++) {
           const x0 = -50 + c * cell, x1 = x0 + cell;
+          // A triangle contained in a cell and on one side of its diagonal
+          // needs no box or face intersections. Never merge across a ridge.
+          const contained=minX>=x0&&maxX<=x1&&minY>=y0&&maxY<=y1;
+          const lower=y0-x0;
+          const upperFace=contained&&polyCCW.every(q=>q[1]-q[0]<=lower);
+          if(upperFace||(contained&&polyCCW.every(q=>q[1]-q[0]>=lower))){
+            const p=polyCCW.slice();
+            if(Math.abs(signedPolyArea(p))>1e-6){
+              p.faceId=2*(r*(gridSize-1)+c)+(upperFace?0:1);
+              pieces.push(p);
+            }
+            continue;
+          }
           const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
           const cp = clipPolygonToConvex(polyCCW, box);
           if(cp.length<3)continue;
@@ -3628,7 +3648,7 @@
     }
 
     // Grid-conforming geometry shared by the viewport, SVG and CAD exporters.
-    const drapePieceCache=new WeakMap(), buildingDatumCache=new WeakMap(), physicalDatumCache=new WeakMap();
+    const buildingDatumCache=new WeakMap();
     let groundBucketCache=null;
     function calloutGutter(w){return Math.min(270,Math.max(125,w*0.24));}
     function explodedTerrainBase(){
@@ -3636,12 +3656,11 @@
       return state.explosion>0&&t.enabled&&t.showMesh&&t.heightsM?Math.max(0,(t.maxM-t.minM)*(t.reliefScale??1)/getMetersPerSlab())+3:0;
     }
     function drapePieces(p,N){
-      const old=drapePieceCache.get(p);
-      if(old&&old.N===N)return old.parts;
+      renderStats.clippedFeatures++;
       const parts=[];
       for(const tri of triangulatePolygonWithHoles(p.points||p.outer,p.holes||[]))
         parts.push(...clipPolyToTerrainGrid(ensureCCW(tri),N));
-      drapePieceCache.set(p,{N,parts});return parts;
+      return parts;
     }
     function terrainSegmentPoints(a,b,N){
       const cell=100/(N-1),dx=b[0]-a[0],dy=b[1]-a[1],ts=[0,1];
@@ -3655,14 +3674,31 @@
       return ts.sort((a,b)=>a-b).filter((t,i,s)=>i===0||t-s[i-1]>1e-8).map(t=>[a[0]+dx*t,a[1]+dy*t]);
     }
     function terrainBuildingDatum(p,physical=false){
-      const cache=physical?physicalDatumCache:buildingDatumCache,t=state.terrain,old=cache.get(p);
-      if(old&&old.heights===t.heightsM&&old.relief===t.reliefScale&&old.radius===state.siteRadiusM)return old;
-      let min=Infinity,max=-Infinity;
-      const scan=q=>{const z=physical?sampleTerrainPhysicalSlabZ(...q):sampleTerrainSlabZ(...q);min=Math.min(min,z);max=Math.max(max,z);};
-      for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
-      if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
-      const result={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,heights:t.heightsM,relief:t.reliefScale,radius:state.siteRadiusM};
-      cache.set(p,result);return result;
+      const t=state.terrain;
+      let datum=buildingDatumCache.get(p);
+      if(!datum||datum.heights!==t.heightsM||datum.radius!==state.siteRadiusM||
+        datum.points!==p.points||datum.holes!==p.holes||datum.grid!==t.gridSize){
+        // Physical extrema are independent of visual exaggeration. Compute
+        // once and share with solar, wind, section, viewport and CAD consumers.
+        let min=Infinity,max=-Infinity;
+        const scan=q=>{
+          const z=sampleTerrainPhysicalSlabZ(q[0],q[1]);
+          min=Math.min(min,z);max=Math.max(max,z);
+        };
+        for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
+        if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
+        datum={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,
+          heights:t.heightsM,radius:state.siteRadiusM,points:p.points,holes:p.holes,grid:t.gridSize};
+        buildingDatumCache.set(p,datum);
+      }
+      if(physical)return datum;
+      const scale=t.enabled?(t.reliefScale??1):0;
+      if(datum.scale!==scale){
+        datum.scale=scale;
+        const a=datum.min*scale,b=datum.max*scale;
+        datum.display={min:Math.min(a,b),max:Math.max(a,b)};
+      }
+      return datum.display;
     }
     function conformBuildingWalls(walls,p){
       if((p.minH||0)>0.05)return;
@@ -3682,17 +3718,13 @@
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
       return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,parking:theme.parkingSurface,plaza:theme.defaultPlaza,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
-    function getDrapedGroundBuckets(layers){
+    function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
-      if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i]))return groundBucketCache.buckets;
+      if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i])){
+        return prepareGroundFaces(groundBucketCache.buckets,N,vector);
+      }
       const buckets=new Map();buckets.plan=[];
-      const add=(layer,p)=>{
-        buckets.plan.push({layer,p});
-        for(const poly of drapePieces(p,N)){
-          let list=buckets.get(poly.faceId);if(!list)buckets.set(poly.faceId,list=[]);
-          list.push({layer,p,poly});
-        }
-      };
+      const add=(layer,p)=>buckets.plan.push({layer,p});
       const union=layers.some(l=>["road","footpath"].includes(l.kind))?getUnifiedRoadSurfaces():null;
       for(const l of layers){
         for(const p of l.primitives)if(p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
@@ -3713,7 +3745,22 @@
           }
         }
       }
-      groundBucketCache={sig:signature,buckets};return buckets;
+      buckets.layers=[...new Set(buckets.plan.map(item=>item.layer))];
+      groundBucketCache={sig:signature,buckets};
+      return prepareGroundFaces(buckets,N,vector);
+    }
+    function prepareGroundFaces(buckets,N,vector){
+      // The colour texture only needs plan geometry. Build face intersections
+      // on demand for close-up vector rendering and presentation exports.
+      if(vector&&!buckets.ready){
+        for(const {layer,p} of buckets.plan)for(const poly of drapePieces(p,N)){
+          let list=buckets.get(poly.faceId);
+          if(!list)buckets.set(poly.faceId,list=[]);
+          list.push({layer,p,poly});
+        }
+        buckets.ready=true;
+      }
+      return buckets;
     }
     let drapedTextureCache=null;
     function terrainAreaStyle(layer,p,theme,analysis){
@@ -3725,11 +3772,14 @@
     }
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
-    function getDrapedTexture(base,buckets,theme,analysis){
-      const size=512,styles=[...new Set(buckets.plan.map(item=>item.layer))].map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
+    function getDrapedTexture(base,buckets,theme,analysis,printSize=0){
+      const overview=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+      const size=Math.max(overview,printSize);
+      const styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
-      if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
+      if(!printSize&&drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
+      if(!pen)return null;
       if(base)pen.drawImage(base.tex,0,0,size,size);
       const scale=(size-1)/100;pen.setTransform(scale,0,0,scale,(size-1)/2,(size-1)/2);
       const trace=ring=>{if(!ring?.length)return;pen.moveTo(...ring[0]);for(let i=1;i<ring.length;i++)pen.lineTo(...ring[i]);pen.closePath();};
@@ -3739,6 +3789,7 @@
         if(style.fill){pen.fillStyle=style.fill;pen.fill("evenodd");}
         if(style.stroke){pen.strokeStyle=style.stroke;pen.lineWidth=0.08;pen.lineJoin="round";pen.stroke();}
       }
+      if(printSize)return {tex,size};
       drapedTextureCache={key,buckets,tex,size};return drapedTextureCache;
     }
 
@@ -3805,6 +3856,361 @@
       return faces.filter(f => f.alive).map(f => ({ v: f.pts, n: f.n }));
     }
 
+    // Runtime caches belong to the renderer, never to a project or a download.
+    const renderStats = {
+      buildingsBuilt:0, buildingHits:0, clippedFeatures:0, terrainFaces:0,
+      terrainReuses:0, terrainStride:1, workerJobs:0, workerFallbacks:0, gpuBatches:0
+    };
+
+    // Index conservative bounds. A query only narrows the candidates; the
+    // original polygon / ray tests still decide every intersection.
+    function makeSiteIndex(items,half=50) {
+      if(items.length<64)return null;
+      const n=Math.min(64,Math.ceil(Math.sqrt(items.length/4)));
+      const cell=x=>Math.min(n-1,Math.max(0,Math.floor((x+half)*n/(2*half))));
+      const bins=Array.from({length:n*n},()=>[]);
+      const marks=new Uint32Array(items.length);
+      let serial=0,maxTop=-Infinity;
+      const all=[];
+      for(let i=0;i<items.length;i++){
+        const b=items[i];
+        if(Number.isFinite(b.baseZ))maxTop=Math.max(maxTop,b.baseZ+b.h);
+        const x0=cell(b.minX),x1=cell(b.maxX),y0=cell(b.minY),y1=cell(b.maxY);
+        if((x1-x0+1)*(y1-y0+1)>64){all.push(i);continue;}
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)bins[y*n+x].push(i);
+      }
+      const result=[];
+      return {maxTop, query(ax,ay,bx,by){
+        const x0=cell(Math.min(ax,bx)),x1=cell(Math.max(ax,bx));
+        const y0=cell(Math.min(ay,by)),y1=cell(Math.max(ay,by));
+        // Scratch list consumed synchronously by one query at a time.
+        result.length=0;
+        if(++serial>=4294967295){marks.fill(0);serial=1;}
+        for(const id of all)result.push(items[id]);
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+          for(const id of bins[y*n+x])if(marks[id]!==serial){
+            marks[id]=serial;result.push(items[id]);
+          }
+        }
+        return result;
+      }};
+    }
+
+    // Store exact coordinates once, packed by face. Heights, roof settings,
+    // layer spacing and the source DEM can change independently of the camera.
+    const buildingMeshes=new WeakMap();
+    function buildingMesh(p,base,skirt,draped){
+      const t=state.terrain, scale=state.heightScale||1;
+      const dem=draped?t.heightsM:null,old=buildingMeshes.get(p);
+      if(old&&old.base===base&&old.skirt===skirt&&old.dem===dem&&old.relief===t.reliefScale&&
+        old.radius===state.siteRadiusM&&old.scale===scale&&old.roofs===state.showRoofs&&
+        old.points===p.points&&old.holes===p.holes&&old.h===p.h&&old.minH===p.minH&&
+        old.roofShape===p.roofShape&&old.roofH===p.roofH&&old.roofDir===p.roofDir&&old.roofOrient===p.roofOrient){
+        renderStats.buildingHits++;
+        return old;
+      }
+      const faces=buildExtrudedFaces(p,base,scale,state.showRoofs,skirt);
+      if(draped)conformBuildingWalls(faces.walls,p);
+      const list=faces.walls.concat(faces.roofs);
+      const buffer=new Float64Array(list.reduce((n,f)=>n+5+3*f.pts3.length,0));
+      let i=0;
+      for(const f of list){
+        buffer[i++]=f.pts3.length;
+        buffer[i++]=(f.subtle?1:0)|(f.foundation?2:0);
+        for(const value of f.n)buffer[i++]=value;
+        for(const q of f.pts3){buffer[i++]=q[0];buffer[i++]=q[1];buffer[i++]=q[2];}
+      }
+      const mesh={base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
+        roofs:state.showRoofs,points:p.points,holes:p.holes,h:p.h,minH:p.minH,roofShape:p.roofShape,
+        roofH:p.roofH,roofDir:p.roofDir,roofOrient:p.roofOrient,buffer,wallCount:faces.walls.length};
+      buildingMeshes.set(p,mesh);
+      renderStats.buildingsBuilt++;
+      return mesh;
+    }
+
+    function projectBuilding(mesh,project,sun){
+      const a=mesh.buffer,walls=[],roofs=[];
+      for(let i=0,index=0;i<a.length;index++){
+        const n=a[i++],flags=a[i++];
+        const dot=a[i++]*sun[0]+a[i++]*sun[1]+a[i++]*sun[2];
+        const pts=new Array(n);
+        let depth=0;
+        for(let j=0;j<n;j++){
+          const point=project(a[i++],a[i++],a[i++]);
+          pts[j]=point;depth+=point.depth;
+        }
+        (index<mesh.wallCount?walls:roofs).push({pts,avgD:depth/n,dot,subtle:flags&1,foundation:flags&2});
+      }
+      const order=(a,b)=>a.avgD-b.avgD;
+      return {walls:walls.sort(order),roofs:roofs.sort(order)};
+    }
+
+    // Instant shadows can intersect thousands of grid faces. Cache in world
+    // space so orbit, zoom and callout changes require projection only.
+    const shadowGeometry=new WeakMap();
+    function getShadowGeometry(bldgLayer,sunVec,draped){
+      const t=state.terrain,dem=draped?t.heightsM:null;
+      const key=[...sunVec,state.heightScale,state.siteRadiusM,t.gridSize,t.reliefScale,
+        bldgLayer.primitives.length].join("|");
+      const previous=shadowGeometry.get(bldgLayer.primitives);
+      if(previous?.key===key&&previous.dem===dem)return previous.chunks;
+      const PLATE=50,chunks=[];
+      let buffer=[],length=0;
+      const flush=()=>{
+        if(!buffer.length)return;
+        length+=buffer.length;
+        chunks.push(new Float64Array(buffer));buffer=[];
+      };
+      const pack=poly=>{
+        buffer.push(poly.length);
+        for(const [x,y] of poly)buffer.push(x,y,draped?sampleTerrainSlabZ(x,y):0);
+        if(buffer.length>8192)flush();
+      };
+      const append=poly=>{
+        if(!draped)return pack(poly);
+        for(const tri of triangulatePolygonWithHoles(poly,[])){
+          for(const piece of clipPolyToTerrainGrid(ensureCCW(tri),t.gridSize))pack(piece);
+        }
+      };
+      const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      const invZ = 1 / sunVec[2], hScale = state.heightScale || 1;
+      bldgLayer.primitives.forEach(p => {
+        if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
+        const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
+        const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
+        const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);
+        if (cr.length >= 3) append(cr);
+        for (let i = 0; i < p.points.length; i++) {
+          const j = (i + 1) % p.points.length, a = p.points[i], b = p.points[j];
+          const cq = clipPolygonToConvex(ensureCCW([[a[0] + sBot[0], a[1] + sBot[1]], [b[0] + sBot[0], b[1] + sBot[1]], [b[0] + sTop[0], b[1] + sTop[1]], [a[0] + sTop[0], a[1] + sTop[1]]]), plateClip);
+          if (cq.length >= 3) append(cq);
+        }
+      });
+      flush();
+      if(length<=1048576)shadowGeometry.set(bldgLayer.primitives,{key,dem,chunks});
+      else shadowGeometry.delete(bldgLayer.primitives);
+      return chunks;
+    }
+    // This option is local to the running viewer. A project cannot turn on
+    // WebGL or alter the receiving machine's rendering preferences.
+    let terrainGPU=null, preferGPU=false;
+    function setTerrainBackend(text){
+      const label=document.getElementById("terrain-backend");
+      if(label.textContent!==text)label.textContent=text;
+    }
+    function disableTerrainGPU(){
+      preferGPU=false;
+      document.getElementById("chk-terrain-gpu").checked=false;
+      if(terrainGPU){
+        const {gl,vertices,elements,image,program}=terrainGPU;
+        gl.deleteBuffer(vertices);gl.deleteBuffer(elements);
+        gl.deleteTexture(image);gl.deleteProgram(program);
+        terrainGPU=null;
+      }
+      setTerrainBackend("Canvas");
+    }
+
+    function createTerrainGPU(){
+      const surface=document.createElement("canvas");
+      const gl=surface.getContext("webgl2",{alpha:true,depth:true,antialias:true,premultipliedAlpha:true});
+      if(!gl)throw new Error("WebGL 2 unavailable");
+      const compile=(type,source)=>{
+        const shader=gl.createShader(type);
+        gl.shaderSource(shader,source);gl.compileShader(shader);
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(shader));
+        return shader;
+      };
+      const program=gl.createProgram();
+      const vert=compile(gl.VERTEX_SHADER,`#version 300 es
+        layout(location=0) in vec3 xyz;
+        uniform mat3 view;
+        uniform vec2 offset;
+        out vec2 uv;
+        void main(){
+          gl_Position=vec4(view*xyz+vec3(offset,0.),1.);
+          uv=xyz.xy*.01+.5;
+        }`);
+      const frag=compile(gl.FRAGMENT_SHADER,`#version 300 es
+        precision highp float;
+        uniform sampler2D plan;
+        in vec2 uv;
+        out vec4 color;
+        void main(){
+          vec2 size=vec2(textureSize(plan,0));
+          color=texture(plan,(uv*(size-1.)+.5)/size);
+        }`);
+      gl.attachShader(program,vert);gl.attachShader(program,frag);
+      gl.linkProgram(program);gl.deleteShader(vert);gl.deleteShader(frag);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      const vertices=gl.createBuffer(),elements=gl.createBuffer(),image=gl.createTexture();
+      gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
+      gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+      gl.bindTexture(gl.TEXTURE_2D,image);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.enable(gl.DEPTH_TEST);
+      surface.addEventListener("webglcontextlost",()=>{
+        if(terrainGPU?.gl!==gl)return;
+        terrainGPU=null;disableTerrainGPU();scheduleScene();
+        showToast("WebGL context lost. Continuing with Canvas.");
+      });
+      return {gl,surface,vertices,elements,image,program,
+        view:gl.getUniformLocation(program,"view"),offset:gl.getUniformLocation(program,"offset"),
+        limit:gl.getParameter(gl.MAX_TEXTURE_SIZE)};
+    }
+
+    function paintWebGLTerrain(target,mesh,texture,{W,H,cx,cy,unitScale}){
+      try{
+        const gpu=terrainGPU??=createTerrainGPU();
+        const {surface,gl}=gpu;
+        const width=canvas.width,height=canvas.height;
+        if(texture.size>gpu.limit||width*height>8388608)return false;
+        if(surface.width!==width||surface.height!==height){
+          surface.width=width;surface.height=height;
+        }
+        if(gl.drawingBufferWidth!==width||gl.drawingBufferHeight!==height)throw Error("WebGL surface unavailable");
+        if(gpu.mesh!==mesh){
+          gl.bufferData(gl.ARRAY_BUFFER,mesh.xyz,gl.STATIC_DRAW);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
+          gpu.mesh=mesh;
+          let maxZ=0;
+          for(let i=2;i<mesh.xyz.length;i+=3)maxZ=Math.max(maxZ,Math.abs(mesh.xyz[i]));
+          gpu.depthSpan=128+maxZ;
+        }
+        if(gpu.source!==texture.tex||gpu.sourceKey!==cachedTerrainTexKey){
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,texture.tex);
+          gpu.source=texture.tex;gpu.sourceKey=cachedTerrainTexKey;
+        }
+        // Project the three basis vectors with the same camera as the labels
+        // and buildings. A larger camera depth is closer to the viewer.
+        const matrix=[];
+        for(const axis of [[1,0,0],[0,1,0],[0,0,1]]){
+          const p=project3D(...axis);
+          matrix.push(2*p.x*unitScale/W,-2*p.y*unitScale/H,-p.depth/gpu.depthSpan);
+        }
+        gl.viewport(0,0,width,height);
+        gl.uniformMatrix3fv(gpu.view,false,matrix);
+        gl.uniform2f(gpu.offset,2*cx/W-1,1-2*cy/H);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_INT,0);
+        if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error("WebGL draw failed");
+        target.save();
+        try{target.setTransform(1,0,0,1,0,0);target.drawImage(surface,0,0);}
+        finally{target.restore();}
+        renderStats.gpuBatches++;
+        setTerrainBackend("WebGL 2");
+        return true;
+      }catch(error){
+        disableTerrainGPU();
+        showToast("WebGL 2 unavailable. Continuing with Canvas.");
+        return false;
+      }
+    }
+    // Fast path for the live textured surface. Vector passes, wireframes and
+    // all downloads continue to use the full grid and exact source polygons.
+    let terrainGeometry=null,terrainFrame=null;
+    function terrainStride(t,pixelsPerSlab,exact=false){
+      if(exact||state.projection==="persp"||!t.heightsM||!t.enabled)return 1;
+      const N=t.gridSize, last=N-1, heights=t.heightsM;
+      const scale=Math.abs(t.reliefScale??1)*pixelsPerSlab*(state.projection==="dim"?1.04:1)/getMetersPerSlab();
+      let best=1;
+      // Coarse faces are unions of fine triangles with the same diagonal.
+      // The maximum difference between the two planes occurs at a fine node.
+      for(let step=2;step<=8&&last%step===0&&last/step>=8;step*=2){
+        let error=terrainGeometry.errors.get(step);
+        if(error===undefined){
+          error=0;
+          for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+            const i=Math.min(last-step,x-x%step),j=Math.min(last-step,y-y%step);
+            const u=(x-i)/step,v=(y-j)/step,k=j*N+i;
+            const a=heights[k],b=heights[k+step],d=heights[k+step*N],c=heights[k+step*(N+1)];
+            const z=u>=v?a+(b-a)*u+(c-b)*v:a+(d-a)*v+(c-d)*u;
+            error=Math.max(error,Math.abs(z-heights[y*N+x]));
+          }
+          terrainGeometry.errors.set(step,error);
+        }
+        if(error*scale>.32)break;
+        best=step;
+      }
+      return best;
+    }
+
+    function getTerrainMesh(pixelsPerSlab,exact){
+      const t=state.terrain, N=t.gridSize;
+      const key=[N,t.enabled,t.minM,t.reliefScale,state.siteRadiusM].join("|");
+      if(!terrainGeometry||terrainGeometry.key!==key||terrainGeometry.heights!==t.heightsM){
+        terrainGeometry={key,heights:t.heightsM,errors:new Map()};
+      }
+      const step=terrainStride(t,pixelsPerSlab,exact);
+      if(terrainGeometry.mesh?.step===step)return terrainGeometry.mesh;
+      const last=(N-1)/step,n=last+1;
+      const xyz=new Float32Array(n*n*3),indices=new Uint32Array(6*last*last);
+      let j=0;
+      for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+        const i=y*n+x;
+        xyz[3*i]=100*x/last-50;
+        xyz[3*i+1]=100*y/last-50;
+        xyz[3*i+2]=gridNodeSlabZ(y*step,x*step);
+        if(x===last||y===last)continue;
+        indices[j++]=i;indices[j++]=i+1;indices[j++]=i+n+1;
+        indices[j++]=i;indices[j++]=i+n+1;indices[j++]=i+n;
+      }
+      return terrainGeometry.mesh={step,n,xyz,indices};
+    }
+
+    function paintCanvasTerrain(pen,mesh,texture,project){
+      const {n,xyz,indices}=mesh,count=indices.length/3;
+      const depth=new Float64Array(count),order=new Uint32Array(count);
+      const points=new Array(n*n),uv=new Array(n*n),scale=(texture.size-1)/(n-1);
+      for(let i=0;i<points.length;i++){
+        points[i]=project(xyz[i*3],xyz[i*3+1],xyz[i*3+2]);
+        uv[i]=[(i%n)*scale,Math.floor(i/n)*scale];
+      }
+      for(let i=0;i<count;i++){
+        order[i]=i;
+        depth[i]=points[indices[i*3]].depth+points[indices[i*3+1]].depth+points[indices[i*3+2]].depth;
+      }
+      order.sort((a,b)=>depth[a]-depth[b]);
+      for(const i of order){
+        const a=indices[i*3],b=indices[i*3+1],c=indices[i*3+2];
+        drawTexturedTri(pen,texture.tex,texture.size,points[a],points[b],points[c],uv[a],uv[b],uv[c]);
+      }
+    }
+
+    function paintTerrainPreview(target,texture,project,view){
+      const {W,H,dpr,cx,cy,unitScale,analysisVisible}=view;
+      const mesh=getTerrainMesh(unitScale*dpr,analysisVisible);
+      renderStats.terrainFaces=mesh.indices.length/3;
+      renderStats.terrainStride=mesh.step;
+      if(preferGPU&&state.projection!=="persp"&&state.terrain.showMesh&&paintWebGLTerrain(target,mesh,texture,view)){
+        terrainFrame=null;
+        return;
+      }
+      setTerrainBackend("Canvas");
+      const width=canvas.width,height=canvas.height;
+      const key=[width,height,W,H,dpr,cx,cy,unitScale,state.yaw,state.pitch,state.projection,
+        state.perspFov,cachedTerrainTexKey,texture.key].join("|");
+      if(terrainFrame?.key===key&&terrainFrame.mesh===mesh&&terrainFrame.source===texture.tex){
+        renderStats.terrainReuses++;
+      }else{
+        const surface=terrainFrame?.surface||document.createElement("canvas");
+        // Never add a full-size backing store for an unusually large viewport.
+        if(width*height>4194304){terrainFrame=null;paintCanvasTerrain(target,mesh,texture,project);return;}
+        if(surface.width!==width||surface.height!==height){surface.width=width;surface.height=height;}
+        const pen=surface.getContext("2d");
+        if(!pen){paintCanvasTerrain(target,mesh,texture,project);return;}
+        pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,W,H);
+        paintCanvasTerrain(pen,mesh,texture,project);
+        terrainFrame={mesh,key,source:texture.tex,surface};
+      }
+      target.save();target.setTransform(1,0,0,1,0,0);
+      target.drawImage(terrainFrame.surface,0,0);target.restore();
+    }
     // =========================================================================
     // 5. 3D PROJECTION, ROOFS, TRIANGULATION & ARCHITECTURAL RENDERER
     // =========================================================================
@@ -4003,20 +4409,25 @@
       return { walls, roofs };
     }
 
-    function project3D(x, y, z) {
+    // Calculate trigonometry once for a frame, including perspective views.
+    function cameraProjector() {
       const yawRad = (state.yaw * Math.PI) / 180, cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
-      const rx = x * cosY - y * sinY, ry = x * sinY + y * cosY;
       const pRad = (clamp(state.pitch ?? 32, 4, 89.5) * Math.PI) / 180, sinP = Math.sin(pRad), cosP = Math.cos(pRad);
-      let px = rx, py = ry * sinP - z * cosP, depth = ry * cosP + z * sinP;
-      if (state.projection === "mil") { py = ry * 0.72 - z; depth = ry * 0.72 + z * 0.69; }
-      else if (state.projection === "dim") { py = ry * sinP * 0.8 - z * Math.max(0.45, cosP * 1.04); }
-      else if (state.projection === "persp") {
-        const fovDist = Math.max(105, 250 / clamp(state.perspFov || 1.0, 0.35, 2.2));
-        const s = fovDist / Math.max(22, fovDist - Math.min(fovDist - 22, depth));
-        px *= s; py *= s;
-      }
-      return { x: px, y: py, depth };
+      const mode=state.projection;
+      const fovDist=Math.max(105,250/clamp(state.perspFov||1,0.35,2.2));
+      return (x,y,z)=>{
+        const rx=x*cosY-y*sinY, ry=x*sinY+y*cosY;
+        let px=rx,py=ry*sinP-z*cosP,depth=ry*cosP+z*sinP;
+        if(mode==="mil"){py=ry*.72-z;depth=ry*.72+z*.69;}
+        else if(mode==="dim")py=ry*sinP*.8-z*Math.max(.45,cosP*1.04);
+        else if(mode==="persp"){
+          const scale=fovDist/Math.max(22,fovDist-Math.min(fovDist-22,depth));
+          px*=scale;py*=scale;
+        }
+        return {x:px,y:py,depth};
+      };
     }
+    function project3D(x,y,z){return cameraProjector()(x,y,z);}
 
     function pickScaleMeters(radiusM, unitScale) {
       if (!Number.isFinite(radiusM) || radiusM <= 0) return null;
@@ -4096,7 +4507,20 @@
       }
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
-      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers):null;
+      const exporting=isSvg||!!exportOpts;
+      if(!exporting){
+        renderStats.terrainFaces=0;renderStats.terrainStride=1;
+      }
+      // For distant large sites, rasterise the exact road unions at a
+      // higher resolution instead of splitting every polygon at every cell.
+      const unitScale = (Math.min(W, H) / 205) * state.zoom;
+      // Paint intact source rings at twice the projected PNG scale. Independent
+      // antialiasing of ground fragments exposes seams inside solid surfaces.
+      // Use the full DEM either way. Oversize and perspective exports stay vector.
+      const printSize=exportOpts?Math.max(1024,Math.ceil(200*unitScale*dpr)):0;
+      let vectorDrape=isSvg||(exportOpts?printSize>4096||state.projection==="persp":
+        state.zoom>1.6||state.siteRadiusM>2500);
+      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
       // from that gutter prevents callouts from sitting over the site footprint.
@@ -4104,7 +4528,6 @@
       const rightReserve = state.calloutSide === "right" ? calloutReserve : 0;
       const leftReserve = state.calloutSide === "left" ? calloutReserve : 0;
       const cx = W / 2 + state.panX - rightReserve * 0.5 + leftReserve * 0.5;
-      const unitScale = (Math.min(W, H) / 205) * state.zoom;
       const stackBase=explodedTerrainBase();
       const zMaxTotal = draped ? 0 : stackBase+Math.max(0, visibleLayers.length - 1) * state.explosion * 0.8;
       const terrainMidZ = state.terrain.enabled && state.terrain.heightsM
@@ -4112,7 +4535,8 @@
       const zMidOffset = project3D(0, 0, zMaxTotal / 2 + (draped ? terrainMidZ : 0)).y * unitScale;
       const cy = H / 2 + state.panY - zMidOffset;
 
-      const toScreen = (x, y, z) => { const p = project3D(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
+      const project=cameraProjector();
+      const toScreen = (x, y, z) => { const p = project(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
       const drawLine = (p1, p2, stroke, width = 1, dash = []) => {
         if (isSvg) {
           const da = dash.length ? ` stroke-dasharray="${dash.join(",")}"` : "";
@@ -4162,7 +4586,7 @@
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
         const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
-        const farLod = detail < 0.24;
+        const farLod = !exporting && detail < 0.24;
         const widthScale = clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
         
@@ -4172,7 +4596,7 @@
         layer.primitives.forEach(p => {
           if (p.type !== "poly" || !Array.isArray(p.points) || p.points.length < 3) return;
           const areaTolerance = (0.015 + 0.55 * (1 - detail)) / Math.max(0.1, unitScale);
-          const areaPts = p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
+          const areaPts = !exporting && !p.holes?.length && p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
           if (areaPts.length < 3) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const outer = areaPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -4207,10 +4631,10 @@
           rawPts.forEach(q => {
             if (!Array.isArray(q) || !Number.isFinite(Number(q[0])) || !Number.isFinite(Number(q[1]))) return;
             const prev = pts[pts.length - 1];
-            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > 0.025) pts.push(q);
+            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > (exporting?0:0.025)) pts.push(q);
           });
           if (pts.length < 2) return;
-          const drawPts = detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
+          const drawPts = !exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
           if (drawPts.length < 2) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const screenPts = drawPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -4218,7 +4642,7 @@
           for (let i = 1; i < screenPts.length; i++) lengthPx += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
           const priority = roadPriority(p.highway);
           const minPathPx = (priority >= 6 ? 1.7 : (isFoot ? 0.45 : 2.6)) + (1 - detail) * (priority >= 6 || isFoot ? 0.7 : 1.7);
-          if (detail < 0.46 && lengthPx < minPathPx) return;
+          if (!exporting && detail < 0.46 && lengthPx < minPathPx) return;
           const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
           const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
           const screenWidth = clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
@@ -4230,7 +4654,7 @@
         const occupied = new Map(), filtered = [];
         // The extra screen-space pass is reserved for genuinely dense, zoomed-out
         // networks; small sites keep the faster direct path rendering.
-        const densityLod = detail < 0.72 && candidates.length > 120;
+        const densityLod = !exporting && detail < 0.72 && candidates.length > 120;
         if (densityLod) candidates.sort((a, b) => b.priority - a.priority || b.lengthPx - a.lengthPx);
         const cellSize = 2.15 - 0.55 * detail, sampleStep = Math.max(2.8, cellSize * 1.55);
         const angleDiff = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
@@ -4312,10 +4736,11 @@
       const needSolar = state.analysisOverlay === "solar" || (state.showShadows && (state.shadowMode === "cumulative" || state.shadowMode === "irradiance"));
       const solarData = needSolar ? getSolarAnalysis() : null;
       const windGrid = state.analysisOverlay === "wind" ? getWindShelterGrid() : null;
-      if (state.analysisOverlay === "flood" || state.showFlowPaths || state.floodFlagBldgs) recomputeFloodRisk();
+      if (state.analysisOverlay === "flood" || state.showFlowPaths) recomputeFloodRisk();
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
+      if(!exporting&&!analysisVisible&&(!state.terrain.enabled||!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
       if ((state.terrain.enabled && state.terrain.heightsM) || analysisVisible) {
         const t = state.terrain, N = t.gridSize, cell = 100 / (N - 1);
         const showMesh = t.showMesh || state.analysisOverlay !== "none" || (state.showShadows && state.shadowMode !== "instant");
@@ -4354,53 +4779,71 @@
         }
 
         if (showMesh || draped) {
-          const quads = [];
-          for (let r = 0; r < N - 1; r++) {
-            const y0 = -50 + r * cell, y1 = y0 + cell;
-            for (let c = 0; c < N - 1; c++) {
-              const x0 = -50 + c * cell, x1 = x0 + cell;
-              const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
-              const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
-              quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
-            }
-          }
-          const faces=[];
-          for(const q of quads){
-            for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
-              const pts=ids.map(i=>q.pts[i]);
-              faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
-            }
-          }
-          faces.sort((a,b)=>a.depth-b.depth);
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
-          const vectorDrape=isSvg||!!(exportOpts&&exportOpts.scale>=2)||state.siteRadiusM>500||state.zoom>1.6;
-          const texture=!vectorDrape&&drapedBuckets?getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible):baseTexture;
-          for(const f of faces){
-            const q=f.q;
-            if(showMesh||texture){
-              if(texture){
-                const uvs=(texture.size-1)/(N-1);
-                const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
-                drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]));
-              }else{
-                const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
-                const fill=rgbToHex(r,g,b);
-                drawPolyPath(f.pts,fill,fill,0.35);
-              }
-              if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
+          let texture=baseTexture;
+          if(!vectorDrape&&drapedBuckets){
+            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible,printSize);
+            if(!texture){
+              // A memory-constrained browser can reject a large plan canvas.
+              // Retain all mapped ground by taking the exact vector path.
+              vectorDrape=true;
+              prepareGroundFaces(drapedBuckets,N,true);
+              texture=baseTexture;
             }
-            const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
-            if(pieces)for(const item of pieces){
-              const {layer,p,poly}=item;
-              const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
-              if(!fill)continue;
-              const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
-              const opacity=clamp(Number(layer.opacity??1),0,1);
-              if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
-              else{targetCtx.save();targetCtx.globalAlpha=opacity;}
-              drawPolyPath(pts,fill,opacity>=0.99&&!fill.startsWith("rgba")?fill:null,opacity>=0.99&&!fill.startsWith("rgba")?0.20:0);
-              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+          }
+          if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
+            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
+          }else{
+            if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
+            const quads = [];
+            for (let r = 0; r < N - 1; r++) {
+              const y0 = -50 + r * cell, y1 = y0 + cell;
+              for (let c = 0; c < N - 1; c++) {
+                const x0 = -50 + c * cell, x1 = x0 + cell;
+                const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
+                const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
+                quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
+              }
+            }
+            const faces=[];
+            for(const q of quads){
+              for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
+                const pts=ids.map(i=>q.pts[i]);
+                faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
+              }
+            }
+            faces.sort((a,b)=>a.depth-b.depth);
+            // A half CSS pixel leaves uncovered antialiased edges in 1× PNG.
+            // Allow enough source texels for the expanded clip at print scale.
+            const overlap=exportOpts?Math.max(.5,1.2/dpr):.5;
+            const padding=exportOpts&&texture?Math.max(2,Math.ceil(3*texture.size/(100*unitScale))):2;
+            for(const f of faces){
+              const q=f.q;
+              if(showMesh||texture){
+                if(texture){
+                  const uvs=(texture.size-1)/(N-1);
+                  const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
+                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]),overlap,padding);
+                }else{
+                  const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
+                  const fill=rgbToHex(r,g,b);
+                  drawPolyPath(f.pts,fill,fill,0.35);
+                }
+                if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
+              }
+              const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
+              if(pieces)for(const item of pieces){
+                const {layer,p,poly}=item;
+                const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
+                if(!fill)continue;
+                const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
+                const opacity=clamp(Number(layer.opacity??1),0,1);
+                if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
+                else{targetCtx.save();targetCtx.globalAlpha=opacity;}
+                drawPolyPath(pts,fill,opacity>=0.99&&!fill.startsWith("rgba")?fill:null,opacity>=0.99&&!fill.startsWith("rgba")?0.20:0);
+                if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+              }
             }
           }
         }
@@ -4447,31 +4890,27 @@
       // Helper for Instant Cast Shadows
       const renderCastShadows = (bldgLayer, zBase) => {
         if (!state.showShadows || state.shadowMode !== "instant" || !state.extrude || sun.altDeg <= 2.5 || sunVec[2] <= 0.04) return;
-        const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
-        const invZ = 1 / sunVec[2], hScale = state.heightScale || 1, shadowPolys = [];
-        bldgLayer.primitives.forEach(p => {
-          if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-          const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
-          const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
-          const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);
-          if (cr.length >= 3) shadowPolys.push(cr);
-          for (let i = 0; i < p.points.length; i++) {
-            const j = (i + 1) % p.points.length, a = p.points[i], b = p.points[j];
-            const cq = clipPolygonToConvex(ensureCCW([[a[0] + sBot[0], a[1] + sBot[1]], [b[0] + sBot[0], b[1] + sBot[1]], [b[0] + sTop[0], b[1] + sTop[1]], [a[0] + sTop[0], a[1] + sTop[1]]]), plateClip);
-            if (cq.length >= 3) shadowPolys.push(cq);
+        const shadowPieces=getShadowGeometry(bldgLayer,sunVec,draped);
+        if(!shadowPieces.length)return;
+        const drawPieces=target=>{
+          for(const data of shadowPieces){
+            let i=0;
+            while(i<data.length){
+              const count=data[i++],points=new Array(count);
+              for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]+0.14);
+              drawPolyPath(points,theme.shadowColor,null,0,target);
+            }
           }
-        });
-        if (!shadowPolys.length) return;
-        const shadowPieces=draped?shadowPolys.flatMap(poly=>triangulatePolygonWithHoles(poly,[]).flatMap(tri=>clipPolyToTerrainGrid(ensureCCW(tri),state.terrain.gridSize))):shadowPolys;
+        };
         const alpha = clamp(state.shadowOpacity ?? 0.28, 0.08, 0.78);
         if (isSvg) {
           svgCollector.push(`<g opacity="${alpha.toFixed(2)}">`);
-          shadowPieces.forEach(pts => drawPolyPath(pts.map(pt => toScreen(pt[0], pt[1], zBase + (draped ? sampleTerrainSlabZ(pt[0], pt[1]) : 0) + 0.14)), theme.shadowColor, null, 0));
+          drawPieces(null);
           svgCollector.push(`</g>`);
         } else {
           if (shadowCanvas.width !== Math.round(W * dpr) || shadowCanvas.height !== Math.round(H * dpr)) { shadowCanvas.width = Math.round(W * dpr); shadowCanvas.height = Math.round(H * dpr); }
           shadowCtx.setTransform(dpr, 0, 0, dpr, 0, 0); shadowCtx.clearRect(0, 0, W, H);
-          shadowPieces.forEach(pts => drawPolyPath(pts.map(pt => toScreen(pt[0], pt[1], zBase + (draped ? sampleTerrainSlabZ(pt[0], pt[1]) : 0) + 0.14)), theme.shadowColor, null, 0, shadowCtx));
+          drawPieces(shadowCtx);
           targetCtx.save(); targetCtx.globalAlpha = alpha; targetCtx.setTransform(1, 0, 0, 1, 0, 0); targetCtx.drawImage(shadowCanvas, 0, 0); targetCtx.restore(); targetCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
       };
@@ -4560,7 +4999,7 @@
           const dOf = p => {
               if (p.type !== "poly" || !p.points?.length) return -99999;
               let sx = 0, sy = 0; p.points.forEach(pt => { sx += pt[0]; sy += pt[1]; });
-              return project3D(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
+              return project(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
             };
           sorted = sorted.map(p=>({p,d:dOf(p)})).sort((a,b)=>a.d-b.d).map(entry=>entry.p);
         }
@@ -4591,26 +5030,19 @@
                 const datum=terrainBuildingDatum(p);
                 zLayerBase=datum.max; zSkirtBottom=datum.min-0.02;
               }
-              const { walls, roofs } = buildExtrudedFaces(p, zLayerBase, state.heightScale || 1, state.showRoofs, zSkirtBottom);
-              if(draped)conformBuildingWalls(walls,p);
+              const mesh=buildingMesh(p,zLayerBase,zSkirtBottom,!!draped);
+              const {walls,roofs}=projectBuilding(mesh,toScreen,sunVec);
               const hMeters = p.h * (state.heightScale || 1) * getMetersPerSlab();
               const isFloodFlagged = state.analysisOverlay === "flood" && state.floodFlagBldgs && cachedFloodRiskBldgs.has(p);
               const heatHex = isFloodFlagged ? "#ef4444" : (state.bldgHeatmap ? colorForBuildingHeightM(hMeters) : null);
               const baseWallHex = heatHex || (state.useOsmColors && p.wallColor ? p.wallColor : (theme.isDark ? "#334155" : "#e6ecf3"));
               const baseRoofHex = heatHex ? shadeHex(heatHex, 1.12) : (state.useOsmColors && p.roofColor ? p.roofColor : (p.fill || fillCol || (theme.isDark ? "#64748b" : "#ffffff")));
 
-              const sortFaces = list => list.map(face => {
-                const pts = face.pts3.map(q => toScreen(q[0], q[1], q[2]));
-                const avgD = pts.reduce((a, b) => a + b.depth, 0) / pts.length;
-                const dot = face.n[0] * sunVec[0] + face.n[1] * sunVec[1] + face.n[2] * sunVec[2];
-                return { pts, avgD, dot, subtle: face.subtle, foundation: face.foundation };
-              }).sort((a, b) => a.avgD - b.avgD);
-
-              sortFaces(walls).forEach(f => {
+              walls.forEach(f => {
                 const fac = theme.isDark ? (0.58 + 0.50 * ((f.dot + 1) * 0.5)) : (0.78 + 0.28 * ((f.dot + 1) * 0.5));
                 drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw);
               });
-              sortFaces(roofs).forEach(f => {
+              roofs.forEach(f => {
                 const fac = roofs.length === 1 ? (theme.isDark ? 0.96 : 1.0) : (theme.isDark ? (0.68 + 0.44 * ((f.dot + 1) * 0.5)) : (0.84 + 0.18 * ((f.dot + 1) * 0.5)));
                 drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw);
               });
@@ -5793,10 +6225,10 @@
 
     // Measure the union of the requested footprints once per import, including holes.
     function footprintPixels(layers,radius,size){
-      const surface=document.createElement("canvas");
+      const surface=typeof document==="undefined"?new OffscreenCanvas(size,size):document.createElement("canvas");
       surface.width=surface.height=size;
       const pen=surface.getContext("2d");
-      if(!pen)return "";
+      if(!pen)throw new Error("Cannot allocate surface mask");
       pen.translate(size/2,size/2);pen.scale(size/96,size/96);
       pen.lineCap=pen.lineJoin="round";
       const trace=points=>{
@@ -6389,8 +6821,9 @@
       const base=explodedTerrainBase(),top=drape?0:base+Math.max(0,layers.length-1)*state.explosion*0.8;
       const relief=drape?(state.terrain.maxM-state.terrain.minM)*state.terrain.reliefScale/getMetersPerSlab():0;
       let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      const project=cameraProjector();
       const include=(x,y,z)=>{
-        const p=project3D(x,y,z);
+        const p=project(x,y,z);
         x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);
       };
       for(const x of [-50,50])for(const y of [-50,50])for(const z of [0,top+relief])include(x,y,z);
@@ -6606,7 +7039,8 @@
       if (meta.resetTerrain) { resetTerrainForNewSite(); state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; }
       invalidateTerrainCaches(); invalidateRoadCache();
       docNameEl.textContent = state.docName;
-      updateLayerList(); syncControlsFromState(); renderScene();
+      updateLayerList(); syncControlsFromState();
+      if(meta.fit)fitDrawing();else renderScene();
     }
 
     function normalizeLayersBounds(layers,physicalHeights=false) {
@@ -7386,7 +7820,10 @@
         const roofHNorm = clamp(m.roofH * scale, 0, hNorm - minHNorm);
         buildings.push({ type: "poly", closed: true, h: hNorm, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
       };
-      buildingOutlines.forEach(b => { if (!groundParts.some(pt => pt.cx >= b.minX && pt.cx <= b.maxX && pt.cy >= b.minY && pt.cy <= b.maxY && pointInPoly(pt.cx, pt.cy, b.mPts))) pushB(b); });
+      const partsIndex=makeSiteIndex(groundParts,radiusM);
+      buildingOutlines.forEach(b => {
+        const parts=partsIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??groundParts;
+        if (!parts.some(pt => pt.cx >= b.minX && pt.cx <= b.maxX && pt.cy >= b.minY && pt.cy <= b.maxY && pointInPoly(pt.cx, pt.cy, b.mPts))) pushB(b); });
       buildingPartsRaw.forEach(pushB);
 
       const makeCategory = (name, kind, desc, color, fill, primitives, extra = {}) => ({
@@ -7939,12 +8376,21 @@
           if(elements||(tileState?.length&&performance.now()-start>42000)||performance.now()-start>82000)break;
         }
         if(!current())return;
-        setFetchingUI(true,"Validating and combining map layers…");
+        setFetchingUI(true,"Preparing mapped features…");
+        let result=null,vector=null,note=[],usedDetailed=elements!==null;
+        // Overlap detailed geometry with vector and land-cover retrieval. Only
+        // commit a complete, validated result to keep exports atomic on cancel.
+        const detailed=usedDetailed?prepareSiteGeometry([elements,lat,lon,reqR,shape,queryFilters],signal,(done,total)=>{
+          if(current())loaderTextEl.textContent="Preparing site · "+done+" / "+total+" features";
+        }).catch(error=>{
+          if(current()){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
+          return null;
+        }):null;
+        result=await detailed;
+        if(!current())return;
+        setFetchingUI(true,"Checking vector and land-cover data…");
         const [tileData,raster]=await Promise.all([tiles,cover]);
         if(!current())return;
-        let result=null,vector=null,note=[],usedDetailed=elements!==null;
-        try{if(usedDetailed)result=parseOSMElements(elements,lat,lon,reqR,shape,queryFilters);}
-        catch(error){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
         try{if(tileData)vector=makeVectorResult(tileData,lat,lon,reqR,shape);}
         catch(error){diag.push("Vector backup validation failed: "+error.message);}
         if(!result)result=parseOSMElements([],lat,lon,reqR,shape,ALL_SITE_FILTERS);
@@ -7992,8 +8438,7 @@
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
-        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
-        fitDrawing();
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
         setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);
@@ -8003,6 +8448,103 @@
       }
     }
 
+    // Use the same standalone functions on either thread. Only trusted source
+    // and static classification constants enter the Blob. All site data travels
+    // as structured messages, including downloaded tags and coordinates.
+    function siteWorkerCode(){
+      const shared=[
+        makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
+        classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
+        getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
+        clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,
+        getOsmRoadWidthM,pointInPoly,getBuildingMetrics,channelWidth,getOsmWaterWidthM,
+        buildBufferedWaterwayAreas,canopyDiameter,canopyRing,projectToBoundary,
+        boundaryArc,repairSiteRing,isSimpleRing,coastalAreas,coastlineFillConflictsWithLand,
+        recoverClippedCover,parseOSMElements
+      ];
+      return [
+        '"use strict";',
+        'const OSM_COLOR_NAMES='+JSON.stringify(OSM_COLOR_NAMES)+';',
+        'const channelTest='+channelTest+',pathTest='+pathTest+';',
+        'const matchesCover='+matchesCover.toString()+';',
+        ...shared.map(fn=>fn.toString()),
+        'let coverTests;',
+        'self.onmessage='+mapSiteInWorker.toString()+';'
+      ].join("\n");
+    }
+
+    function mapSiteInWorker(event){
+      const {args,tests}=event.data;
+      try{
+        coverTests=tests;
+        // Keep one full input for multipolygon relations and directed coasts.
+        // Deliver bounded batches so the UI can paint and cancel between them.
+        const {layers,counts}=parseOSMElements(...args);
+        const total=layers.reduce((n,l)=>n+l.primitives.length,0);
+        self.postMessage({kind:"start",counts,total,layers:layers.map(l=>({...l,primitives:[]}))});
+        layers.forEach(({primitives},index)=>{
+          for(let i=0;i<primitives.length;i+=384){
+            self.postMessage({kind:"batch",index,items:primitives.slice(i,i+384)});
+          }
+        });
+        self.postMessage({kind:"done"});
+      }catch(error){self.postMessage({kind:"error",message:String(error.message||error)});}
+    }
+
+    function processSiteInWorker(args,signal,progress){
+      return new Promise((resolve,reject)=>{
+        let worker,url,timeout,result,total,received=0,finished=false;
+        const finish=(error,value)=>{
+          if(finished)return;
+          finished=true;
+          clearTimeout(timeout);
+          signal?.removeEventListener("abort",cancel);
+          worker?.terminate();
+          if(url)URL.revokeObjectURL(url);
+          if(error)reject(error);else resolve(value);
+        };
+        const cancel=()=>finish(new DOMException("Site cancelled","AbortError"));
+        if(signal?.aborted)return cancel();
+        try{
+          url=URL.createObjectURL(new Blob([siteWorkerCode()],{type:"text/javascript"}));
+          worker=new Worker(url);
+          signal?.addEventListener("abort",cancel,{once:true});
+          timeout=setTimeout(()=>finish(new Error("Site worker timed out")),90000);
+          worker.onerror=e=>{e.preventDefault();finish(new Error(e.message||"Worker unavailable"));};
+          worker.onmessageerror=()=>finish(new Error("Invalid worker message"));
+          worker.onmessage=({data})=>{
+            if(finished)return;
+            try{
+              if(data.kind==="start"){
+                result={layers:data.layers,counts:data.counts};total=data.total;
+              }else if(data.kind==="batch"){
+                result.layers[data.index].primitives.push(...data.items);
+                received+=data.items.length;
+                progress?.(received,total);
+              }else if(data.kind==="done"&&result&&received===total){
+                renderStats.workerJobs++;finish(null,result);
+              }else finish(new Error(data.message||"Incomplete map geometry"));
+            }catch(error){finish(error);}
+          };
+          worker.postMessage({args,tests:coverTests});
+        }catch(error){finish(error);}
+      });
+    }
+
+    async function prepareSiteGeometry(args,signal,progress){
+      if(signal?.aborted)throw new DOMException("Site cancelled","AbortError");
+      if(args[0].length>=300){
+        try{return await processSiteInWorker(args,signal,progress);}
+        catch(error){
+          if(signal?.aborted)throw error;
+          renderStats.workerFallbacks++;
+          // file:// or a restrictive content policy may disallow Blob workers.
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(signal?.aborted)throw new DOMException("Site cancelled","AbortError");
+        }
+      }
+      return parseOSMElements(...args);
+    }
     // =========================================================================
     // 11. UI EVENTS, LIGHT/DARK MODE, LOOK-AROUND CONTROLS & STARTUP
     // =========================================================================
@@ -8174,6 +8716,10 @@
     document.getElementById("chk-topo-mesh").addEventListener("change", e => { state.terrain.showMesh = e.target.checked; renderScene(); });
     document.getElementById("chk-topo-contours").addEventListener("change", e => { state.terrain.showContours = e.target.checked; renderScene(); });
     document.getElementById("chk-topo-wire").addEventListener("change", e => { state.terrain.showWireframe = e.target.checked; renderScene(); });
+    document.getElementById("chk-terrain-gpu").addEventListener("change",e=>{
+      if(e.target.checked)preferGPU=true;else disableTerrainGPU();
+      renderScene();
+    });
     document.getElementById("chk-drape").addEventListener("change", e => { state.terrain.drape = e.target.checked; renderScene(); });
     document.getElementById("sel-analysis").addEventListener("change", e => {
       const requested = e.target.value;

@@ -5,10 +5,11 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "test:browser": "npm run build && node tests/browser.mjs",
-    "test:all": "npm test && npm run test:browser"
+    "test:browser": "npm run build && node tests/browser.mjs && node tests/performance.mjs",
+    "test:all": "npm test && npm run test:browser",
+    "benchmark": "npm run build && node tests/performance.mjs"
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "devDependencies": {
     "playwright": "1.57.0"
   }

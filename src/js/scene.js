@@ -149,7 +149,8 @@
       if (meta.resetTerrain) { resetTerrainForNewSite(); state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; }
       invalidateTerrainCaches(); invalidateRoadCache();
       docNameEl.textContent = state.docName;
-      updateLayerList(); syncControlsFromState(); renderScene();
+      updateLayerList(); syncControlsFromState();
+      if(meta.fit)fitDrawing();else renderScene();
     }
 
     function normalizeLayersBounds(layers,physicalHeights=false) {

@@ -480,15 +480,28 @@
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       polyCCW.forEach(p => { if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0]; if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; });
       const c0 = clamp(Math.floor((minX + 50) / cell), 0, gridSize - 2);
-      const c1 = clamp(Math.ceil((maxX + 50) / cell), 0, gridSize - 2);
+      const c1 = clamp(Math.floor((maxX + 50) / cell), 0, gridSize - 2);
       const r0 = clamp(Math.floor((minY + 50) / cell), 0, gridSize - 2);
-      const r1 = clamp(Math.ceil((maxY + 50) / cell), 0, gridSize - 2);
+      const r1 = clamp(Math.floor((maxY + 50) / cell), 0, gridSize - 2);
 
       const pieces = [];
       for (let r = r0; r <= r1; r++) {
         const y0 = -50 + r * cell, y1 = y0 + cell;
         for (let c = c0; c <= c1; c++) {
           const x0 = -50 + c * cell, x1 = x0 + cell;
+          // A triangle contained in a cell and on one side of its diagonal
+          // needs no box or face intersections. Never merge across a ridge.
+          const contained=minX>=x0&&maxX<=x1&&minY>=y0&&maxY<=y1;
+          const lower=y0-x0;
+          const upperFace=contained&&polyCCW.every(q=>q[1]-q[0]<=lower);
+          if(upperFace||(contained&&polyCCW.every(q=>q[1]-q[0]>=lower))){
+            const p=polyCCW.slice();
+            if(Math.abs(signedPolyArea(p))>1e-6){
+              p.faceId=2*(r*(gridSize-1)+c)+(upperFace?0:1);
+              pieces.push(p);
+            }
+            continue;
+          }
           const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
           const cp = clipPolygonToConvex(polyCCW, box);
           if(cp.length<3)continue;
@@ -505,7 +518,7 @@
     }
 
     // Grid-conforming geometry shared by the viewport, SVG and CAD exporters.
-    const drapePieceCache=new WeakMap(), buildingDatumCache=new WeakMap(), physicalDatumCache=new WeakMap();
+    const buildingDatumCache=new WeakMap();
     let groundBucketCache=null;
     function calloutGutter(w){return Math.min(270,Math.max(125,w*0.24));}
     function explodedTerrainBase(){
@@ -513,12 +526,11 @@
       return state.explosion>0&&t.enabled&&t.showMesh&&t.heightsM?Math.max(0,(t.maxM-t.minM)*(t.reliefScale??1)/getMetersPerSlab())+3:0;
     }
     function drapePieces(p,N){
-      const old=drapePieceCache.get(p);
-      if(old&&old.N===N)return old.parts;
+      renderStats.clippedFeatures++;
       const parts=[];
       for(const tri of triangulatePolygonWithHoles(p.points||p.outer,p.holes||[]))
         parts.push(...clipPolyToTerrainGrid(ensureCCW(tri),N));
-      drapePieceCache.set(p,{N,parts});return parts;
+      return parts;
     }
     function terrainSegmentPoints(a,b,N){
       const cell=100/(N-1),dx=b[0]-a[0],dy=b[1]-a[1],ts=[0,1];
@@ -532,14 +544,31 @@
       return ts.sort((a,b)=>a-b).filter((t,i,s)=>i===0||t-s[i-1]>1e-8).map(t=>[a[0]+dx*t,a[1]+dy*t]);
     }
     function terrainBuildingDatum(p,physical=false){
-      const cache=physical?physicalDatumCache:buildingDatumCache,t=state.terrain,old=cache.get(p);
-      if(old&&old.heights===t.heightsM&&old.relief===t.reliefScale&&old.radius===state.siteRadiusM)return old;
-      let min=Infinity,max=-Infinity;
-      const scan=q=>{const z=physical?sampleTerrainPhysicalSlabZ(...q):sampleTerrainSlabZ(...q);min=Math.min(min,z);max=Math.max(max,z);};
-      for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
-      if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
-      const result={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,heights:t.heightsM,relief:t.reliefScale,radius:state.siteRadiusM};
-      cache.set(p,result);return result;
+      const t=state.terrain;
+      let datum=buildingDatumCache.get(p);
+      if(!datum||datum.heights!==t.heightsM||datum.radius!==state.siteRadiusM||
+        datum.points!==p.points||datum.holes!==p.holes||datum.grid!==t.gridSize){
+        // Physical extrema are independent of visual exaggeration. Compute
+        // once and share with solar, wind, section, viewport and CAD consumers.
+        let min=Infinity,max=-Infinity;
+        const scan=q=>{
+          const z=sampleTerrainPhysicalSlabZ(q[0],q[1]);
+          min=Math.min(min,z);max=Math.max(max,z);
+        };
+        for(const poly of drapePieces(p,t.gridSize))for(const q of poly)scan(q);
+        if(!Number.isFinite(max))for(const q of p.points||[])scan(q);
+        datum={min:Number.isFinite(min)?min:0,max:Number.isFinite(max)?max:0,
+          heights:t.heightsM,radius:state.siteRadiusM,points:p.points,holes:p.holes,grid:t.gridSize};
+        buildingDatumCache.set(p,datum);
+      }
+      if(physical)return datum;
+      const scale=t.enabled?(t.reliefScale??1):0;
+      if(datum.scale!==scale){
+        datum.scale=scale;
+        const a=datum.min*scale,b=datum.max*scale;
+        datum.display={min:Math.min(a,b),max:Math.max(a,b)};
+      }
+      return datum.display;
     }
     function conformBuildingWalls(walls,p){
       if((p.minH||0)>0.05)return;
@@ -559,17 +588,13 @@
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
       return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,parking:theme.parkingSurface,plaza:theme.defaultPlaza,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
-    function getDrapedGroundBuckets(layers){
+    function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
-      if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i]))return groundBucketCache.buckets;
+      if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i])){
+        return prepareGroundFaces(groundBucketCache.buckets,N,vector);
+      }
       const buckets=new Map();buckets.plan=[];
-      const add=(layer,p)=>{
-        buckets.plan.push({layer,p});
-        for(const poly of drapePieces(p,N)){
-          let list=buckets.get(poly.faceId);if(!list)buckets.set(poly.faceId,list=[]);
-          list.push({layer,p,poly});
-        }
-      };
+      const add=(layer,p)=>buckets.plan.push({layer,p});
       const union=layers.some(l=>["road","footpath"].includes(l.kind))?getUnifiedRoadSurfaces():null;
       for(const l of layers){
         for(const p of l.primitives)if(p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
@@ -590,7 +615,22 @@
           }
         }
       }
-      groundBucketCache={sig:signature,buckets};return buckets;
+      buckets.layers=[...new Set(buckets.plan.map(item=>item.layer))];
+      groundBucketCache={sig:signature,buckets};
+      return prepareGroundFaces(buckets,N,vector);
+    }
+    function prepareGroundFaces(buckets,N,vector){
+      // The colour texture only needs plan geometry. Build face intersections
+      // on demand for close-up vector rendering and presentation exports.
+      if(vector&&!buckets.ready){
+        for(const {layer,p} of buckets.plan)for(const poly of drapePieces(p,N)){
+          let list=buckets.get(poly.faceId);
+          if(!list)buckets.set(poly.faceId,list=[]);
+          list.push({layer,p,poly});
+        }
+        buckets.ready=true;
+      }
+      return buckets;
     }
     let drapedTextureCache=null;
     function terrainAreaStyle(layer,p,theme,analysis){
@@ -602,11 +642,14 @@
     }
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
-    function getDrapedTexture(base,buckets,theme,analysis){
-      const size=512,styles=[...new Set(buckets.plan.map(item=>item.layer))].map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
+    function getDrapedTexture(base,buckets,theme,analysis,printSize=0){
+      const overview=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+      const size=Math.max(overview,printSize);
+      const styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
-      if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
+      if(!printSize&&drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
+      if(!pen)return null;
       if(base)pen.drawImage(base.tex,0,0,size,size);
       const scale=(size-1)/100;pen.setTransform(scale,0,0,scale,(size-1)/2,(size-1)/2);
       const trace=ring=>{if(!ring?.length)return;pen.moveTo(...ring[0]);for(let i=1;i<ring.length;i++)pen.lineTo(...ring[i]);pen.closePath();};
@@ -616,6 +659,7 @@
         if(style.fill){pen.fillStyle=style.fill;pen.fill("evenodd");}
         if(style.stroke){pen.strokeStyle=style.stroke;pen.lineWidth=0.08;pen.lineJoin="round";pen.stroke();}
       }
+      if(printSize)return {tex,size};
       drapedTextureCache={key,buckets,tex,size};return drapedTextureCache;
     }
 
