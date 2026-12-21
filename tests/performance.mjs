@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {unlink} from 'node:fs/promises';
 
-// Same workload on the unmodified v1.2 standalone and each candidate.
+// Same workload on the unmodified v1.3.0 standalone and each candidate.
 // No network, synthetic terrain and geometry. CDP GC is outside timed regions.
 export function district(side=32) {
   const elements=[], point=(x,y)=>({lat:y/111320,lon:x/111320});
@@ -117,17 +117,17 @@ async function largeSite(browser){
   return result;
 }
 
-// The PR checkout is shallow. Fetch the immutable v1.2 commit only on the
+// The PR checkout is shallow. Fetch the pinned v1.3.0 commit only on the
 // project's own PR runner. Local benchmarks accept one or more HTML paths.
 const files=process.argv.slice(2);
 const paired=!files.length&&process.env.GITHUB_REPOSITORY==='Ictoaun/AxoCad'&&process.env.GITHUB_EVENT_NAME==='pull_request';
-const prior='test-results/reference-v1.2.html';
+const prior='test-results/reference-v1.3.0.html';
 await mkdir('test-results',{recursive:true});
 if(paired){
-  const sha='720f7a645efca18c5d8794d2fadcbd790a297731';
+  const sha='dbe5accca8822b12fde6daf70f325fc28f3c5d58';
   execFileSync('git',['fetch','--quiet','--no-tags','--depth=1','origin',sha]);
   const html=execFileSync('git',['show',sha+':dist/AxoCAD.html']);
-  assert.equal(createHash('sha256').update(html).digest('hex'),'c6df7ff50889ebc50ac834db9920bf1025f18a25da1e698446396bd203bd57e0');
+  assert.equal(createHash('sha256').update(html).digest('hex'),'713f03603cecbcb2442a5b34312d809a8ec5e2bdcec6ec49af0b4c0bef30b9de');
   await writeFile(prior,html);files.push(prior,'dist/AxoCAD.html');
 }
 if(!files.length)files.push('dist/AxoCAD.html');

@@ -1,5 +1,5 @@
 # AxoCad
-Architectural exploded axonometric site mapping. The v1.3.0 development build targets rendering speed and terrain performance. The original Atlas Contour baseline remains immutable.
+Architectural exploded axonometric site mapping. The v1.3.1 development build repairs water-source seams and clipped water polygons while retaining the v1.3 rendering engine. See [water mapping reliability](docs/WATER_RELIABILITY.md). The original Atlas Contour baseline remains immutable.
 
 ## Use
 Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. The eight layers are Buildings, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water. Unclassified surfaces remain neutral rather than fabricated.

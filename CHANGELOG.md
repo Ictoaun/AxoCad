@@ -1,3 +1,12 @@
+# AxoCad 1.3.1 — Water Geometry & Mapping Reliability (development)
+
+- Reproduced a source-fusion shoreline seam at Nairn (57.5867, −3.8689, 680 m) using the original Overpass, OpenFreeMap and Sentinel-derived inputs. Water supplements can overlap mapped water by two mask samples, only where the source supports water. This eliminates most of the observed dry strip without expanding across unknown cells or mapped land.
+- Preserve a one-lattice-cell join between buffered waterway centrelines and mapped banks, including correct handling of off-site buffer samples; protect explicit island holes.
+- Preserve mapped road and path bridge metadata so source-supported water can continue beneath crossings. Continue masking ordinary roads, buildings and conflicting mapped surfaces.
+- Reconstruct disconnected generalized water polygons and boundary-cut island notches at vector tile ownership edges from their actual source footprints; do not join disconnected arms with an invented chord.
+- Preserve eight layers, project compatibility, v1.3 worker and rendering engine, full-resolution export grid, styling, callouts, analysis, and immutable baseline. No new services or dependencies.
+- Add frozen Nairn data and regression tests for the real estuary, worker parity, circular clipping, bridges, islands, nominal tile clipping, GPU/Canvas and CAD geometry; compare performance to the pinned v1.3.0 main commit. See [water reliability report](docs/WATER_RELIABILITY.md).
+
 # AxoCad 1.3.0 — Performance & Rendering Engine (development)
 
 ## Using this build

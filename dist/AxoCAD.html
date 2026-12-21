@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Atlas Contour — terrain and linked callouts, 2026-12-20 -->
-  <title>AxoCad 1.3.0 dev — 3D Site Analysis & CAD Studio</title>
+  <title>AxoCad 1.3.1 dev — 3D Site Analysis & CAD Studio</title>
   <!-- Optional Leaflet map picker (gracefully falls back offline) -->
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -6577,8 +6577,26 @@
                 const outer=clipPolygonToConvex(ensureCCW(group.outer),clip);
                 if(outer.length<3)continue;
                 const holes=group.holes.map(h=>clipPolygonToConvex(ensureCCW(h),clip)).filter(h=>h.length>=3);
-                if(!holes.length)out.push({type:"way",tags,geometry:ringGeometry(outer)});
-                else out.push({type:"relation",tags:{...tags,type:"multipolygon"},members:[{type:"way",role:"outer",geometry:ringGeometry(outer)},...holes.map(h=>({type:"way",role:"inner",geometry:ringGeometry(h)}))]});
+                const emit=(outer,holes)=>{
+                  if(!holes.length)out.push({type:"way",tags,geometry:ringGeometry(outer)});
+                  else out.push({type:"relation",tags:{...tags,type:"multipolygon"},members:[{type:"way",role:"outer",geometry:ringGeometry(outer)},...holes.map(h=>({type:"way",role:"inner",geometry:ringGeometry(h)}))]});
+                };
+                // Convex clipping can return one self-touching ring when
+                // buffered tile water enters/leaves the nominal tile several
+                // times. Clipped islands can also become open indentations.
+                // Recover the actual source footprint as separate faces before
+                // converting to WGS84, rather than closing a false chord.
+                const touchesEdge=h=>h.some(([x,y])=>Math.min(x,y,extent-x,extent-y)<1e-5);
+                if(layer.name==="water"&&(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h)))){
+                  if(!isSimpleRing(group.outer))continue;
+                  const validHoles=group.holes.filter(h=>isSimpleRing(h)&&pointInPoly(...h[0],group.outer));
+                  const metric=r=>r.map(([x,y])=>[x-extent/2,extent/2-y]);
+                  const tileRing=r=>r.map(([x,y])=>[(x+48)*extent/96,(y+48)*extent/96]);
+                  for(const p of recoverClippedCover(metric(group.outer),validHoles.map(metric),extent/2,"square")||[]){
+                    if(isSimpleRing(p.points)&&p.holes.every(h=>isSimpleRing(h)&&h.every(q=>pointInPoly(...q,p.points))))
+                      emit(tileRing(p.points),p.holes.map(tileRing));
+                  }
+                }else emit(outer,holes);
               }
             }
           }
@@ -6668,6 +6686,38 @@
       if(added.length)layer.primitives=layer.primitives.concat(added);
       return added.length;
     }
+    // Surface masks used to exclude every occupied pixel (including the
+    // antialiased bank edge). Tracing the remainder at a different resolution
+    // then left a visible dry seam alongside mapped water. Seed only from
+    // genuinely uncovered, source-supported cells and let those cells overlap
+    // mapped water by up to two mask samples. Never extend beyond the source,
+    // across an island or into a conflicting mapped surface.
+    function waterSupplementMask(evidence,layers,radius,size,islands,threshold=128){
+      const water=footprintPixels(layers.filter(l=>l.kind==="water"),radius,size);
+      const blocked=footprintPixels(layers.filter(l=>l.kind!=="water").map(l=>({...l,
+        primitives:l.primitives.filter(p=>!((l.kind==="road"||l.kind==="footpath")&&p.bridge===true))
+      })),radius,size);
+      const allowed=new Uint8Array(size*size),mask=new Uint8Array(size*size);
+      for(let i=0;i<mask.length;i++){
+        const a=4*i+3;
+        if(!evidence[i]||blocked[a]>=threshold||(islands&&islands[a]>0))continue;
+        allowed[i]=1;
+        if(water[a]<128)mask[i]=1;
+      }
+      // Bounded two-sample overlap, only on the wet side of the existing
+      // shoreline. A source entirely inside mapped water creates no duplicate.
+      for(let pass=0;pass<2;pass++){
+        const next=mask.slice();
+        for(let r=0;r<size;r++)for(let c=0;c<size;c++){
+          const i=r*size+c;
+          if(mask[i]||!allowed[i]||water[4*i+3]<128)continue;
+          if((c>0&&mask[i-1])||(c+1<size&&mask[i+1])||
+             (r>0&&mask[i-size])||(r+1<size&&mask[i+size]))next[i]=1;
+        }
+        mask.set(next);
+      }
+      return mask;
+    }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters){
       if(!vector)return 0;
       const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
@@ -6690,11 +6740,13 @@
         if(!filters[FILTER_FOR_KIND[kind]])continue;
         const l=primary.layers.find(l=>l.kind===kind),source=vector.layers.find(v=>v.kind===kind);
         if(!source.primitives.length)continue;
-        const pixels=footprintPixels([source],radius,size),mask=new Uint8Array(size*size);
+        const pixels=footprintPixels([source],radius,size);
+        let mask=new Uint8Array(size*size);
         for(let i=0;i<mask.length;i++){
           const a=4*i+3;
-          if(pixels[a]>=128&&occupied[a]<128&&!(kind==="water"&&islands&&islands[a]>=128))mask[i]=1;
+          if(pixels[a]>=128&&(kind==="water"||occupied[a]<128))mask[i]=1;
         }
+        if(kind==="water")mask=waterSupplementMask(mask,primary.layers,radius,size,islands);
         const additions=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius)).map(p=>({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],generalized:true,estimatedCover:true,...(kind==="water"?{waterType:"mapped tile water"}:kind==="green"?{fill:"#9ab88e"}:{})}));
         if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
       }
@@ -6773,13 +6825,18 @@
       // Credits describe the contributing datasets for the class as a whole.
       for(const [key,k] of [["green",1],["water",2]]){
         if(!filters[key]||!classes.includes(k))continue;
-        const layer=layers.find(l=>l.kind===key),mask=new Uint8Array(size*size);
+        const layer=layers.find(l=>l.kind===key);let mask=new Uint8Array(size*size);
         const sources=new Set();let agreed=0,single=0;
         for(let r=0;r<size;r++)for(let c=0;c<size;c++){
           const index=r*size+c,alpha=4*index+3,src=Math.floor(r/factor)*n+Math.floor(c/factor);
           // Retain an antialias margin at mapped boundaries, including island holes.
-          if(occupied[alpha]>0 || (k===2 && land && land[alpha]>0) || classes[src]!==k)continue;
+          if(classes[src]!==k || (k!==2&&occupied[alpha]>0))continue;
           mask[index]=1;
+        }
+        if(k===2)mask=waterSupplementMask(mask,layers,radius,size,land,1);
+        for(let r=0;r<size;r++)for(let c=0;c<size;c++){
+          if(!mask[r*size+c])continue;
+          const src=Math.floor(r/factor)*n+Math.floor(c/factor);
           const origin=raster.origin?.[src];
           if(origin===1||origin===3)sources.add("io");
           if(origin===2||origin===3)sources.add("esa");
@@ -7380,8 +7437,8 @@
       const cell=span/(G-1);
       const mask=banks.length?footprintPixels([{primitives:banks.filter(p=>p.type==="poly").map(p=>({...p,holes:[]}))}],radiusM,G):null;
       const mapped=(x,y)=>{
-        const col=clamp(Math.floor((x+48)*G/96),0,G-1),row=clamp(Math.floor((y+48)*G/96),0,G-1);
-        return mask && mask[4*(row*G+col)+3]>96;
+        const col=Math.floor((x+48)*G/96),row=Math.floor((y+48)*G/96);
+        return mask && col>=0&&col<G&&row>=0&&row<G&&mask[4*(row*G+col)+3]>96;
       };
       const segs=[];
       let estimatedWidth=false;
@@ -7412,8 +7469,21 @@
       for(let i=0;i<G;i++){
         field[i]=field[(G-1)*G+i]=field[i*G]=field[i*G+G-1]=1;
       }
-      if(mask)for(let i=0;i<field.length;i++){
-        if(field[i]<0 && mapped(min+(i%G)*cell,min+Math.floor(i/G)*cell))field[i]=cell*0.08;
+      if(mask){
+        const islands=banks.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
+        const land=islands.length?footprintPixels([{primitives:islands}],radiusM,G):null;
+        for(let i=0;i<field.length;i++){
+          if(field[i]>=0)continue;
+          const x=min+(i%G)*cell,y=min+Math.floor(i/G)*cell;
+          const col=Math.floor((x+48)*G/96),row=Math.floor((y+48)*G/96);
+          if(land&&col>=0&&col<G&&row>=0&&row<G&&land[4*(row*G+col)+3]>0){
+            field[i]=cell*0.08;continue;
+          }
+          // Keep an overlap of one lattice cell at bank transitions. This
+          // avoids two separately traced contours meeting with a dry seam.
+          if(mapped(x,y)&&mapped(x-cell,y)&&mapped(x+cell,y)&&mapped(x,y-cell)&&mapped(x,y+cell))
+            field[i]=cell*0.08;
+        }
       }
       const loops=extractSDFContours(field,G,min,span);
       const plate=buildClipPolygon(48,shape);
@@ -7729,14 +7799,14 @@
           else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
           else if (isWaterL && f.water) addPolyline(pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
           else if (isBeach && f.beaches && closed) addArea(ring, null, beaches, { surfaceType: t.natural || t.landuse || "beach" });
-          else if (isFootpathArea && closed && f.footpaths) addArea(ring, null, footpathAreas, { areaKind: "footpath" });
-          else if (isRoadArea && closed && f.roads) addArea(ring, null, roadAreas, { areaKind: "road" });
+          else if (isFootpathArea && closed && f.footpaths) addArea(ring, null, footpathAreas, { areaKind: "footpath", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
+          else if (isRoadArea && closed && f.roads) addArea(ring, null, roadAreas, { areaKind: "road", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
           else if (isParking && f.parking && closed) addArea(ring, null, parking);
           else if (isPlaza && closed && f.plazas) addArea(ring, null, plazas);
           else if (isGreen && closed && f.green) addArea(ring, null, green, { fill: getGreenSpaceFill(t) });
 
-          else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, w: 0.55 });
-          else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
+          else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: 0.55 });
+          else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
         } else if (el.type === "relation" && Array.isArray(el.members)) {
           const outers = stitchRelationRings(el.members, "outer");
           const inners = stitchRelationRings(el.members, "inner").filter(r => r.closed).map(r => r.pts);
@@ -7749,8 +7819,8 @@
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
             else if (isBeach && f.beaches && closed) addArea(pts, myInners, beaches, { surfaceType: t.natural || t.landuse || "beach" });
-            else if (isFootpathArea && f.footpaths && closed) addArea(pts, myInners, footpathAreas, { areaKind: "footpath" });
-            else if (isRoadArea && f.roads && closed) addArea(pts, myInners, roadAreas, { areaKind: "road" });
+            else if (isFootpathArea && f.footpaths && closed) addArea(pts, myInners, footpathAreas, { areaKind: "footpath", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
+            else if (isRoadArea && f.roads && closed) addArea(pts, myInners, roadAreas, { areaKind: "road", ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}) });
             else if (isParking && f.parking && closed) addArea(pts, myInners, parking);
             else if (isPlaza && closed && f.plazas) addArea(pts, myInners, plazas);
             else if (isGreen && closed && f.green) addArea(pts, myInners, green, { fill: getGreenSpaceFill(t) });

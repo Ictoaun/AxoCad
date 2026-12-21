@@ -920,8 +920,26 @@
                 const outer=clipPolygonToConvex(ensureCCW(group.outer),clip);
                 if(outer.length<3)continue;
                 const holes=group.holes.map(h=>clipPolygonToConvex(ensureCCW(h),clip)).filter(h=>h.length>=3);
-                if(!holes.length)out.push({type:"way",tags,geometry:ringGeometry(outer)});
-                else out.push({type:"relation",tags:{...tags,type:"multipolygon"},members:[{type:"way",role:"outer",geometry:ringGeometry(outer)},...holes.map(h=>({type:"way",role:"inner",geometry:ringGeometry(h)}))]});
+                const emit=(outer,holes)=>{
+                  if(!holes.length)out.push({type:"way",tags,geometry:ringGeometry(outer)});
+                  else out.push({type:"relation",tags:{...tags,type:"multipolygon"},members:[{type:"way",role:"outer",geometry:ringGeometry(outer)},...holes.map(h=>({type:"way",role:"inner",geometry:ringGeometry(h)}))]});
+                };
+                // Convex clipping can return one self-touching ring when
+                // buffered tile water enters/leaves the nominal tile several
+                // times. Clipped islands can also become open indentations.
+                // Recover the actual source footprint as separate faces before
+                // converting to WGS84, rather than closing a false chord.
+                const touchesEdge=h=>h.some(([x,y])=>Math.min(x,y,extent-x,extent-y)<1e-5);
+                if(layer.name==="water"&&(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h)))){
+                  if(!isSimpleRing(group.outer))continue;
+                  const validHoles=group.holes.filter(h=>isSimpleRing(h)&&pointInPoly(...h[0],group.outer));
+                  const metric=r=>r.map(([x,y])=>[x-extent/2,extent/2-y]);
+                  const tileRing=r=>r.map(([x,y])=>[(x+48)*extent/96,(y+48)*extent/96]);
+                  for(const p of recoverClippedCover(metric(group.outer),validHoles.map(metric),extent/2,"square")||[]){
+                    if(isSimpleRing(p.points)&&p.holes.every(h=>isSimpleRing(h)&&h.every(q=>pointInPoly(...q,p.points))))
+                      emit(tileRing(p.points),p.holes.map(tileRing));
+                  }
+                }else emit(outer,holes);
               }
             }
           }
@@ -1011,6 +1029,38 @@
       if(added.length)layer.primitives=layer.primitives.concat(added);
       return added.length;
     }
+    // Surface masks used to exclude every occupied pixel (including the
+    // antialiased bank edge). Tracing the remainder at a different resolution
+    // then left a visible dry seam alongside mapped water. Seed only from
+    // genuinely uncovered, source-supported cells and let those cells overlap
+    // mapped water by up to two mask samples. Never extend beyond the source,
+    // across an island or into a conflicting mapped surface.
+    function waterSupplementMask(evidence,layers,radius,size,islands,threshold=128){
+      const water=footprintPixels(layers.filter(l=>l.kind==="water"),radius,size);
+      const blocked=footprintPixels(layers.filter(l=>l.kind!=="water").map(l=>({...l,
+        primitives:l.primitives.filter(p=>!((l.kind==="road"||l.kind==="footpath")&&p.bridge===true))
+      })),radius,size);
+      const allowed=new Uint8Array(size*size),mask=new Uint8Array(size*size);
+      for(let i=0;i<mask.length;i++){
+        const a=4*i+3;
+        if(!evidence[i]||blocked[a]>=threshold||(islands&&islands[a]>0))continue;
+        allowed[i]=1;
+        if(water[a]<128)mask[i]=1;
+      }
+      // Bounded two-sample overlap, only on the wet side of the existing
+      // shoreline. A source entirely inside mapped water creates no duplicate.
+      for(let pass=0;pass<2;pass++){
+        const next=mask.slice();
+        for(let r=0;r<size;r++)for(let c=0;c<size;c++){
+          const i=r*size+c;
+          if(mask[i]||!allowed[i]||water[4*i+3]<128)continue;
+          if((c>0&&mask[i-1])||(c+1<size&&mask[i+1])||
+             (r>0&&mask[i-size])||(r+1<size&&mask[i+size]))next[i]=1;
+        }
+        mask.set(next);
+      }
+      return mask;
+    }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters){
       if(!vector)return 0;
       const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
@@ -1033,11 +1083,13 @@
         if(!filters[FILTER_FOR_KIND[kind]])continue;
         const l=primary.layers.find(l=>l.kind===kind),source=vector.layers.find(v=>v.kind===kind);
         if(!source.primitives.length)continue;
-        const pixels=footprintPixels([source],radius,size),mask=new Uint8Array(size*size);
+        const pixels=footprintPixels([source],radius,size);
+        let mask=new Uint8Array(size*size);
         for(let i=0;i<mask.length;i++){
           const a=4*i+3;
-          if(pixels[a]>=128&&occupied[a]<128&&!(kind==="water"&&islands&&islands[a]>=128))mask[i]=1;
+          if(pixels[a]>=128&&(kind==="water"||occupied[a]<128))mask[i]=1;
         }
+        if(kind==="water")mask=waterSupplementMask(mask,primary.layers,radius,size,islands);
         const additions=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius)).map(p=>({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],generalized:true,estimatedCover:true,...(kind==="water"?{waterType:"mapped tile water"}:kind==="green"?{fill:"#9ab88e"}:{})}));
         if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
       }
@@ -1116,13 +1168,18 @@
       // Credits describe the contributing datasets for the class as a whole.
       for(const [key,k] of [["green",1],["water",2]]){
         if(!filters[key]||!classes.includes(k))continue;
-        const layer=layers.find(l=>l.kind===key),mask=new Uint8Array(size*size);
+        const layer=layers.find(l=>l.kind===key);let mask=new Uint8Array(size*size);
         const sources=new Set();let agreed=0,single=0;
         for(let r=0;r<size;r++)for(let c=0;c<size;c++){
           const index=r*size+c,alpha=4*index+3,src=Math.floor(r/factor)*n+Math.floor(c/factor);
           // Retain an antialias margin at mapped boundaries, including island holes.
-          if(occupied[alpha]>0 || (k===2 && land && land[alpha]>0) || classes[src]!==k)continue;
+          if(classes[src]!==k || (k!==2&&occupied[alpha]>0))continue;
           mask[index]=1;
+        }
+        if(k===2)mask=waterSupplementMask(mask,layers,radius,size,land,1);
+        for(let r=0;r<size;r++)for(let c=0;c<size;c++){
+          if(!mask[r*size+c])continue;
+          const src=Math.floor(r/factor)*n+Math.floor(c/factor);
           const origin=raster.origin?.[src];
           if(origin===1||origin===3)sources.add("io");
           if(origin===2||origin===3)sources.add("esa");

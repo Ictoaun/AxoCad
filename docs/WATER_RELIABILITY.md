@@ -1,0 +1,25 @@
+# v1.3.1 — Water geometry audit
+
+## Actual reproduction
+
+Site: Nairn, Scotland, WGS84 57.5867, −3.8689; 680 m radius. Captured the full in-app Overpass query (2,108 elements), four OpenFreeMap tiles and both original 136×136 10 m land-cover images on 2026-12-21. The captured OSM response includes River Nairn way 26580863, directed coastline way 3491991 and five tagged bridges; in this response the upstream river has a centreline but lacks a measured bank polygon/width. The estuary is reconstructed from the mapped coastline. The supplementary sources are generalized and/or classified and are not surveying evidence. Source terms and date are recorded in the compressed fixture and fixture README.
+
+The original detailed parser yielded a continuous 3,333-sample centreline in the square site, but when the real supplemental sources were fused there were narrow dry seams alongside the mapped estuary. The original fusion subtracted all occupied water pixels (including antialiased boundaries) before separately tracing the remaining water. A snapshot-based local probe (Node + native 2D canvas) over a source-supported 0.14-slab-wide band along the estuary measured **549 of 728** uncovered sample points. The corrected build left **25 of 728** uncovered sample points, about a 95% reduction in these sampled gaps. Both square and circular tests had the same seam count in this subregion. These are diagnostic point samples, not a geographical accuracy score. No continuous missing stretch of mapped centreline was found in this snapshot. The exact intermittent screenshot may have used different data, theme, shape, DEM or sources.
+
+## Confirmed defects and remedies
+
+1. Vector and satellite supplementation used mutually exclusive occupancy masks; separate contour tracing separated flooded regions by an artificial dry strip. For water only, seed from source-supported uncovered cells and allow at most a two-sample overlap into existing water, still requiring water evidence at each cell. Mapped non-water surfaces remain exclusions; known bridge geometry is exempt so it cannot cut the source-supported water below it.
+2. The buffered-channel path masked all bank-covered SDF nodes and clamped coordinates outside the site to the edge pixel. Analytic tests with ten sub-cell translations produced 26 dry samples at bank transitions in v1.3.0 and zero in the patch. Bounded overlap at those transitions, off-tile checks, and a separate island exclusion keep source banks authoritative.
+3. MVT nominal tile clipping could turn a valid concave water face into a self-touching ring connecting two separate intersections, then the parser rejected the whole result. A constructed U-shape went from zero parsed faces to two valid faces with the intervening land preserved. When a clipped water hole reaches the tile edge, it must become an open notch rather than silently filling land or exporting an invalid closed hole. For these exceptional cases only, use the existing bounded 768-cell footprint recovery on the source polygon and validate its topology before emission. Ordinary valid rings are not rerasterized.
+
+## Scope and limitations
+
+- Preserve the direction of coastlines and their existing land-evidence safeguards. Do not bridge unknown coastal fragments, extend an unobserved river, assign a generic width as a surveyed bank, infer bridge status from elevation alone, or override contradictory raster classes. Unknown areas stay neutral.
+- A mapped centreline may still need the existing estimated width if authoritative banks are unavailable; classification is a 10 m observation and may miss narrow features or change over time. Islands explicitly encoded as holes are protected; unnamed or unmapped islands cannot be guaranteed.
+- Small, bounded same-class overlaps are intentional at independently sourced contours; the GIS features preserve source attribution instead of becoming one invented survey boundary. CAD exports preserve their full-resolution source geometry; this is not a watertight cadastral solid or a guarantee of non-overlapping faces. Bridges retain their existing graphical rendering and are not a structural-level model of deck clearance.
+- Synthetic terrain in the browser test is for rendering/mesh continuity; it does not validate a surveyed Nairn DEM. GPU tests use the available CI WebGL implementation, not every device.
+- No new network providers or paid services. Original Contour baseline checksum remains unchanged. The patch branch is for review only.
+
+## Reproduce tests
+
+`npm ci && npm test`, `npx playwright install chromium`, then `npm run test:browser`. The browser suite uses frozen, attributed input data and no live geographic network calls. `test-results/water-reliability.json` records geometry probes, worker parity, Nairn parse/fusion timings and Canvas/GPU/export comparisons; `nairn-water-terrain.png` records the isolated water layer. Existing visual, analysis, download checks and 4,096-building stress remain required; the paired benchmark uses the unchanged v1.3.0 main commit as the reference for this maintenance release.
