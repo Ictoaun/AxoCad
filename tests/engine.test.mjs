@@ -91,3 +91,16 @@ test('adaptive mesh respects ridges, diagonal, exact mode and same-range DEM rep
   t.heightsM=heights;c.state.projection='persp';
   assert.equal(c.getTerrainMesh(5,false).step,1);
 });
+test('standalone worker source executes the same parser and streams ordered batches',()=>{
+  const c=app(),messages=[];
+  const worker={self:{postMessage:m=>messages.push(m)}};
+  runInNewContext(c.siteWorkerCode(),worker);
+  const ll=(x,y)=>({lat:y/111320,lon:x/111320});
+  const ways=Array.from({length:1120},(_,id)=>({type:'way',id,tags:{highway:'path'},geometry:[ll(-10,0),ll(10,0)]}));
+  const args=[ways,0,0,500,'square'];
+  worker.self.onmessage({data:{args,tests:{}}});
+  assert.equal(messages.at(-1).kind,'done',JSON.stringify(messages.at(-1)));
+  assert.equal(messages[0].total,1120);
+  assert.equal(messages.length,5);
+  assert.deepEqual(JSON.stringify(messages.slice(1,-1).flatMap(m=>m.items)),JSON.stringify(c.parseOSMElements(...args).layers[5].primitives));
+});

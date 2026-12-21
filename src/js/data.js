@@ -239,12 +239,21 @@
           if(elements||(tileState?.length&&performance.now()-start>42000)||performance.now()-start>82000)break;
         }
         if(!current())return;
-        setFetchingUI(true,"Validating and combining map layers…");
+        setFetchingUI(true,"Preparing mapped features…");
+        let result=null,vector=null,note=[],usedDetailed=elements!==null;
+        // Overlap detailed geometry with vector and land-cover retrieval. Only
+        // commit a complete, validated result to keep exports atomic on cancel.
+        const detailed=usedDetailed?prepareSiteGeometry([elements,lat,lon,reqR,shape,queryFilters],signal,(done,total)=>{
+          if(current())loaderTextEl.textContent="Preparing site · "+done+" / "+total+" features";
+        }).catch(error=>{
+          if(current()){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
+          return null;
+        }):null;
+        result=await detailed;
+        if(!current())return;
+        setFetchingUI(true,"Checking vector and land-cover data…");
         const [tileData,raster]=await Promise.all([tiles,cover]);
         if(!current())return;
-        let result=null,vector=null,note=[],usedDetailed=elements!==null;
-        try{if(usedDetailed)result=parseOSMElements(elements,lat,lon,reqR,shape,queryFilters);}
-        catch(error){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
         try{if(tileData)vector=makeVectorResult(tileData,lat,lon,reqR,shape);}
         catch(error){diag.push("Vector backup validation failed: "+error.message);}
         if(!result)result=parseOSMElements([],lat,lon,reqR,shape,ALL_SITE_FILTERS);

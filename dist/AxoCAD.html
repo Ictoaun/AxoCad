@@ -6003,10 +6003,10 @@
 
     // Measure the union of the requested footprints once per import, including holes.
     function footprintPixels(layers,radius,size){
-      const surface=document.createElement("canvas");
+      const surface=typeof document==="undefined"?new OffscreenCanvas(size,size):document.createElement("canvas");
       surface.width=surface.height=size;
       const pen=surface.getContext("2d");
-      if(!pen)return "";
+      if(!pen)throw new Error("Cannot allocate surface mask");
       pen.translate(size/2,size/2);pen.scale(size/96,size/96);
       pen.lineCap=pen.lineJoin="round";
       const trace=points=>{
@@ -8152,12 +8152,21 @@
           if(elements||(tileState?.length&&performance.now()-start>42000)||performance.now()-start>82000)break;
         }
         if(!current())return;
-        setFetchingUI(true,"Validating and combining map layers…");
+        setFetchingUI(true,"Preparing mapped features…");
+        let result=null,vector=null,note=[],usedDetailed=elements!==null;
+        // Overlap detailed geometry with vector and land-cover retrieval. Only
+        // commit a complete, validated result to keep exports atomic on cancel.
+        const detailed=usedDetailed?prepareSiteGeometry([elements,lat,lon,reqR,shape,queryFilters],signal,(done,total)=>{
+          if(current())loaderTextEl.textContent="Preparing site · "+done+" / "+total+" features";
+        }).catch(error=>{
+          if(current()){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
+          return null;
+        }):null;
+        result=await detailed;
+        if(!current())return;
+        setFetchingUI(true,"Checking vector and land-cover data…");
         const [tileData,raster]=await Promise.all([tiles,cover]);
         if(!current())return;
-        let result=null,vector=null,note=[],usedDetailed=elements!==null;
-        try{if(usedDetailed)result=parseOSMElements(elements,lat,lon,reqR,shape,queryFilters);}
-        catch(error){diag.push("Detailed geometry validation failed: "+error.message);usedDetailed=false;elements=null;}
         try{if(tileData)vector=makeVectorResult(tileData,lat,lon,reqR,shape);}
         catch(error){diag.push("Vector backup validation failed: "+error.message);}
         if(!result)result=parseOSMElements([],lat,lon,reqR,shape,ALL_SITE_FILTERS);
@@ -8216,6 +8225,103 @@
       }
     }
 
+    // Use the same standalone functions on either thread. Only trusted source
+    // and static classification constants enter the Blob. All site data travels
+    // as structured messages, including downloaded tags and coordinates.
+    function siteWorkerCode(){
+      const shared=[
+        makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
+        classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
+        getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
+        clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,
+        getOsmRoadWidthM,pointInPoly,getBuildingMetrics,channelWidth,getOsmWaterWidthM,
+        buildBufferedWaterwayAreas,canopyDiameter,canopyRing,projectToBoundary,
+        boundaryArc,repairSiteRing,isSimpleRing,coastalAreas,coastlineFillConflictsWithLand,
+        recoverClippedCover,parseOSMElements
+      ];
+      return [
+        '"use strict";',
+        'const OSM_COLOR_NAMES='+JSON.stringify(OSM_COLOR_NAMES)+';',
+        'const channelTest='+channelTest+',pathTest='+pathTest+';',
+        'const matchesCover='+matchesCover.toString()+';',
+        ...shared.map(fn=>fn.toString()),
+        'let coverTests;',
+        'self.onmessage='+mapSiteInWorker.toString()+';'
+      ].join("\n");
+    }
+
+    function mapSiteInWorker(event){
+      const {args,tests}=event.data;
+      try{
+        coverTests=tests;
+        // Keep one full input for multipolygon relations and directed coasts.
+        // Deliver bounded batches so the UI can paint and cancel between them.
+        const {layers,counts}=parseOSMElements(...args);
+        const total=layers.reduce((n,l)=>n+l.primitives.length,0);
+        self.postMessage({kind:"start",counts,total,layers:layers.map(l=>({...l,primitives:[]}))});
+        layers.forEach(({primitives},index)=>{
+          for(let i=0;i<primitives.length;i+=384){
+            self.postMessage({kind:"batch",index,items:primitives.slice(i,i+384)});
+          }
+        });
+        self.postMessage({kind:"done"});
+      }catch(error){self.postMessage({kind:"error",message:String(error.message||error)});}
+    }
+
+    function processSiteInWorker(args,signal,progress){
+      return new Promise((resolve,reject)=>{
+        let worker,url,timeout,result,total,received=0,finished=false;
+        const finish=(error,value)=>{
+          if(finished)return;
+          finished=true;
+          clearTimeout(timeout);
+          signal?.removeEventListener("abort",cancel);
+          worker?.terminate();
+          if(url)URL.revokeObjectURL(url);
+          if(error)reject(error);else resolve(value);
+        };
+        const cancel=()=>finish(new DOMException("Site cancelled","AbortError"));
+        if(signal?.aborted)return cancel();
+        try{
+          url=URL.createObjectURL(new Blob([siteWorkerCode()],{type:"text/javascript"}));
+          worker=new Worker(url);
+          signal?.addEventListener("abort",cancel,{once:true});
+          timeout=setTimeout(()=>finish(new Error("Site worker timed out")),90000);
+          worker.onerror=e=>{e.preventDefault();finish(new Error(e.message||"Worker unavailable"));};
+          worker.onmessageerror=()=>finish(new Error("Invalid worker message"));
+          worker.onmessage=({data})=>{
+            if(finished)return;
+            try{
+              if(data.kind==="start"){
+                result={layers:data.layers,counts:data.counts};total=data.total;
+              }else if(data.kind==="batch"){
+                result.layers[data.index].primitives.push(...data.items);
+                received+=data.items.length;
+                progress?.(received,total);
+              }else if(data.kind==="done"&&result&&received===total){
+                renderStats.workerJobs++;finish(null,result);
+              }else finish(new Error(data.message||"Incomplete map geometry"));
+            }catch(error){finish(error);}
+          };
+          worker.postMessage({args,tests:coverTests});
+        }catch(error){finish(error);}
+      });
+    }
+
+    async function prepareSiteGeometry(args,signal,progress){
+      if(signal?.aborted)throw new DOMException("Site cancelled","AbortError");
+      if(args[0].length>=300){
+        try{return await processSiteInWorker(args,signal,progress);}
+        catch(error){
+          if(signal?.aborted)throw error;
+          renderStats.workerFallbacks++;
+          // file:// or a restrictive content policy may disallow Blob workers.
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(signal?.aborted)throw new DOMException("Site cancelled","AbortError");
+        }
+      }
+      return parseOSMElements(...args);
+    }
     // =========================================================================
     // 11. UI EVENTS, LIGHT/DARK MODE, LOOK-AROUND CONTROLS & STARTUP
     // =========================================================================

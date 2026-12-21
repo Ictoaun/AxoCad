@@ -1,3 +1,4 @@
+import {workerChecks} from './worker-checks.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -234,6 +235,7 @@ try{
  results.stress={features:stress.elements.length,parseMs:dense.parseMs,loadMs:dense.loadMs,renderMs:median(dense.timings)};
  assert(dense.counts.buildings===441&&dense.invalid===0&&dense.loadMs<10000&&median(dense.timings)<250&&dense.svgValid);
  check('dense stress benchmark');
+ await workerChecks(page,fixture,stress);check('worker parity, progressive batches, cancellation and blocked worker fallback');
  // Exercise actual fetch controller. First mirror fails, next serves frozen OSM;
  // raster/vector HTTP requests are blocked to force graceful detailed-only mode.
  mockSite=fixture;failFirst=true;overpassRequests=0;

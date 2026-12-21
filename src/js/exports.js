@@ -568,10 +568,10 @@
 
     // Measure the union of the requested footprints once per import, including holes.
     function footprintPixels(layers,radius,size){
-      const surface=document.createElement("canvas");
+      const surface=typeof document==="undefined"?new OffscreenCanvas(size,size):document.createElement("canvas");
       surface.width=surface.height=size;
       const pen=surface.getContext("2d");
-      if(!pen)return "";
+      if(!pen)throw new Error("Cannot allocate surface mask");
       pen.translate(size/2,size/2);pen.scale(size/96,size/96);
       pen.lineCap=pen.lineJoin="round";
       const trace=points=>{
