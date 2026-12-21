@@ -534,4 +534,15 @@
       .badge, .png-scale-sel { display: none; }
       header { padding: 0 10px; }
     }
-  
+
+    .model-options summary { font-weight: 700; cursor: pointer; font-size: 12px; }
+    .model-options[open] > * + * { margin-top: 10px; }
+    #tab-io label.col { font-size: 11px; font-weight: 600; min-width: 0; }
+    #tab-io label.col select { width: 100%; }
+    .hud-btn { flex-shrink: 0; }
+    @media (max-width: 1060px) { .hud-stats, .doc-pill { display:none; } }
+    @media (max-width: 940px) {
+      #viewport-hud { width:max-content; flex-wrap:wrap; justify-content:center; border-radius:16px; }
+      .hud-btn { padding:5px 7px; }
+      .hud-sep { display:none; }
+    }

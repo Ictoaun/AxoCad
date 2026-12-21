@@ -6,7 +6,7 @@
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabKey}`));
       document.getElementById("sidebar").classList.remove("collapsed");
       if (tabKey === "map") setTimeout(() => { initMapPicker(); if (pickerMap) { pickerMap.invalidateSize(); syncMapPicker(); } }, 80);
-      if (tabKey === "io") updateExportStats();
+      if (tabKey === "io"){updateExportStats();describeModel();}
       renderScene();
     }
     document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
@@ -25,6 +25,29 @@
     document.getElementById("btn-hdr-svg").addEventListener("click", exportSVG);
     document.getElementById("btn-hdr-png").addEventListener("click", exportPNG);
     document.getElementById("sel-png-scale").addEventListener("change", e => { state.pngScale = +e.target.value || 2; });
+
+    function describeModel(){
+      const mm=96*getMetersPerSlab()*1000/+document.getElementById("laser-scale").value;
+      document.getElementById("laser-size").textContent=mm.toFixed(1)+" mm "+(state.siteClipShape==="circle"?"diameter":"square")+" · 1 unit = 1 mm";
+    }
+    document.getElementById("laser-scale").addEventListener("change",describeModel);
+    document.querySelectorAll("[data-cad]").forEach(btn=>btn.addEventListener("click",async()=>{
+      btn.disabled=true;
+      try{await exportCadFile(btn.dataset.cad,btn.dataset.format);}
+      finally{btn.disabled=false;}
+    }));
+    document.querySelectorAll("select[id^=sheet-]").forEach(el=>el.addEventListener("change",describeSheet));
+    describeSheet();
+    document.getElementById("save-sheet").addEventListener("click",async e=>{
+      const button=e.currentTarget,spec=selectedSheet(),base=sanitizeFilenameBase();
+      button.disabled=true;button.textContent="Rendering…";
+      try{
+        const file=await encodeSheet(spec);
+        downloadBlob(file,base+"_"+spec.paper+"_"+spec.layout+"."+spec.format);
+        showToast("Exported "+spec.paper+" sheet at "+spec.dpi+" dpi");
+      }catch(error){showToast(error.message,true);}
+      finally{button.disabled=false;button.textContent="Export sheet";}
+    });
 
     function exportSVG() {
       try {
@@ -105,9 +128,9 @@
     };
     bindSl("sl-exp", "val-exp", v => `${v}`, v => { state.explosion = v; updateHudUI(); });
     bindSl("sl-yaw", "val-yaw", v => `${Math.round(v)}°`, v => { state.yaw = v; updateHudUI(); });
-    bindSl("sl-pitch", "val-pitch", v => `${Math.round(v)}°`, v => { state.pitch = v; updateHudUI(); });
+    bindSl("sl-pitch", "val-pitch", v => `${Math.round(v)}°`, v => { enableTilt(); state.pitch = v; updateHudUI(); });
     bindSl("sl-fov", "val-fov", v => `${v.toFixed(1)}×`, v => { state.perspFov = v; });
-    bindSl("sl-zoom", "val-zoom", v => `${Math.round(v)}%`, v => { state.zoom = v * 0.01; });
+    bindSl("sl-zoom", "val-zoom", v => `${Math.round(v)}%`, v => { zoomBy(v * 0.01/state.zoom); });
     bindSl("sl-lw", "val-lw", v => v.toFixed(1), v => { state.lineweight = v; });
     bindSl("sl-hscale", "val-hscale", v => `${v.toFixed(1)}×`, v => { state.heightScale = v; invalidateTerrainCaches(); updateSiteKPIs(); });
     bindSl("sl-road-wscale", "val-road-wscale", v => `${v.toFixed(2)}×`, v => { state.roadWidthScale = v; invalidateRoadCache(); });
@@ -197,8 +220,8 @@
     document.getElementById("chk-legend").addEventListener("change", e => { state.showLegend = e.target.checked; renderScene(); });
 
     // Drafting Options
-    document.querySelectorAll(".cam-preset").forEach(btn => btn.addEventListener("click", () => { state.yaw = +btn.dataset.yaw; state.pitch = +btn.dataset.pitch; state.projection = btn.dataset.proj; syncControlsFromState(); renderScene(); }));
-    document.querySelectorAll(".cam-dir").forEach(btn => btn.addEventListener("click", () => { state.yaw = +btn.dataset.yaw; syncControlsFromState(); renderScene(); }));
+    document.querySelectorAll(".cam-preset").forEach(btn => btn.addEventListener("click", () => { state.yaw = +btn.dataset.yaw; state.pitch = +btn.dataset.pitch; state.projection = btn.dataset.proj; fitDrawing(); }));
+    document.querySelectorAll(".cam-dir").forEach(btn => btn.addEventListener("click", () => { state.yaw = +btn.dataset.yaw; fitDrawing(); }));
     document.getElementById("sel-proj").addEventListener("change", e => { state.projection = e.target.value; syncControlsFromState(); renderScene(); });
     document.getElementById("sel-theme").addEventListener("change", e => { state.theme = e.target.value; cachedTerrainTexKey = ""; renderScene(); });
     document.getElementById("sel-font").addEventListener("change", e => { state.fontFamily = e.target.value; renderScene(); });
@@ -234,9 +257,24 @@
     document.getElementById("chk-scale-bar").addEventListener("change", e => { state.showScaleBar = e.target.checked; renderScene(); });
 
     // Camera HUD
+    document.getElementById("chk-satellite-water").addEventListener("change",e=>{state.showSatelliteWater=e.target.checked;renderScene();});
+    document.getElementById("chk-trees").addEventListener("change",e=>{state.showTreeDots=e.target.checked;renderScene();});
+    document.getElementById("chk-mark").addEventListener("change",e=>{state.watermark=e.target.checked;renderScene();});
+    function enableTilt(){
+      // Military projection has a fixed vertical scale.
+      if(state.projection==="mil"){state.projection="iso";document.getElementById("sel-proj").value="iso";}
+    }
     const resetCamera = () => { state.panX = 0; state.panY = 10; state.zoom = 1.05; state.yaw = 40; state.pitch = 32; state.projection = "iso"; syncControlsFromState(); renderScene(); };
-    const orbitBy = (dy, dp = 0) => { state.yaw = (state.yaw + dy + 360) % 360; state.pitch = clamp(state.pitch + dp, 6, 89); document.getElementById("sl-yaw").value = Math.round(state.yaw); document.getElementById("val-yaw").textContent = `${Math.round(state.yaw)}°`; document.getElementById("sl-pitch").value = Math.round(state.pitch); document.getElementById("val-pitch").textContent = `${Math.round(state.pitch)}°`; updateHudUI(); scheduleScene(); };
-    const zoomBy = f => { state.zoom = clamp(state.zoom * f, 0.1, 3.2); document.getElementById("sl-zoom").value = Math.round(state.zoom * 100); document.getElementById("val-zoom").textContent = `${Math.round(state.zoom * 100)}%`; scheduleScene(); };
+    const orbitBy = (dy, dp = 0) => { if(dp)enableTilt(); state.yaw = ((state.yaw + dy) % 360 + 360) % 360; state.pitch = clamp(state.pitch + dp, 1, 90); document.getElementById("sl-yaw").value = Math.round(state.yaw); document.getElementById("val-yaw").textContent = `${Math.round(state.yaw)}°`; document.getElementById("sl-pitch").value = Math.round(state.pitch); document.getElementById("val-pitch").textContent = `${Math.round(state.pitch)}°`; updateHudUI(); scheduleScene(); };
+    const zoomBy = (f,clientX,clientY) => {
+      const box=viewport.getBoundingClientRect(),zoom=clamp(state.zoom*f,.05,24);
+      const gutter=calloutGutter(box.width)*({right:-.5,left:.5}[state.calloutSide]||0);
+      const x=(clientX==null?0:clientX-box.left-box.width/2)-gutter;
+      const y=clientY==null?0:clientY-box.top-box.height/2;
+      state.panX=x+(state.panX-x)*zoom/state.zoom;
+      state.panY=y+(state.panY-y)*zoom/state.zoom;
+      state.zoom=zoom;
+      document.getElementById("sl-zoom").value = Math.round(state.zoom * 100); document.getElementById("val-zoom").textContent = `${Math.round(state.zoom * 100)}%`; scheduleScene(); };
     document.getElementById("btn-reset-view").addEventListener("click", resetCamera);
     document.getElementById("hud-mode-orbit").addEventListener("click", () => { state.cameraMode = "orbit"; updateHudUI(); });
     document.getElementById("hud-mode-pan").addEventListener("click", () => { state.cameraMode = "pan"; updateHudUI(); });
@@ -245,7 +283,7 @@
     document.getElementById("hud-tilt-u").addEventListener("click", () => orbitBy(0, 8));
     document.getElementById("hud-tilt-d").addEventListener("click", () => orbitBy(0, -8));
     document.getElementById("hud-proj-toggle").addEventListener("click", () => { state.projection = state.projection === "persp" ? "iso" : "persp"; syncControlsFromState(); renderScene(); });
-    document.getElementById("hud-top").addEventListener("click", () => { state.yaw = 0; state.pitch = 89; state.projection = "iso"; syncControlsFromState(); renderScene(); });
+    document.getElementById("hud-top").addEventListener("click", () => { state.yaw = 0; state.pitch = 90; state.projection = "iso"; fitDrawing(); });
     document.getElementById("hud-zoom-out").addEventListener("click", () => zoomBy(0.84));
     document.getElementById("hud-zoom-in").addEventListener("click", () => zoomBy(1.19));
     document.getElementById("hud-fit").addEventListener("click", fitDrawing);
@@ -305,6 +343,7 @@
 
     // Pointer Controls (Orbit / Pan / Touch Pinch+Rotate)
     let dragging = false, actionMode = "orbit", lastX = 0, lastY = 0, lastPinchDist = null, lastPinchAngle = null;
+    let pinchCentre;
     const activePointers = new Map();
     viewport.addEventListener("contextmenu", e => e.preventDefault());
     viewport.addEventListener("pointerdown", e => {
@@ -328,6 +367,7 @@
       }
       if (activePointers.size === 2) {
         const [a, b] = [...activePointers.values()];
+        pinchCentre=[(a.x+b.x)/2,(a.y+b.y)/2];
         lastPinchDist = Math.hypot(a.x - b.x, a.y - b.y); lastPinchAngle = Math.atan2(b.y - a.y, b.x - a.x); dragging = false; calloutDragState = null; return;
       }
       dragging = true;
@@ -348,7 +388,12 @@
       if (activePointers.size === 2) {
         const [a, b] = [...activePointers.values()];
         const dist = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
-        if (lastPinchDist && dist > 10) zoomBy(dist / lastPinchDist);
+        const centre=[(a.x+b.x)/2,(a.y+b.y)/2];
+        if(lastPinchDist>10&&dist>10){
+          zoomBy(dist/lastPinchDist,...pinchCentre);
+          state.panX+=centre[0]-pinchCentre[0];state.panY+=centre[1]-pinchCentre[1];
+        }
+        pinchCentre=centre;
         if (lastPinchAngle !== null) { let da = ((ang - lastPinchAngle) * 180) / Math.PI; if (da > 180) da -= 360; if (da < -180) da += 360; if (Math.abs(da) < 25) orbitBy(da, 0); }
         lastPinchDist = dist; lastPinchAngle = ang; return;
       }
@@ -382,15 +427,18 @@
       else { state.panX += dx; state.panY += dy; scheduleScene(); }
     });
     const endPtr = e => {
-      activePointers.delete(e.pointerId);
+      if(!activePointers.delete(e.pointerId))return;
+      if(activePointers.size===1){
+        const p=activePointers.values().next().value; lastX=p.x;lastY=p.y;dragging=true;actionMode="pan";
+      }
       if (activePointers.size < 2) { lastPinchDist = null; lastPinchAngle = null; }
       if (!activePointers.size) { dragging = false; calloutDragState = null; viewport.style.cursor = ""; }
     };
     window.addEventListener("pointerup", endPtr); window.addEventListener("pointercancel", endPtr);
-    viewport.addEventListener("wheel", e => { e.preventDefault(); zoomBy(e.deltaY > 0 ? 0.92 : 1.09); }, { passive: false });
+    viewport.addEventListener("wheel", e => { if(e.target.closest("#viewport-hud,#section-panel"))return; e.preventDefault(); zoomBy(Math.exp(clamp(-e.deltaY*(e.deltaMode ? .04 : .0015),-.5,.5)),e.clientX,e.clientY); }, { passive: false });
 
     window.addEventListener("keydown", e => {
-      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+      if (e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") orbitBy(-8, 0);
       else if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") orbitBy(8, 0);
       else if (e.key === "ArrowUp" || e.key.toLowerCase() === "w") orbitBy(0, 5);

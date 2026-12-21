@@ -1,6 +1,16 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {buildSync} from 'esbuild';
+import {gzipSync} from 'fflate';
+import {fileURLToPath} from 'node:url';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const files=["src/js/core.js", "src/js/solar.js", "src/js/terrain-analysis.js", "src/js/road-geometry.js", "src/js/performance.js", "src/js/webgl-terrain.js", "src/js/terrain-renderer.js", "src/js/renderer.js", "src/js/sections.js", "src/js/exports.js", "src/js/scene.js", "src/js/parsers.js", "src/js/data.js", "src/js/site-worker.js", "src/js/ui.js"];
-const html=read('src/template.html').replace('<!-- AXOCAD_CSS -->',()=>read('src/style.css')).replace('<!-- AXOCAD_JS -->',()=>files.map(read).join(''));
+const version=JSON.parse(read('package.json')).version;
+const files=["src/js/core.js", "src/js/polygon-vendor.js", "src/js/geometry.js", "src/js/solar.js", "src/js/terrain-analysis.js", "src/js/road-geometry.js", "src/js/performance.js", "src/js/webgl-terrain.js", "src/js/terrain-renderer.js", "src/js/renderer.js", "src/js/sections.js", "src/js/sheets.js", "src/js/cad.js", "src/js/exports.js", "src/js/scene.js", "src/js/parsers.js", "src/js/data.js", "src/js/site-worker.js", "src/js/ui.js"];
+// Embed a deterministic, compressed DWG worker so camera and map startup
+// never execute the CAD codec. Keep the MIT notice with the standalone file.
+const worker=buildSync({absWorkingDir:fileURLToPath(new URL('../',import.meta.url)),define:{AXO_VERSION:JSON.stringify(version)},entryPoints:['src/dwg-worker.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',keepNames:true,minify:true,write:false});
+const packed=Buffer.from(gzipSync(worker.outputFiles[0].contents,{mtime:0})).toString('base64');
+const codec='/* @node-projects/acad-ts 3.10.0\n'+read('node_modules/@node-projects/acad-ts/LICENSE')+' */\nconst DWG_WORKER="'+packed+'";\n';
+const html=read('src/template.html').replace('<!-- AXOCAD_CSS -->',()=>read('src/style.css')).replace('<!-- AXOCAD_JS -->',()=>codec+files.map(read).join('')).replaceAll('__AXO_VERSION__',version).replaceAll('__AXO_SUFFIX__',version.replaceAll('.','_'));
 mkdirSync(new URL('../dist/',import.meta.url),{recursive:true});
 writeFileSync(new URL('../dist/AxoCAD.html',import.meta.url),html);
+writeFileSync(new URL('../dist/AxoCad-v'+version+'.html',import.meta.url),html);

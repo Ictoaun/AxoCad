@@ -96,7 +96,13 @@ export async function waterChecks(page,out){
           riverSamples++;if(!inside(...p))riverGaps++;
         }
       }
-      nairn.push({shape,parity,parseMs,fusionMs,seamSamples,seamGaps,riverSamples,riverGaps,sea:direct.filter(p=>p.isCoastlineFill).length,
+      // Sample across the confluence, beyond the end of the OSM line.
+      // These are cartographic width checks, not a survey of the banks.
+      const mouth=to(river.geometry.at(-1)),wetMouth=(t,w)=>direct.some(p=>contains(p,
+        mouth[0]+(.478*t+.878*w)*48/f.radius,mouth[1]+(-.878*t+.478*w)*48/f.radius));
+      let dryMouth=0;
+      for(let t=4;t<=48;t++)for(let w=-4;w<=4;w++)if(!wetMouth(t,w))dryMouth++;
+      nairn.push({shape,dryMouth,parity,parseMs,fusionMs,seamSamples,seamGaps,riverSamples,riverGaps,sea:direct.filter(p=>p.isCoastlineFill).length,
         valid:areas.every(valid),count:areas.length,buildings:parsed.counts.buildings,provenance:areas.some(p=>p.estimatedCover&&p.sourceIds?.includes('io')&&p.sourceIds?.includes('esa')),
         layers:parsed.layers.map(l=>l.name)});
       if(shape==='square'){
@@ -135,6 +141,7 @@ export async function waterChecks(page,out){
   assert.deepEqual(result.holeClip,{valid:true,wet:true,notch:false,island:false});
   for(const k of ['vectorBridge','satelliteBridge'])assert.deepEqual(result[k],{wet:true,atGrade:false,island:false,unknown:false});
   for(const r of result.nairn){
+    assert.equal(r.dryMouth,0);
     assert.ok(r.parity&&r.valid&&r.provenance&&r.sea===2);
     assert.deepEqual(r.layers,['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Buildings']);
     assert.ok(r.riverSamples>2000&&r.riverGaps===0);

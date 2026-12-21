@@ -101,7 +101,8 @@ export async function rendererChecks(page,out){
     path.primitives=[{type:'polyline',points:[[0,0],[.02,.1],[.04,.1]],widthM:1.8}];
     const v=[];renderScene(v);
     const svg=v.join('');
-    return /<path d="M[^"]+ L[^"]+ L[^"]+" fill="none" stroke="#a12345"/.test(svg);
+    const metric=Number(svg.match(/stroke="#a12345" stroke-width="([0-9.]+)"/)?.[1]);
+    return Math.abs(metric-1.8*Math.min(viewport.clientWidth,viewport.clientHeight)*.1/205/getMetersPerSlab())<.00002&&/<path d="M[^"]+ L[^"]+ L[^"]+" fill="none" stroke="#a12345"/.test(svg);
   });
   assert.ok(shortPath,'export lost subpixel path');
   comparison.water=await page.evaluate(()=>{

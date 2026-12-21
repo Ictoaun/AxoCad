@@ -1,3 +1,4 @@
+import {outputChecks} from "./output-checks.mjs";
 import {waterChecks} from './water-checks.mjs';
 import {rendererChecks} from './renderer-checks.mjs';
 import {workerChecks} from './worker-checks.mjs';
@@ -294,6 +295,9 @@ try{
  results.waterReliability=await waterChecks(waterPage,out);
  await waterPage.close();
  check('Nairn source fusion, clipping, estuary seams, bridge and island safeguards, worker and export parity');
+ const outputPage=await open("dist/AxoCAD.html");
+ results.output=await outputChecks(outputPage);await outputPage.close();
+ check("camera controls, tree visibility, sheet layouts, DWG readback, laser layers and DAE shells");
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

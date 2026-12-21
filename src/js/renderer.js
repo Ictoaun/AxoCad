@@ -130,7 +130,7 @@
       const addStandardWalls = (ring, zTop, flipNormal = false) => {
         for (let i = 0; i < ring.length; i++) {
           const j = (i + 1) % ring.length, a = ring[i], b = ring[j], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
-          if (len < 0.04) continue;
+          if (len < 1e-8) continue;
           const s = flipNormal ? -1 : 1;
           pushWall([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], zTop], [a[0], a[1], zTop]], s * dy / len, s * (-dx / len));
         }
@@ -186,7 +186,7 @@
       } else {
         addStandardWalls(ccw, zPeak);
         if (p.holes && p.holes.length) {
-          p.holes.forEach(h => addStandardWalls(h, zPeak, true));
+          p.holes.forEach(h => addStandardWalls(ensureCCW(h), zPeak, true));
           const bridged = bridgeHolesIntoOuter(ccw, p.holes.map(h => [...ensureCCW(h)].reverse()));
           pushRoof(bridged.map(pt => [pt[0], pt[1], zPeak]));
         } else {
@@ -199,7 +199,7 @@
     // Calculate trigonometry once for a frame, including perspective views.
     function cameraProjector() {
       const yawRad = (state.yaw * Math.PI) / 180, cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
-      const pRad = (clamp(state.pitch ?? 32, 4, 89.5) * Math.PI) / 180, sinP = Math.sin(pRad), cosP = Math.cos(pRad);
+      const pRad = (clamp(state.pitch ?? 32, 1, 90) * Math.PI) / 180, sinP = Math.sin(pRad), cosP = Math.cos(pRad);
       const mode=state.projection;
       const fovDist=Math.max(105,250/clamp(state.perspFov||1,0.35,2.2));
       return (x,y,z)=>{
@@ -283,7 +283,7 @@
         targetCtx.fillRect(0, 0, W, H);
       }
 
-      const visibleLayers = state.layers.filter(l => l.visible);
+      const visibleLayers = presentationLayers().filter(l => l.visible);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
         const cover = visibleLayers.filter(l=>["green","water","beach"].includes(l.kind));
@@ -327,7 +327,7 @@
       const drawLine = (p1, p2, stroke, width = 1, dash = []) => {
         if (isSvg) {
           const da = dash.length ? ` stroke-dasharray="${dash.join(",")}"` : "";
-          svgCollector.push(`<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(2)}" stroke-linecap="round"${da}/>`);
+          svgCollector.push(`<line x1="${p1.x.toFixed(3)}" y1="${p1.y.toFixed(3)}" x2="${p2.x.toFixed(3)}" y2="${p2.y.toFixed(3)}" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(2)}" stroke-linecap="round"${da}/>`);
         } else {
           targetCtx.beginPath(); targetCtx.setLineDash(dash); targetCtx.moveTo(p1.x, p1.y); targetCtx.lineTo(p2.x, p2.y);
           targetCtx.strokeStyle = stroke; targetCtx.lineWidth = width; targetCtx.lineCap = "round"; targetCtx.stroke(); targetCtx.setLineDash([]);
@@ -338,7 +338,7 @@
         if (!pts.length) return;
         const cObj = target || targetCtx;
         if (isSvg && !target) {
-          const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") + " Z";
+          const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(" ") + " Z";
           svgCollector.push(`<path d="${d}" fill="${escapeXml(fill || "none")}" stroke="${escapeXml((stroke && width > 0) ? stroke : "none")}" stroke-width="${(stroke && width > 0) ? width.toFixed(2) : "0"}" stroke-linejoin="round"/>`);
         } else {
           cObj.beginPath(); pts.forEach((p, i) => (i === 0 ? cObj.moveTo(p.x, p.y) : cObj.lineTo(p.x, p.y))); cObj.closePath();
@@ -349,8 +349,8 @@
 
       const drawCompoundPoly = (outerPts, holePtsArr, fill, stroke, width = 0.7) => {
         if (isSvg) {
-          let d = outerPts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") + " Z";
-          (holePtsArr || []).forEach(h => { d += " " + h.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") + " Z"; });
+          let d = outerPts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(" ") + " Z";
+          (holePtsArr || []).forEach(h => { d += " " + h.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(" ") + " Z"; });
           svgCollector.push(`<path d="${d}" fill-rule="evenodd" fill="${escapeXml(fill || "none")}" stroke="${escapeXml(stroke && width > 0 ? stroke : "none")}" stroke-width="${width.toFixed(2)}" stroke-linejoin="round"/>`);
         } else {
           targetCtx.beginPath();
@@ -432,7 +432,7 @@
           if (!exporting && detail < 0.46 && lengthPx < minPathPx) return;
           const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
           const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
-          const screenWidth = clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
+          const screenWidth = exporting ? widthM*pxPerM : clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
           candidates.push({ screenPts, width: screenWidth, priority, lengthPx });
         });
 
@@ -487,7 +487,7 @@
         if (!filtered.length) return;
         const groups = new Map();
         filtered.forEach(candidate => {
-          const widthKey = Math.round(candidate.width * 4) / 4;
+          const widthKey = exporting ? candidate.width : Math.round(candidate.width * 4) / 4;
           let group = groups.get(widthKey);
           if (!group) { group = { width: widthKey, paths: [] }; groups.set(widthKey, group); }
           group.paths.push(candidate.screenPts);
@@ -496,9 +496,9 @@
         const drawPass = (stroke, extraWidth, alpha = 1) => {
           if (isSvg) {
             ordered.forEach(group => {
-              const w = group.width + extraWidth;
-              const d = group.paths.map(path => path.map((pt, i) => `${i ? "L" : "M"}${pt.x.toFixed(2)},${pt.y.toFixed(2)}`).join(" ")).join(" ");
-              svgCollector.push(`<path d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round" opacity="${clamp(alpha, 0, 1).toFixed(3)}"/>`);
+              const w = group.width + (exporting?Math.min(extraWidth,group.width*.09):extraWidth);
+              const d = group.paths.map(path => path.map((pt, i) => `${i ? "L" : "M"}${pt.x.toFixed(3)},${pt.y.toFixed(3)}`).join(" ")).join(" ");
+              svgCollector.push(`<path d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${w.toFixed(5)}" stroke-linecap="round" stroke-linejoin="round" opacity="${clamp(alpha, 0, 1).toFixed(3)}"/>`);
             });
           } else {
             // The layer renderer already applies layer.opacity to the canvas.
@@ -506,13 +506,13 @@
             ordered.forEach(group => {
               targetCtx.beginPath();
               group.paths.forEach(path => path.forEach((pt, i) => i === 0 ? targetCtx.moveTo(pt.x, pt.y) : targetCtx.lineTo(pt.x, pt.y)));
-              targetCtx.strokeStyle = stroke; targetCtx.lineWidth = group.width + extraWidth;
+              targetCtx.strokeStyle = stroke; targetCtx.lineWidth = group.width + (exporting?Math.min(extraWidth,group.width*.09):extraWidth);
               targetCtx.lineCap = "round"; targetCtx.lineJoin = "round"; targetCtx.setLineDash([]); targetCtx.stroke();
             });
             targetCtx.restore();
           }
         };
-        const casing = clamp((detail - 0.14) / 0.58, 0, 1);
+        const casing = exporting ? 1 : clamp((detail - 0.14) / 0.58, 0, 1);
         if (state.showUnifiedRoads && casing > 0.015) drawPass(edgeCol, (isFoot ? 0.32 : 0.58) * casing, 0.62 + 0.30 * casing);
         drawPass(finalFill, 0, 1);
       };
@@ -756,7 +756,7 @@
           // Bind each leader to one of the four corners of this exact layer plate.
           // This avoids feature-centroid anchors and arbitrary points along an edge.
           layerAnchors.push({
-            layer, idx: state.layers.indexOf(layer)+1,
+            layer, idx: state.layers.indexOf(sourceLayer.get(layer)||layer)+1,
             edgePoints: platePts.map(pt => ({ x: pt.x, y: pt.y })),
             key: getCalloutPositionKey(layer, idx + 1),
             swatch: (["green", "plaza", "parking", "beach"].includes(layer.kind)) ? (fillCol || strokeCol) : ((layer.kind === "road" || layer.kind === "footpath") ? (layer.kind === "road" ? theme.roadEdge : (theme.footpathEdge || theme.roadEdge)) : strokeCol)
@@ -764,7 +764,18 @@
         }
 
         if (layer.kind === "road" || layer.kind === "footpath") {
-          if(!draped)drawTransportNetwork(layer, zAt);
+          if(!draped){
+            // Trim stroke caps at the actual site boundary, in both output paths.
+            const clip=buildClipPolygon(48,state.siteClipShape).map(([x,y])=>toScreen(x,y,zAt(x,y)));
+            if(isSvg){
+              const d=clip.map(p=>p.x.toFixed(4)+","+p.y.toFixed(4)).join(" ");
+              svgCollector.push(`<defs><clipPath id="site-${idx}"><polygon points="${d}"/></clipPath></defs><g clip-path="url(#site-${idx})">`);
+            }else{
+              targetCtx.beginPath();clip.forEach((p,i)=>i?targetCtx.lineTo(p.x,p.y):targetCtx.moveTo(p.x,p.y));targetCtx.closePath();targetCtx.clip();
+            }
+            drawTransportNetwork(layer,zAt);
+            if(isSvg)svgCollector.push("</g>");
+          }
           if(isSvg)svgCollector.push("</g>");
           if (!isSvg) targetCtx.restore();
           return;
@@ -869,8 +880,8 @@
           drawLine(sA, sB, "#ef4444", 2.0, [6, 4]);
           [[sA, "A"], [sB, "A'"]].forEach(([sp, lbl]) => {
             if (isSvg) {
-              svgCollector.push(`<circle cx="${sp.x.toFixed(1)}" cy="${sp.y.toFixed(1)}" r="9" fill="#ef4444" stroke="#ffffff" stroke-width="1.5"/>`);
-              svgCollector.push(`<text x="${sp.x.toFixed(1)}" y="${(sp.y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#ffffff">${lbl}</text>`);
+              svgCollector.push(`<circle cx="${sp.x.toFixed(3)}" cy="${sp.y.toFixed(3)}" r="9" fill="#ef4444" stroke="#ffffff" stroke-width="1.5"/>`);
+              svgCollector.push(`<text x="${sp.x.toFixed(3)}" y="${(sp.y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#ffffff">${lbl}</text>`);
             } else {
               targetCtx.save();
               targetCtx.beginPath(); targetCtx.arc(sp.x, sp.y, 9.5, 0, Math.PI * 2); targetCtx.fillStyle = "#ef4444"; targetCtx.fill();
@@ -879,7 +890,7 @@
               targetCtx.restore();
             }
           });
-          renderSectionProfile(aPt);
+          if(!exporting)renderSectionProfile(aPt);
         }
       }
 
@@ -896,7 +907,7 @@
           }
           for (let i = 0; i < pts.length - 1; i++) drawLine(pts[i], pts[i + 1], "#2563eb", 1.15, [4, 4]);
           const lblPt = pts[36], lbl = `${rm}m (${(rm / 80).toFixed(rm >= 100 ? 1 : 0)}m walk)`;
-          if (isSvg) svgCollector.push(`<text x="${lblPt.x.toFixed(1)}" y="${(lblPt.y - 3).toFixed(1)}" font-family="${escapeXml(state.fontFamily)}" font-size="9.5" font-weight="700" fill="#2563eb">${escapeXml(lbl)}</text>`);
+          if (isSvg) svgCollector.push(`<text x="${lblPt.x.toFixed(3)}" y="${(lblPt.y - 3).toFixed(1)}" font-family="${escapeXml(state.fontFamily)}" font-size="9.5" font-weight="700" fill="#2563eb">${escapeXml(lbl)}</text>`);
           else { targetCtx.save(); targetCtx.font = `700 9.5px ${state.fontFamily}`; targetCtx.fillStyle = theme.isDark ? "#60a5fa" : "#1d4ed8"; targetCtx.fillText(lbl, lblPt.x + 3, lblPt.y - 3); targetCtx.restore(); }
         });
       }
@@ -946,7 +957,7 @@
         if (sun.altDeg > 0) {
           const orbPt = toScreen(sunVec[0] * domeR, sunVec[1] * domeR, zBaseD + sunVec[2] * domeR);
           drawLine(orbPt, toScreen(0, 0, zBaseD + 4), "#f59e0b", 1.5, [5, 3]);
-          if (isSvg) svgCollector.push(`<circle cx="${orbPt.x.toFixed(1)}" cy="${orbPt.y.toFixed(1)}" r="8" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>`);
+          if (isSvg) svgCollector.push(`<circle cx="${orbPt.x.toFixed(3)}" cy="${orbPt.y.toFixed(3)}" r="8" fill="#fbbf24" stroke="#b45309" stroke-width="1.5"/>`);
           else {
             targetCtx.save(); targetCtx.beginPath(); targetCtx.arc(orbPt.x, orbPt.y, 13, 0, Math.PI * 2); targetCtx.fillStyle = "rgba(251,191,36,0.26)"; targetCtx.fill();
             targetCtx.beginPath(); targetCtx.arc(orbPt.x, orbPt.y, 7.5, 0, Math.PI * 2); targetCtx.fillStyle = "#fbbf24"; targetCtx.fill();
@@ -972,9 +983,9 @@
         const lbl = { x: naX + nx * 24, y: naY + ny * 24 };
         if (isSvg) {
           svgCollector.push(`<circle cx="${naX}" cy="${naY}" r="18" fill="${theme.calloutBg}" stroke="${theme.calloutBorder}" stroke-width="1" opacity="0.9"/>`);
-          svgCollector.push(`<polygon points="${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${baseL.x.toFixed(1)},${baseL.y.toFixed(1)} ${naX},${naY}" fill="${theme.compass}"/>`);
-          svgCollector.push(`<polygon points="${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${baseR.x.toFixed(1)},${baseR.y.toFixed(1)} ${naX},${naY}" fill="${theme.calloutBg}" stroke="${theme.compass}" stroke-width="0.9"/>`);
-          svgCollector.push(`<text x="${lbl.x.toFixed(1)}" y="${(lbl.y + 3.5).toFixed(1)}" text-anchor="middle" font-family="${escapeXml(state.fontFamily)}" font-size="9.5" font-weight="800" fill="${theme.compass}">N</text>`);
+          svgCollector.push(`<polygon points="${tip.x.toFixed(3)},${tip.y.toFixed(3)} ${baseL.x.toFixed(3)},${baseL.y.toFixed(3)} ${naX},${naY}" fill="${theme.compass}"/>`);
+          svgCollector.push(`<polygon points="${tip.x.toFixed(3)},${tip.y.toFixed(3)} ${baseR.x.toFixed(3)},${baseR.y.toFixed(3)} ${naX},${naY}" fill="${theme.calloutBg}" stroke="${theme.compass}" stroke-width="0.9"/>`);
+          svgCollector.push(`<text x="${lbl.x.toFixed(3)}" y="${(lbl.y + 3.5).toFixed(1)}" text-anchor="middle" font-family="${escapeXml(state.fontFamily)}" font-size="9.5" font-weight="800" fill="${theme.compass}">N</text>`);
         } else {
           targetCtx.save();
           targetCtx.globalAlpha = 0.92;
@@ -1118,7 +1129,7 @@
           const drawCalloutLeader = () => {
             if (leaderPoints.length < 2) return;
             if (isSvg) {
-              const d = leaderPoints.map((pt, j) => `${j ? "L" : "M"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+              const d = leaderPoints.map((pt, j) => `${j ? "L" : "M"}${pt.x.toFixed(3)},${pt.y.toFixed(3)}`).join(" ");
               const dash = leaderDash.length ? ` stroke-dasharray="${leaderDash.join(" ")}"` : "";
               svgCollector.push(`<path d="${d}" fill="none" stroke="${theme.leader}" stroke-width="${leaderWidth.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${dash}/>`);
             } else {
@@ -1132,10 +1143,10 @@
               const ux = dx / len, uy = dy / len, size = 7 * calloutScale, wing = 3.2 * calloutScale;
               const base = { x: tip.x - ux * size, y: tip.y - uy * size };
               const pts = [tip, { x: base.x - uy * wing, y: base.y + ux * wing }, { x: base.x + uy * wing, y: base.y - ux * wing }];
-              if (isSvg) svgCollector.push(`<polygon points="${pts.map(pt => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="${theme.leader}"/>`);
+              if (isSvg) svgCollector.push(`<polygon points="${pts.map(pt => `${pt.x.toFixed(3)},${pt.y.toFixed(3)}`).join(" ")}" fill="${theme.leader}"/>`);
               else { targetCtx.save(); targetCtx.fillStyle = theme.leader; targetCtx.beginPath(); pts.forEach((pt,j)=>j?targetCtx.lineTo(pt.x,pt.y):targetCtx.moveTo(pt.x,pt.y)); targetCtx.closePath(); targetCtx.fill(); targetCtx.restore(); }
             } else {
-              if (isSvg) svgCollector.push(`<circle cx="${edgeAnchor.x.toFixed(1)}" cy="${edgeAnchor.y.toFixed(1)}" r="${(2.4 * calloutScale).toFixed(2)}" fill="${theme.leader}"/>`);
+              if (isSvg) svgCollector.push(`<circle cx="${edgeAnchor.x.toFixed(3)}" cy="${edgeAnchor.y.toFixed(3)}" r="${(2.4 * calloutScale).toFixed(2)}" fill="${theme.leader}"/>`);
               else { targetCtx.beginPath(); targetCtx.arc(edgeAnchor.x, edgeAnchor.y, 2.4 * calloutScale, 0, Math.PI * 2); targetCtx.fillStyle = theme.leader; targetCtx.fill(); }
             }
           };
@@ -1212,7 +1223,7 @@
         const originalBottomPad = (exportOpts || isSvg) ? paperMargin+4 : (state.showSection ? 196 : 62);
       const creditLines=[];
       const creditWidth=Math.max(28,Math.floor((W-2*paperMargin)/5.6));
-      for(const line of sourceCredits(state.dataSources)){
+      for(const line of exportOpts?.omitCredits?[]:sourceCredits(state.dataSources)){
         let row="";
         for(const word of line.split(" ")){if(row&&(row+" "+word).length>creditWidth){creditLines.push(row);row=word;}else row+=(row?" ":"")+word;}
         if(row)creditLines.push(row);
@@ -1250,7 +1261,7 @@
       const originalBottomPad = (exportOpts || isSvg) ? paperMargin+4 : (state.showSection ? 196 : 62);
       const creditLines=[];
       const creditWidth=Math.max(28,Math.floor((W-2*paperMargin)/5.6));
-      for(const line of sourceCredits(state.dataSources)){
+      for(const line of exportOpts?.omitCredits?[]:sourceCredits(state.dataSources)){
         let row="";
         for(const word of line.split(" ")){if(row&&(row+" "+word).length>creditWidth){creditLines.push(row);row=word;}else row+=(row?" ":"")+word;}
         if(row)creditLines.push(row);
@@ -1292,6 +1303,11 @@
         }
       }
 
+      if(state.watermark){
+        const x=W/2,y=paperMargin+12;
+        if(isSvg)svgCollector.push(`<text x="${x}" y="${y}" text-anchor="middle" fill="${theme.calloutSub}" font-size="10">AxoCad v__AXO_VERSION__</text>`);
+        else {targetCtx.save();targetCtx.font="600 10px "+state.fontFamily;targetCtx.textAlign="center";targetCtx.fillStyle=theme.calloutSub;targetCtx.fillText("AxoCad v__AXO_VERSION__",x,y);targetCtx.restore();}
+      }
       if(creditLines.length){
         creditLines.forEach((line,i)=>{
           const y=H-originalBottomPad-(creditLines.length-1-i)*11;
