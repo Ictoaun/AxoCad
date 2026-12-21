@@ -344,9 +344,9 @@
      * boolean-unioned polygon hierarchies! Footpaths are subtracted against carriageways so
      * they terminate cleanly at curb lines without ever overlapping intersections.
      */
-    function getUnifiedRoadSurfaces() {
+    function getUnifiedRoadSurfaces(physicalWidth) {
       const mps = getMetersPerSlab();
-      const ws = state.roadWidthScale || 1.0;
+      const ws = physicalWidth ?? (state.roadWidthScale || 1.0);
       const roadLayers = state.layers.filter(l => l.visible && (l.kind === "road" || l.kind === "footpath"));
       // Geometry-sensitive signature: counts alone allowed a stale road union to
       // survive coordinate edits, width edits and same-count layer replacement.

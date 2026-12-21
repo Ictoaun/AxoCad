@@ -8,9 +8,10 @@ self.onmessage=({data:{paths,faces,lines,layers,credits,units}})=>{
     doc.header.insUnits=units;
     doc.summaryInfo.comments=credits.join(' | ');
     doc.summaryInfo.author='AxoCad v'+AXO_VERSION;
-    for(const [name,colour] of layers){
+    for(const [name,colour,weight] of layers){
       const layer=new Layer(name);
       layer.color=new Color(colour);
+      if(weight!=null)layer.lineWeight=weight;
       doc.layers.add(layer);
       table.set(name,layer);
     }

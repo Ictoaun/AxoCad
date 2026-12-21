@@ -753,6 +753,7 @@
               <label><span>Model Output Scale</span></label>
               <select id="sel-export-scale">
                 <option value="1:1m" selected>1:1 Real Meters (CAD / SketchUp)</option>
+                <option value="1:1mm">1:1 Millimetres (full size)</option>
                 <option value="1:500mm">1:500 mm (3D Print Model)</option>
                 <option value="1:1000mm">1:1000 mm (Site Massing Print)</option>
                 <option value="1:2000mm">1:2000 mm (District Print)</option>
@@ -784,6 +785,7 @@
               <button id="btn-exp-geojson" type="button" style="grid-column:span 2;">GeoJSON FeatureCollection</button>
             </div>
             <div class="info-note">
+              <div id="cad-report" role="status"></div>
               Plans use editable polylines. Models use surface faces. DWG is written locally in AutoCAD 2000 format. Source credits stay with your drawings.
             </div>
           </div>

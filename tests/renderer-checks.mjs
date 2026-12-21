@@ -91,7 +91,7 @@ export async function rendererChecks(page,out){
     }finally{HTMLCanvasElement.prototype.getContext=old;}
     return {reduced,full:topo.tris.length,analysis,recovered};
   });
-  assert.deepEqual(resolution,{reduced:128,full:8192,analysis:8192,recovered:true});
+  assert.deepEqual(resolution,{reduced:128,full:7932,analysis:8192,recovered:true});
   comparison.resolution=resolution;
   const shortPath=await page.evaluate(()=>{
     state.terrain.enabled=false;

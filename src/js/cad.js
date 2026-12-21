@@ -14,10 +14,14 @@
       return faces;
     }
 
-    function cadPlan(laser=false){
+    function masterUnits(){
+      const cfg=getExportScaleConfig();
+      return cfg.factor===1000?cfg:{unitName:"meter",meterVal:1,factor:1,label:"1:1 m"};
+    }
+    function cadPlan(laser=false,master=masterSite()){
       const field=id=>document.getElementById(id),size=+field("laser-scale").value;
-      const cfg=laser?{unitName:"millimeter",factor:1000/size}:getExportScaleConfig();
-      const scale=getMetersPerSlab()*cfg.factor,plate=buildClipPolygon(48,state.siteClipShape);
+      const cfg=laser?{unitName:"millimeter",factor:1000/size}:masterUnits();
+      const scale=getMetersPerSlab()*cfg.factor,plate=master.plate;
       const paths=[],layers=new Map(),edges=new Set();
       const key=p=>p.join(",");
       const append=(layer,points,closed=false)=>{
@@ -30,7 +34,11 @@
         if(clean.length>2&&key(clean[0])===key(clean.at(-1))){clean.pop();closed=true;}
         if(clean.length<(closed?3:2))return;
         const emit=(points,closed)=>{if(points.length>=2)paths.push({layer,points,closed});};
-        if(!laser){layers.set(layer,7);emit(clean,closed);return;}
+        if(!laser){
+          const id=layer+":"+clean.slice(0,closed?clean.length:-1).map((p,i)=>cadEdge(p,clean[(i+1)%clean.length])).sort().join(";");
+          if(!edges.has(id)){layers.set(layer,7);emit(clean,closed);edges.add(id);}
+          return;
+        }
         // Never run a second pass along a shared edge, including opposite windings.
         let run=[],split=false;
         for(let i=0;i<clean.length-(closed?0:1);i++){
@@ -46,16 +54,15 @@
         layers.set("Cut",1);layers.set("Engrave",5);
         append("Cut",state.siteClipShape==="circle"?canopyRing(0,0,48,360):plate,true);
       }
-      const visible=presentationLayers().filter(l=>l.visible);
-      const roads=getUnifiedRoadSurfaces();
+      const visible=master.layers;
+      if(!laser)for(const name of Object.values(cadKinds))layers.set(name,7);
       let edgeBuildings=0;
       for(const l of [...visible].sort((a,b)=>Number(b.kind==="building")-Number(a.kind==="building"))){
         const building=l.kind==="building",transport=l.kind==="road"||l.kind==="footpath";
         if(laser&&(building?field("laser-buildings").value==="omit":!field("laser-site").checked))continue;
-        const name=laser?"Engrave":transport?(l.kind==="road"?"C-ROAD":"C-PATH"):cadLayerName(l.name);
+        const name=laser?"Engrave":cadKinds[l.kind]||cadLayerName(l.name);
         let areas=l.primitives.filter(p=>p.type==="poly"&&p.points?.length>=3);
-        if(transport)areas=areas.concat((l.kind==="road"?roads.carriagePolys:roads.footPolys).map(p=>({points:p.outer,holes:p.holes})));
-        if(laser||transport||l.kind==="water")areas=mergedFootprints(areas,laser&&building);
+        if((laser&&!transport)||l.kind==="water")areas=mergedFootprints(areas,laser&&building);
         for(const p of areas){
           let target=name;
           if(laser&&building&&field("laser-buildings").value==="cut"){
@@ -75,7 +82,7 @@
           if(clipped)append(laser?"Engrave":seg.major?"C-TOPO-CONT-MAJ":"C-TOPO-CONT-MIN",[clipped.slice(0,2),clipped.slice(2)]);
         }
       }
-      return {paths,layers:[...layers],lines:[],faces:[],edgeBuildings,credits:sourceCredits(state.dataSources),units:cfg.unitName==="meter"?6:4};
+      return {paths,layers:[...layers],lines:[],faces:[],edgeBuildings,credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
     }
 
     function planDXF(data){
@@ -85,9 +92,9 @@
       for(const note of data.credits)w(999,note.replace(/[\r\n]/g," "));
       w(0,"SECTION");w(2,"HEADER");w(9,"$ACADVER");w(1,"AC1015");w(9,"$INSUNITS");w(70,data.units);w(0,"ENDSEC");
       w(0,"SECTION");w(2,"TABLES");w(0,"TABLE");w(2,"LAYER");w(5,"2");w(100,"AcDbSymbolTable");w(70,data.layers.length);
-      for(const [name,color] of data.layers){
+      for(const [name,color,weight] of data.layers){
         w(0,"LAYER");handle();w(330,"2");w(100,"AcDbSymbolTableRecord");w(100,"AcDbLayerTableRecord");
-        w(2,name);w(70,0);w(62,color);w(6,"CONTINUOUS");
+        w(2,name);w(70,0);w(62,color);w(6,"CONTINUOUS");if(weight!=null)w(370,weight);
       }
       w(0,"ENDTAB");w(0,"ENDSEC");w(0,"SECTION");w(2,"ENTITIES");
       for(const {layer,points,closed} of data.paths){
@@ -95,18 +102,24 @@
         w(90,points.length);w(70,closed?1:0);
         for(const [x,y] of points){w(10,x);w(20,y);}
       }
+      function primitive(type,layer,subclass,vertices){
+        w(0,type);handle();w(100,"AcDbEntity");w(8,layer);w(100,subclass);
+        vertices.forEach((p,i)=>p.forEach((v,k)=>w(10+10*k+i,v)));
+      }
+      for(const {points,layer} of data.faces)primitive("3DFACE",layer,"AcDbFace",[...points,points[2]]);
+      for(const {a,b,layer} of data.lines)primitive("LINE",layer,"AcDbLine",[a,b]);
       w(0,"ENDSEC");w(0,"EOF");return out.join("\r\n")+"\r\n";
     }
 
-    function cadModel(){
-      const {groups,lines,cfg}=buildUnified3DExportData(),layers=new Map(),faces=[];
+    function cadModel(master=masterSite()){
+      const {groups,lines,cfg}=buildUnified3DExportData(masterUnits(),master),layers=new Map(),faces=[];
       for(const g of groups){
         const layer=cadLayerName(g.cadLayer);
         layers.set(layer,7);
         for(const t of g.tris)faces.push({points:t.v,layer});
       }
       for(const line of lines){line.layer=cadLayerName(line.layer);layers.set(line.layer,7);}
-      return {paths:[],layers:[...layers],faces,lines,credits:sourceCredits(state.dataSources),units:cfg.unitName==="meter"?6:4};
+      return {paths:[],layers:[...layers],faces,lines,credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
     }
 
     async function encodeDWG(data){
@@ -133,6 +146,9 @@
       try{
         const data=mode==="3d"?cadModel():cadPlan(mode==="laser");
         if(!data.paths.length&&!data.faces.length&&!data.lines.length)throw Error("No visible geometry");
+        const check=checkCAD(data);
+        if(check.errors.length)throw Error(check.errors.join(", "));
+        if(check.warnings.length)document.getElementById("cad-report").textContent=check.warnings.join(" · ");
         const stem=sanitizeFilenameBase()+"_"+mode+(mode==="laser"?"_1-"+document.getElementById("laser-scale").value:"");
         const file=stem+"."+format,body=format==="dwg"?await encodeDWG(data):planDXF(data);
         downloadBlob(body,file,"application/"+format);

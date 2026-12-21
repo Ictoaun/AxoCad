@@ -151,7 +151,7 @@
       let totalH = expTotal !== null ? expTotal : (Number.isFinite(levels) && levels > 0 ? levels * 3.2 + roofH : (defaults[bType] || 8.0) + (isSloped ? roofH * 0.4 : 0));
       if (expTotal !== null && roofH > (totalH - minH) * 0.65) roofH = Math.max(0, (totalH - minH) * 0.45);
       return {
-        totalH: Math.max(minH + 1.2, totalH), minH, roofH, roofShape: isSloped ? roofShapeRaw : "flat", roofOrient, roofDir,
+        estimatedHeight:expTotal===null||expTotal<minH+1.2, totalH: Math.max(minH + 1.2, totalH), minH, roofH, roofShape: isSloped ? roofShapeRaw : "flat", roofOrient, roofDir,
         wallColor: normalizeOsmColor(tags["building:colour"]), roofColor: normalizeOsmColor(tags["roof:colour"])
       };
     }
@@ -536,8 +536,8 @@
           else if (isPlaza && closed && f.plazas) addArea(ring, null, plazas);
           else if (isGreen && closed && f.green) addArea(ring, null, green, { fill: getGreenSpaceFill(t) });
 
-          else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: 0.55 });
-          else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
+          else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { estimatedWidth:!parseOsmLengthMeters(t.width), widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: 0.55 });
+          else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { estimatedWidth:!parseOsmLengthMeters(t.width), widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, ...(t.bridge&&t.bridge!=="no"?{bridge:true}:{}), w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
         } else if (el.type === "relation" && Array.isArray(el.members)) {
           const outers = stitchRelationRings(el.members, "outer");
           const inners = stitchRelationRings(el.members, "inner").filter(r => r.closed).map(r => r.pts);
@@ -624,7 +624,7 @@
         const hNorm = m.totalH * scale;
         const minHNorm = clamp(m.minH * scale, 0, Math.max(0, hNorm - 0.05*scale));
         const roofHNorm = clamp(m.roofH * scale, 0, hNorm - minHNorm);
-        buildings.push({ type: "poly", closed: true, h: hNorm, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
+        buildings.push({ type: "poly", closed: true, h: hNorm, estimatedHeight:m.estimatedHeight, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
       };
       const partsIndex=makeSiteIndex(groundParts,radiusM);
       buildingOutlines.forEach(b => {
