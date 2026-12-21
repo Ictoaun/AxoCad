@@ -236,11 +236,8 @@
       const plate=buildClipPolygon(48,shape);
       const result=[];
       for(const poly of buildPolygonsWithHoles(loops)){
-        const points=clipPolygonToConvex(poly.outer,plate);
-        if(points.length<3||Math.abs(signedPolyArea(points))<1e-6)continue;
-        const holes=poly.holes.map(h=>clipPolygonToConvex(ensureCCW(h),plate)).filter(h=>h.length>=3).map(h=>h.reverse());
         const extra=vegetation?{canopy:true,fill:"#81a77c",source:"Mapped tree row or hedge"}:{waterType:"channel",isBufferedWaterway:true};
-        result.push({type:"poly",closed:true,...extra,estimatedWidth,points,holes});
+        for(const face of clipFaces(poly.outer,poly.holes,plate))result.push({type:"poly",closed:true,...extra,estimatedWidth,...face});
       }
       return result;
     }
@@ -402,24 +399,6 @@
       return covered >= threshold;
     }
 
-    function recoverClippedCover(outer,holes,radius,shape){
-      const size=768,cell=96/size,G=size+2,scale=48/radius;
-      const toSlabRing=r=>r.map(([x,y])=>[x*scale,-y*scale]);
-      const pixels=footprintPixels([{primitives:[{type:"poly",points:toSlabRing(outer),holes:holes.map(toSlabRing)}]}],radius,size);
-      const field=new Float32Array(G*G).fill(1);
-      let occupiedCells=0;
-      for(let r=0;r<size;r++)for(let c=0;c<size;c++){
-        const x=-48+(c+.5)*cell,y=-48+(r+.5)*cell;
-        if(shape==="circle"&&Math.hypot(x,y)>48)continue;
-        if(pixels[4*(r*size+c)+3]>=128){field[(r+1)*G+c+1]=-1;occupiedCells++;}
-      }
-      if(!occupiedCells)return null;
-      const plate=buildClipPolygon(48,shape);
-      return buildPolygonsWithHoles(extractSDFContours(field,G,-48-cell/2,96+cell)).map(p=>({
-        points:clipPolygonToConvex(p.outer,plate),
-        holes:p.holes.map(h=>clipPolygonToConvex(ensureCCW(h),plate)).filter(h=>h.length>=3).map(h=>h.reverse())
-      })).filter(p=>p.points.length>=3);
-    }
     function parseOSMElements(elements, centerLat, centerLon, radiusM, shape = "square", filters = null) {
       const f = filters || { buildings: true, roads: true, footpaths: true, green: true, water: true, plazas: true, parking: true, beaches: true, bldgParts: true };
       const cosLat = Math.cos((centerLat * Math.PI) / 180), scale = 48 / radiusM;
@@ -435,14 +414,18 @@
         const rawMeters = repairSiteRing(llPts.map(p => toMeters(p[0], p[1])));
         if(rawMeters.length>=3&&rawMeters.length<llPts.length)repairedAreas++;
         if(!isSimpleRing(rawMeters)){rejectedAreas++;return null;}
-        const mPts = clipPolygonToConvex(ensureCCW(rawMeters), clipPoly);
-        if (mPts.length < 3 || Math.abs(signedPolyArea(mPts)) < 0.05) return null;
-        let sx = 0, sy = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        mPts.forEach(p => { sx += p[0]; sy += p[1]; minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); });
-        const cx = sx / mPts.length, cy = sy / mPts.length;
-        const holesSlab = (innerRingsLL || []).filter(r => r.length >= 3).map(r => clipPolygonToConvex(ensureCCW(r.map(p => toMeters(p[0], p[1]))), clipPoly)).filter(h => h.length >= 3 && h.every(p => pointInPoly(p[0], p[1], mPts))).map(r => r.map(toSlab));
-        const rawX = rawMeters.map(p => p[0]), rawY = rawMeters.map(p => p[1]);
-        return { mPts, holesSlab, cx, cy, minX, maxX, minY, maxY, metrics: getBuildingMetrics(tags, Math.min(Math.max(...rawX) - Math.min(...rawX), Math.max(...rawY) - Math.min(...rawY))), isPart };
+        const holes=(innerRingsLL||[]).map(r=>repairSiteRing(r.map(p=>toMeters(...p)))).filter(isSimpleRing);
+        const faces=clipFaces(rawMeters,holes,clipPoly);
+        if(faces.length>1)repairedAreas++;
+        if(!faces.length)return;
+        const xs=rawMeters.map(p=>p[0]),ys=rawMeters.map(p=>p[1]);
+        const metrics=getBuildingMetrics(tags, Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)));
+        for(const {points:mPts,holes} of faces){
+          if(Math.abs(signedPolyArea(mPts))<0.05)continue;
+          let sx=0,sy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+          for(const [x,y] of mPts){sx+=x;sy+=y;minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+          (isPart?buildingPartsRaw:buildingOutlines).push({mPts,holesSlab:holes.map(h=>h.map(toSlab)),cx:sx/mPts.length,cy:sy/mPts.length,minX,maxX,minY,maxY,metrics,isPart});
+        }
       };
       const addArea = (llPts, innerRingsLL, tgt, opts = {}) => {
         if(llPts.length<3)return;
@@ -456,7 +439,7 @@
         // A cut hole which reaches an edge is an indentation, not a closed hole.
         const touchesEdge=holes.some(h=>h.some(([x,y])=>shape==="square"?Math.max(Math.abs(x),Math.abs(y))>=radiusM-0.001:clipPoly.some((a,i)=>distPtToSeg(x,y,...a,...clipPoly[(i+1)%clipPoly.length])<0.001)));
         if(!isSimpleRing(clipped)||holes.some(h=>!isSimpleRing(h))||touchesEdge){
-          const fixed=recoverClippedCover(outer,sourceHoles,radiusM,shape);
+          const fixed=clipFaces(outer,sourceHoles,clipPoly,true).map(p=>({points:ensureCCW(p.points.map(toSlab)),holes:p.holes.map(h=>ensureCCW(h.map(toSlab)).reverse())}));
           if(fixed===null)return;
           if(fixed.length){repairedAreas++;for(const p of fixed)tgt.push({type:"poly",closed:true,...opts,...p,geometryRepaired:true});}
           else rejectedAreas++;
@@ -500,14 +483,15 @@
       for(const el of elements){
         if(el?.type!=="relation"||el.tags?.type!=="multipolygon")continue;
         const t=el.tags||{};
-        const role=t.building?"building":t["building:part"]?"part":null;
+        const role=t.building?"building":t["building:part"]?"part":f.water&&classifySite(t).isWaterA?"water":null;
         if(!role||!stitchRelationRings(el.members||[],"outer").some(r=>r.closed))continue;
-        for(const m of el.members||[])if(m.role!=="inner"&&m.type==="way")relationMembers.set(m.ref,role);
+        for(const m of el.members||[])if(m.role!=="inner"&&m.type==="way"&&m.ref!=null)relationMembers.set(m.ref,role);
       }
       elements.forEach(el => {
         if (!el || !el.type) return;
         if(el.type==="way"&&relationMembers.has(el.id)){
           const role=relationMembers.get(el.id);
+          if(role==="water"&&classifySite(el.tags||{}).isWaterA)return;
           if(role==="building"&&el.tags?.building&&!el.tags?.["building:part"]||role==="part"&&el.tags?.["building:part"])return;
         }
         const uid = `${el.type}:${el.id}`;
@@ -523,7 +507,7 @@
           if(Math.abs(x)>radiusM+widthM/2 || Math.abs(y)>radiusM+widthM/2)return;
           const ring=clipPolygonToConvex(canopyRing(x,y,widthM/2),clipPoly);
           if(ring.length>=3 && Math.abs(signedPolyArea(ring))>0.005)
-            crowns.push({type:"poly",closed:true,canopy:true,points:ring.map(toSlab),fill:"#759e75",estimatedWidth,source:"Mapped "+t.natural});
+            crowns.push({type:"poly",closed:true,canopy:true,treeCrown:true,points:ring.map(toSlab),fill:"#759e75",estimatedWidth,source:"Mapped "+t.natural});
           return;
         }
         const isPart = Boolean(t["building:part"] && t["building:part"] !== "no");
@@ -540,8 +524,8 @@
             addPolyline(pts,vegetationLines,canopyDiameter(t));return;
           }
           if(!closed && f.water && t.waterway==="riverbank"){bankFragments.push(el);return;}
-          if (isPart && closed) { const c = buildCandidate(ring, null, t, true); if (c) buildingPartsRaw.push(c); }
-          else if (isBldg && closed) { const c = buildCandidate(ring, null, t, false); if (c) buildingOutlines.push(c); }
+          if (isPart && closed) buildCandidate(ring, null, t, true);
+          else if (isBldg && closed) buildCandidate(ring, null, t, false);
           else if (isWaterA && closed && f.water) addArea(ring, null, water, { waterType: waterValue || t.waterway || t.natural || "water" });
           else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
           else if (isWaterL && f.water) addPolyline(pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
@@ -560,8 +544,8 @@
           outers.forEach(({ pts, closed }) => {
             const projectedOuter=pts.map(p=>toMeters(...p));
             const myInners = inners.filter(ir => ir.length && pointInPoly(...toMeters(...ir[0]),projectedOuter));
-            if (isPart && closed) { const c = buildCandidate(pts, myInners, t, true); if (c) buildingPartsRaw.push(c); }
-            else if (isBldg && closed) { const c = buildCandidate(pts, myInners, t, false); if (c) buildingOutlines.push(c); }
+            if (isPart && closed) buildCandidate(pts, myInners, t, true);
+            else if (isBldg && closed) buildCandidate(pts, myInners, t, false);
             else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || t.natural || "water" });
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
@@ -622,6 +606,11 @@
         water.push(...seas);
         const buffers=buildBufferedWaterwayAreas(waterLines,radiusM,shape,water);
         for(const p of buffers)water.push(p);
+        if(seas.length && waterLines.length){
+          const protectedLand=[...green,...plazas,...beaches,...parking,...roadAreas,...footpathAreas,
+            ...buildingOutlines.map(b=>({points:b.mPts.map(toSlab)})),...buildingPartsRaw.map(b=>({points:b.mPts.map(toSlab)}))];
+          water.push(...riverJunctions(waterLines,seas,clipSlab,radiusM,protectedLand,water,roads.concat(footpaths)));
+        }
         if(!seas.length)for(const line of joined)water.push({...line,w:0.75,color:"#0284c7"});
       }
 
@@ -829,7 +818,7 @@
           const info=canopyDiameter(p);
           for(const xy of g.type==="Point"?[g.coordinates]:g.coordinates){
             const [x,y]=proj(xy);
-            lyr.primitives.push({type:"poly",closed:true,canopy:true,fill:"#759e75",estimatedWidth:info.estimatedWidth,points:canopyRing(x,y,info.widthM/2)});
+            lyr.primitives.push({type:"poly",closed:true,canopy:true,treeCrown:true,fill:"#759e75",estimatedWidth:info.estimatedWidth,points:canopyRing(x,y,info.widthM/2)});
           }
           return;
         }
@@ -838,7 +827,7 @@
           const outer = cleanGeoRing(rings[0]);
           if(outer.length<3||!isSimpleRing(outer))return;
           const holes = rings.slice(1).map(cleanGeoRing).filter(r=>r.length>=3&&isSimpleRing(r)&&pointInPoly(...r[0],outer));
-          lyr.primitives.push({ type: "poly", closed: true, h: hVal, ...extra, estimatedCover:!!p.estimated_cover, coverageEvidence:["agreement","single-source","mixed"].includes(p.coverage_evidence)?p.coverage_evidence:undefined, coverageResolutionM:Number.isFinite(p.coverage_resolution_m)&&p.coverage_resolution_m>=10?p.coverage_resolution_m:undefined, estimatedWidth:!!p.width_estimated, estimatedHeight:!!p.height_estimated,generalized:!!p.generalized, waterType:p.water_type, source:p.source,sourceIds:Array.isArray(p.source_ids)?p.source_ids:[], ...(lyr.kind==="green" && geoGreen ? { fill: geoGreenFill } : {}), points: outer, ...(holes.length ? { holes } : {}) });
+          lyr.primitives.push({ type: "poly", closed: true, h: hVal, ...extra, ...(p.tree_crown?{treeCrown:true,canopy:true}:{}), estimatedCover:!!p.estimated_cover, coverageEvidence:["agreement","single-source","mixed"].includes(p.coverage_evidence)?p.coverage_evidence:undefined, coverageResolutionM:Number.isFinite(p.coverage_resolution_m)&&p.coverage_resolution_m>=10?p.coverage_resolution_m:undefined, estimatedWidth:!!p.width_estimated, estimatedHeight:!!p.height_estimated,generalized:!!p.generalized, waterType:p.water_type, source:p.source,sourceIds:Array.isArray(p.source_ids)?p.source_ids:[], ...(lyr.kind==="green" && geoGreen ? { fill: geoGreenFill } : {}), points: outer, ...(holes.length ? { holes } : {}) });
         };
         if(geoLine && (geoWater || geoTree)){
           const meta=geoTree?canopyDiameter(p):channelWidth({...p,waterway:p.waterway||p.kind||p.class,width:p.width_m||p.width});

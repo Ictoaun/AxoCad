@@ -3,17 +3,18 @@
     // as structured messages, including downloaded tags and coordinates.
     function siteWorkerCode(){
       const shared=[
-        makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
+        polygonParts,clipFaces,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
         classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
         getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
         clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,
         getOsmRoadWidthM,pointInPoly,getBuildingMetrics,channelWidth,getOsmWaterWidthM,
         buildBufferedWaterwayAreas,canopyDiameter,canopyRing,projectToBoundary,
         boundaryArc,repairSiteRing,isSimpleRing,coastalAreas,coastlineFillConflictsWithLand,
-        recoverClippedCover,parseOSMElements
+        parseOSMElements
       ];
       return [
         '"use strict";',
+        'const polygonEngine=('+polygonEngineFactory.toString()+')();',
         'const OSM_COLOR_NAMES='+JSON.stringify(OSM_COLOR_NAMES)+';',
         'const channelTest='+channelTest+',pathTest='+pathTest+';',
         'const matchesCover='+matchesCover.toString()+';',

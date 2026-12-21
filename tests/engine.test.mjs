@@ -126,3 +126,43 @@ test('changing exaggeration keeps the physical datum and avoids re-clipping the 
   assert.equal(c.terrainBuildingDatum(p,true).max,real);
   assert.equal(c.stats.clippedFeatures,1);
 });
+
+test('only exact, aligned river tips get a bounded width transition in any orientation',()=>{
+  const c=app(),plate=c.buildClipPolygon(48,'square');
+  const wet=(p,x,y)=>c.pointInPoly(x,y,p.points)&&!p.holes.some(h=>c.pointInPoly(x,y,h));
+  for(const angle of [0,.42,1.5,2.7,4,5.2]){
+    const tr=([x,y])=>[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)];
+    const sea={points:[[0,0],[3,30],[-3,30]].map(tr),holes:[]};
+    const line={waterway:'river',points:[[0,-20],[0,0]].map(tr),widthM:4};
+    const run=(l,land=[])=>c.riverJunctions([l],[sea],plate,48,land,[sea],[]);
+    assert.equal(run({...line,points:[[0,-20],[0,-.01]].map(tr)}).length,0);
+    assert.equal(run({...line,points:[[-20,0],[0,0]].map(tr)}).length,0);
+    const join=run(line);
+    assert.equal(join.length,1);
+    assert.ok(join[0].estimatedCover&&join[0].estimatedWidth&&wet(join[0],...tr([1,3])));
+    assert.ok(!wet(join[0],...tr([3,2])));
+    const block={points:[[.6,2],[2,2],[2,5],[.6,5]].map(tr)};
+    assert.ok(!run(line,[block]).some(p=>wet(p,...tr([1,3]))));
+    sea.holes=[block.points];
+    assert.ok(!run(line).some(p=>wet(p,...tr([1,3]))));
+  }
+});
+
+test('a water relation owns its tagged outer way and preserves the dry island',()=>{
+  const c=app(),rect=r=>[[-r,-r],[r,-r],[r,r],[-r,r],[-r,-r]].map(([x,y])=>({lon:x/111320,lat:y/111320}));
+  const outer={id:4,type:'way',tags:{natural:'water'},geometry:rect(38)};
+  const relation={id:8,type:'relation',tags:{type:'multipolygon',natural:'water'},members:[
+    {type:'way',role:'outer',ref:4,geometry:outer.geometry},{type:'way',role:'inner',ref:5,geometry:rect(10)}]};
+  const water=c.parseOSMElements([outer,relation],0,0,48).layers[0].primitives;
+  assert.equal(water.length,1);assert.equal(water[0].holes.length,1);assert.ok(c.pointInPoly(0,0,water[0].holes[0]));
+});
+
+test('vector clipping preserves disconnected sub-metre arms and edge notches',()=>{
+  const c=app(),plate=c.buildClipPolygon(48,'square');
+  const u=[[0,42],[.08,42],[.08,50],[4,50],[4,42],[4.08,42],[4.08,51],[0,51]];
+  const arms=c.clipFaces(u,[],plate);
+  assert.equal(arms.length,2);
+  for(const arm of arms)assert.ok(Math.abs(c.signedPolyArea(arm.points)-.48)<.00001);
+  const cuts=c.clipFaces([[-10,35],[10,35],[10,55],[-10,55]],[[[-2,44],[2,44],[2,52],[-2,52]]],plate);
+  assert.equal(cuts.length,1);assert.equal(cuts[0].holes.length,0);assert.ok(!c.pointInPoly(0,45,cuts[0].points));
+});

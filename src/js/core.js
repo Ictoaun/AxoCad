@@ -112,6 +112,9 @@
       showGuides: true,
       greenOutlines: true,
       showTitleBlock: true,
+      showTreeDots: true,
+      showSatelliteWater: true,
+      watermark: false,
       showScaleBar: true,
       pngScale: 2,
       sunReal: true,
@@ -412,3 +415,20 @@
       return 12;
     }
 
+
+    const filteredLayers=new WeakMap(),sourceLayer=new WeakMap();
+    function presentationLayers(){
+      if(state.showTreeDots!==false&&state.showSatelliteWater!==false)return state.layers;
+      return state.layers.map(l=>{
+        const green=l.kind==="green"&&state.showTreeDots===false;
+        const water=l.kind==="water"&&state.showSatelliteWater===false;
+        if(!green&&!water)return l;
+        let entry=filteredLayers.get(l);
+        if(!entry||entry.source!==l.primitives||entry.size!==l.primitives.length){
+          const primitives=l.primitives.filter(p=>water?p.waterType!=="satellite-classified water":!(p.treeCrown||(p.canopy&&(!p.source||/^Mapped (tree|shrub)$/.test(p.source)))));
+          entry={source:l.primitives,size:l.primitives.length,primitives,layer:{}};
+          filteredLayers.set(l,entry);sourceLayer.set(entry.layer,l);
+        }
+        return Object.assign(entry.layer,l,{primitives:entry.primitives});
+      });
+    }

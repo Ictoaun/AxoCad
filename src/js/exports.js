@@ -60,8 +60,8 @@
         if (ring.length === 3) pushTri(grp, ring[0], ring[1], ring[2], n);
         else {
           const axis=Math.abs(n[0])>=Math.abs(n[1])&&Math.abs(n[0])>=Math.abs(n[2])?0:Math.abs(n[1])>=Math.abs(n[2])?1:2;
-          const trisIdx = triangulatePolygon2D(ring.map(q => q.filter((_,i)=>i!==axis)));
-          trisIdx.forEach(([i0, i1, i2]) => pushTri(grp, ring[i0], ring[i1], ring[i2], n));
+          const idx=earTriangles(ring.flatMap(q=>q.filter((_,i)=>i!==axis)));
+          for(let j=0;j<idx.length;j+=3)pushTri(grp,ring[idx[j]],ring[idx[j+1]],ring[idx[j+2]],n);
         }
       };
 
@@ -126,40 +126,81 @@
         });
       }
 
-      // 3. Buildings — direct N-gon quads/pentagons for zero diagonal lines across walls & flat roofs!
-      const hScale = state.heightScale || 1;
-      if (incBldg) {
-        const gWall = addGroup("Buildings_Walls", "#f1f5f9", "A-MASS-WALL", false);
-        const gRoof = addGroup("Buildings_Roofs", "#64748b", "A-MASS-ROOF", false);
-        state.layers.forEach(layer => {
-          if (!layer.visible || !layer.extrude) return;
-          layer.primitives.forEach(p => {
-            if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
-            let zAvg = 0, zMin = 0;
-            if (useDraping) {
-              const datum=terrainBuildingDatum(p);zAvg=datum.max;zMin=datum.min-0.02;
-            }
-            const { walls, roofs } = buildExtrudedFaces(p, zAvg, hScale, state.showRoofs, zMin);
-            if(useDraping)conformBuildingWalls(walls,p);
-            walls.forEach(f => pushDirectFace(gWall, f.pts3.map(q => slabToCadM(q[0], q[1], q[2], s)), [f.n[0], -f.n[1], f.n[2]]));
-            roofs.forEach(f => {
-              const pts3 = f.pts3.map(q => slabToCadM(q[0], q[1], q[2], s));
-              const dn = [f.n[0], -f.n[1], f.n[2]];
-              if (f.pts3.length <= 4) pushDirectFace(gRoof, pts3, dn);
-              else {
-                const trisIdx = triangulatePolygon2D(f.pts3.map(q => [q[0], q[1]]));
-                trisIdx.forEach(([i0, i1, i2]) => pushTri(gRoof, pts3[i0], pts3[i1], pts3[i2], dn));
+      // Closed masses with level roofs. Extend foundations to the lowest
+      // terrain contact so the underside remains planar on steep sites.
+      const hScale=state.heightScale||1;
+      if(incBldg){
+        const gWall=addGroup("Buildings_Walls","#f1f5f9","A-MASS-WALL");
+        const gRoof=addGroup("Buildings_Roofs","#64748b","A-MASS-ROOF");
+        const gFloor=addGroup("Buildings_Base","#f1f5f9","A-MASS-BASE");
+        const flat=[],seen=new Set();
+        const cap=(g,poly,z,sign)=>{
+          for(const pts of capTriangles(poly))pushDirectFace(g,pts.map(([x,y])=>slabToCadM(x,y,z,s)),[0,0,sign]);
+        };
+        const face=(g,f)=>pushDirectFace(g,f.pts3.map(q=>slabToCadM(...q,s)),[f.n[0],-f.n[1],f.n[2]]);
+        for(const layer of presentationLayers()){
+          if(!layer.visible||!layer.extrude)continue;
+          for(const p of layer.primitives){
+            if(p.type!=="poly"||!p.h||!isSimpleRing(p.points))continue;
+            const datum=useDraping?terrainBuildingDatum(p):{min:0,max:0};
+            const min=useDraping?datum.min-.02:0;
+            const height=Math.max(.03/mps,p.h*hScale);
+            const rise=clamp((p.minH||0)*hScale,0,height-.02/mps);
+            const bottom=rise<=.05?min:datum.max+rise,top=datum.max+height;
+            const holes=(p.holes||[]).map(h=>ensureCCW(h).slice().reverse());
+            const points=ensureCCW(p.points);
+            const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH]);
+            if(seen.has(key))continue;seen.add(key);
+            if(state.showRoofs&&p.roofH&&p.roofShape!=="flat"&&!holes.length){
+              const {walls,roofs}=buildExtrudedFaces(p,datum.max,hScale,true,min);
+              if(roofs.length&&walls.length){
+                for(const f of walls)face(gWall,f);
+                for(const f of roofs)face(gRoof,f);
+                // Oriented rectangular roofs may use a slightly adjusted box.
+                // Obtain its actual footprint from the wall edges, in order.
+                const byStart=new Map(walls.map(w=>[w.pts3[0].slice(0,2).join(),w]));
+                let wall=walls[0];const footprint=[];
+                while(wall&&footprint.length<walls.length){
+                  footprint.push(wall.pts3[0].slice(0,2));
+                  wall=byStart.get(wall.pts3[1].slice(0,2).join());
+                }
+                cap(gFloor,{points:footprint},bottom,-1);
+                continue;
               }
-            });
-          });
-        });
+            }
+            const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+            flat.push({points,holes,bottom,top,minX:Math.min(...xs),maxX:Math.max(...xs),minY:Math.min(...ys),maxY:Math.max(...ys)});
+          }
+        }
+        for(const {bottom,top,body,roof,base} of massSections(flat)){
+          for(const poly of body)for(const ring of [poly.points,...poly.holes]){
+            for(let i=0;i<ring.length;i++){
+              const [x,y]=ring[i],[u,v]=ring[(i+1)%ring.length];
+              pushDirectFace(gWall,[slabToCadM(x,y,bottom,s),slabToCadM(u,v,bottom,s),
+                slabToCadM(u,v,top,s),slabToCadM(x,y,top,s)],[v-y,u-x,0]);
+            }
+          }
+          for(const p of roof)cap(gRoof,p,top,1);
+          for(const p of base)cap(gFloor,p,bottom,-1);
+        }
+        // Drop coincident paired party walls between matching pitched roofs.
+        const walls=new Map(),duplicates=new Set();
+        for(const f of gWall.faces){
+          const key=f.v.map(v=>v.map(q=>q.toFixed(7)).join()).sort().join("|"),other=walls.get(key);
+          if(other){duplicates.add(f);if(other.n.reduce((sum,v,i)=>sum+v*f.n[i],0)<0)duplicates.add(other);}
+          else walls.set(key,f);
+        }
+        if(duplicates.size){
+          const outer=gWall.faces.filter(f=>!duplicates.has(f));gWall.faces=[];gWall.tris=[];
+          for(const f of outer)pushDirectFace(gWall,f.v,f.n);
+        }
       }
 
       // 4. Site Features: Water, Parks, Plazas + BOOLEAN-UNIFIED SEAMLESS ROADS & FOOTPATHS!
       if (incSite) {
         const pushAreaPolyWithHoles = (grp, outer2D, holes2D, zLiftSlab, conformToTerrain) => {
           if (!Array.isArray(outer2D) || outer2D.length < 3) return;
-          const fillTris = triangulatePolygonWithHoles(ensureCCW(outer2D), holes2D || []);
+          const fillTris = capTriangles({points:outer2D,holes:holes2D||[]});
           if (!fillTris.length) return;
           const emitFlatTri = (a2, b2, c2) => {
             if (conformToTerrain) {
@@ -179,7 +220,7 @@
         };
 
         // Parks, Water, Plazas (with strictly separated z-levels to prevent Z-fighting!)
-        state.layers.forEach(layer => {
+        presentationLayers().forEach(layer => {
           if (!layer.visible || layer.extrude) return;
           const isArea = ["water", "green", "plaza", "parking", "beach", "road", "footpath", "roadArea", "footpathArea"].includes(layer.kind);
           const grpName = ({ water: "Water", green: "Green_Space", parking: "Car_Parks", plaza: "Plaza", beach: "Beach", road: "Road_Areas", footpath: "Path_Areas", roadArea: "Road_Areas", footpathArea: "Path_Areas" })[layer.kind] || "Site_Lines";
@@ -187,7 +228,10 @@
           const colHex = layer.customColor ? (layer.fill || layer.color || "#94a3b8") : (layer.kind === "road" ? themeForExport.roadSurface : layer.kind === "footpath" ? (themeForExport.footpathSurface || themeForExport.roadSurface) : layer.kind === "water" ? themeForExport.defaultWater : layer.kind === "green" ? themeForExport.defaultGreen : layer.kind === "plaza" ? themeForExport.defaultPlaza : layer.kind === "beach" ? (themeForExport.defaultBeach || "#e7d3a4") : layer.kind === "parking" ? "#e6d7b9" : (layer.fill || layer.color || "#dfe4ec"));
           const zLift = layer.kind === "water" ? 0.115 : layer.kind === "parking" ? 0.12 : ((layer.kind === "road" || layer.kind === "footpath" || layer.kind === "roadArea" || layer.kind === "footpathArea") ? 0.16 : (layer.kind === "green" ? 0.08 : 0.11));
 
-          layer.primitives.forEach(p => {
+          const features=layer.kind==="water"
+            ? mergedFootprints(layer.primitives.filter(p=>p.type==="poly")).map(p=>({...p,type:"poly"}))
+            : layer.primitives;
+          features.forEach(p => {
             if (p.type === "poly" && isArea && p.points?.length >= 3) {
               // Preserve the controlled Green Space surface palette in 3D exports.
               // These remain sub-materials of the same single Green Space layer.
@@ -294,7 +338,7 @@
     }
 
     function sanitizeFilenameBase() {
-      return (state.docName || "axocad-site").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase();
+      return (state.docName || "axocad-site").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase().replace(/_v__AXO_SUFFIX__$/,"")+"_v__AXO_SUFFIX__";
     }
 
     /** Clean Collada 1.4.1 .DAE Exporter with vertex welding & N-gon <polylist> for SketchUp / Blender / Rhino! */
@@ -311,12 +355,23 @@
         effects.push(`<effect id="eff_${safeId}"><profile_COMMON><technique sid="common"><lambert><diffuse><color>${r} ${gr} ${b} 1</color></diffuse></lambert></technique></profile_COMMON></effect>`);
         materials.push(`<material id="mat_${safeId}" name="Mat_${safeId}"><instance_effect url="#eff_${safeId}"/></material>`);
 
-        // Weld shared vertices so SketchUp imports manifold continuous meshes with ZERO duplicate cracks!
-        const vMap = new Map(), posArr = [], normArr = [], vcount = [], pArr = [];
+      });
+
+      // Roofs, walls and undersides share one position index space, even
+      // though each material keeps its own polylist.
+      const assemblies=new Map();
+      for(const g of groups){
+        const id=g.name.startsWith("Buildings_")?"Buildings":g.name.replace(/[^a-zA-Z0-9_]/g,"_");
+        if(!assemblies.has(id))assemblies.set(id,[]);
+        assemblies.get(id).push(g);
+      }
+      assemblies.forEach((parts,safeId)=>{
+        const vMap=new Map(),posArr=[],normArr=[],lists=[],bindings=[];
         const nMap = new Map();
-        const getV = pt => {
-          const kx = pt[0].toFixed(3), ky = pt[1].toFixed(3), kz = pt[2].toFixed(3);
-          const k = `${kx},${ky},${kz}`;
+        const topology=safeId==="Buildings"?shellTopology(parts):null;
+        const getV = (pt,component=0) => {
+          const [kx,ky,kz] = pt.map(x=>Number(x.toFixed(7)));
+          const k = `${component}:${kx},${ky},${kz}`;
           if (vMap.has(k)) return vMap.get(k);
           const idx = posArr.length / 3;
           vMap.set(k, idx);
@@ -333,22 +388,35 @@
           return idx;
         };
 
-        const faceList = g.faces && g.faces.length ? g.faces : g.tris;
-        let fCount = 0;
-        faceList.forEach(face => {
-          const nIdx = getN(face.n);
-          const ring = [];
-          face.v.forEach(pt => {
-            const vi = getV(pt);
-            if (!ring.length || ring[ring.length - 1] !== vi) ring.push(vi);
+        for(const g of parts){
+          const materialId=g.name.replace(/[^a-zA-Z0-9_]/g,"_"),vcount=[],pArr=[];
+          const faceList = g.faces && g.faces.length ? g.faces : g.tris;
+          let fCount = 0;
+          faceList.forEach(face => {
+            const nIdx = getN(face.n);
+            const ring = [];
+            const shell=topology?.get(face);
+            (shell?.ring||face.v).forEach(pt => {
+              const vi = getV(pt,shell?.component);
+              if (!ring.length || ring[ring.length - 1] !== vi) ring.push(vi);
+            });
+            if (ring.length >= 2 && ring[0] === ring[ring.length - 1]) ring.pop();
+            if (ring.length < 3||new Set(ring).size!==ring.length) return;
+            vcount.push(ring.length);
+            ring.forEach(vi => pArr.push(vi, nIdx));
+            fCount++;
           });
-          if (ring.length >= 2 && ring[0] === ring[ring.length - 1]) ring.pop();
-          if (ring.length < 3) return;
-          vcount.push(ring.length);
-          ring.forEach(vi => pArr.push(vi, nIdx));
-          fCount++;
-        });
-        totalFaces += fCount;
+          totalFaces += fCount;
+
+          lists.push(`        <polylist count="${fCount}" material="sym_${materialId}">
+          <input semantic="VERTEX" source="#vtx_${safeId}" offset="0"/>
+          <input semantic="NORMAL" source="#norm_${safeId}" offset="1"/>
+          <vcount>${vcount.join(" ")}</vcount>
+          <p>${pArr.join(" ")}</p>
+        </polylist>
+`);
+          bindings.push(`<instance_material symbol="sym_${materialId}" target="#mat_${materialId}"/>`);
+        }
 
         geometries.push(`
     <geometry id="geo_${safeId}" name="${safeId}">
@@ -362,19 +430,14 @@
           <technique_common><accessor source="#norm_arr_${safeId}" count="${normArr.length / 3}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common>
         </source>
         <vertices id="vtx_${safeId}"><input semantic="POSITION" source="#pos_${safeId}"/></vertices>
-        <polylist count="${fCount}" material="sym_${safeId}">
-          <input semantic="VERTEX" source="#vtx_${safeId}" offset="0"/>
-          <input semantic="NORMAL" source="#norm_${safeId}" offset="1"/>
-          <vcount>${vcount.join(" ")}</vcount>
-          <p>${pArr.join(" ")}</p>
-        </polylist>
+        ${lists.join("\n")}
       </mesh>
     </geometry>`);
 
         nodes.push(`
       <node id="node_${safeId}" name="${safeId}" type="NODE">
         <instance_geometry url="#geo_${safeId}">
-          <bind_material><technique_common><instance_material symbol="sym_${safeId}" target="#mat_${safeId}"/></technique_common></bind_material>
+          <bind_material><technique_common>${bindings.join("")}</technique_common></bind_material>
         </instance_geometry>
       </node>`);
       });
@@ -382,8 +445,9 @@
       const dae = `<?xml version="1.0" encoding="utf-8"?>
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
   <asset>
-    <contributor><authoring_tool>AxoCAD Pro</authoring_tool><comments>${escapeXml(sourceCredits(state.dataSources).join(" | "))}</comments></contributor>
+    <contributor><authoring_tool>AxoCad v__AXO_VERSION__</authoring_tool><comments>${escapeXml(sourceCredits(state.dataSources).join(" | "))}</comments></contributor>
     <created>${new Date().toISOString()}</created>
+    <modified>${new Date().toISOString()}</modified>
     <unit name="${cfg.unitName}" meter="${cfg.meterVal}"/>
     <up_axis>Z_UP</up_axis>
   </asset>
@@ -403,6 +467,7 @@
     }
 
     function exportDXF(is3D = true) {
+      if(!is3D)return exportCadFile("2d","dxf");
       const data = buildUnified3DExportData();
       const layerColors = { "A-MASS-WALL": 7, "A-MASS-ROOF": 8, "C-TOPO-MESH": 9, "C-TOPO-BASE": 252, "C-TOPO-CONT-MAJ": 42, "C-TOPO-CONT-MIN": 253, "C-WATR": 5, "L-PARK": 3, "L-PLAZ": 8, "C-ROAD": 251, "C-PATH": 252, "C-RAIL": 6, "A-SHADOW": 250 };
       const usedLayers = new Set(["0"]);
@@ -417,45 +482,15 @@
         data.groups.forEach(g => g.tris.forEach(tri => {
           const [a, b, c] = tri.v;
           w(0, "3DFACE"); w(8, g.cadLayer);
-          w(10, a[0].toFixed(3)); w(20, a[1].toFixed(3)); w(30, a[2].toFixed(3));
-          w(11, b[0].toFixed(3)); w(21, b[1].toFixed(3)); w(31, b[2].toFixed(3));
-          w(12, c[0].toFixed(3)); w(22, c[1].toFixed(3)); w(32, c[2].toFixed(3));
-          w(13, c[0].toFixed(3)); w(23, c[1].toFixed(3)); w(33, c[2].toFixed(3));
+          w(10, a[0].toFixed(6)); w(20, a[1].toFixed(6)); w(30, a[2].toFixed(6));
+          w(11, b[0].toFixed(6)); w(21, b[1].toFixed(6)); w(31, b[2].toFixed(6));
+          w(12, c[0].toFixed(6)); w(22, c[1].toFixed(6)); w(32, c[2].toFixed(6));
+          w(13, c[0].toFixed(6)); w(23, c[1].toFixed(6)); w(33, c[2].toFixed(6));
         }));
         data.lines.forEach(ln => {
           w(0, "LINE"); w(8, ln.layer);
-          w(10, ln.a[0].toFixed(3)); w(20, ln.a[1].toFixed(3)); w(30, ln.a[2].toFixed(3));
-          w(11, ln.b[0].toFixed(3)); w(21, ln.b[1].toFixed(3)); w(31, ln.b[2].toFixed(3));
-        });
-      } else {
-        const mps = getMetersPerSlab() * data.cfg.factor;
-        // Export crisp unified road boundary curves in 2D DXF too!
-        const ru = getUnifiedRoadSurfaces();
-        const dumpRing = (ring, lyr) => {
-          for (let i = 0; i < ring.length; i++) {
-            const j = (i + 1) % ring.length;
-            w(0, "LINE"); w(8, lyr);
-            w(10, (ring[i][0] * mps).toFixed(3)); w(20, (-ring[i][1] * mps).toFixed(3)); w(30, "0.000");
-            w(11, (ring[j][0] * mps).toFixed(3)); w(21, (-ring[j][1] * mps).toFixed(3)); w(31, "0.000");
-          }
-        };
-        ru.carriagePolys.forEach(pl => { dumpRing(pl.outer, "C-ROAD"); pl.holes.forEach(h => dumpRing(h, "C-ROAD")); });
-        ru.footPolys.forEach(pl => { dumpRing(pl.outer, "C-PATH"); pl.holes.forEach(h => dumpRing(h, "C-PATH")); });
-        state.layers.forEach(l => {
-          if (!l.visible || l.kind === "road" || l.kind === "footpath") return;
-          l.primitives.forEach(p => {
-            if (p.type === "poly" && p.points?.length >= 3) dumpRing(p.points, l.name);
-            else if (p.type === "line") {
-              w(0, "LINE"); w(8, l.name);
-              w(10, (p.x1 * mps).toFixed(3)); w(20, (-p.y1 * mps).toFixed(3)); w(30, "0.000");
-              w(11, (p.x2 * mps).toFixed(3)); w(21, (-p.y2 * mps).toFixed(3)); w(31, "0.000");
-            }
-          });
-        });
-        data.lines.filter(ln => ln.layer.startsWith("C-TOPO-CONT")).forEach(ln => {
-          w(0, "LINE"); w(8, ln.layer);
-          w(10, ln.a[0].toFixed(3)); w(20, ln.a[1].toFixed(3)); w(30, "0.000");
-          w(11, ln.b[0].toFixed(3)); w(21, ln.b[1].toFixed(3)); w(31, "0.000");
+          w(10, ln.a[0].toFixed(6)); w(20, ln.a[1].toFixed(6)); w(30, ln.a[2].toFixed(6));
+          w(11, ln.b[0].toFixed(6)); w(21, ln.b[1].toFixed(6)); w(31, ln.b[2].toFixed(6));
         });
       }
       w(0, "ENDSEC"); w(0, "EOF");
@@ -468,7 +503,7 @@
       const { groups } = buildUnified3DExportData();
       if (!groups.length) { showToast("Nothing to export", true); return; }
       const base = sanitizeFilenameBase();
-      const obj = [`# Exported by AxoCAD Pro`,...sourceCredits(state.dataSources).map(t=>"# "+t), `mtllib ${base}.mtl`];
+      const obj = [`# Exported by AxoCad v__AXO_VERSION__`,...sourceCredits(state.dataSources).map(t=>"# "+t), `mtllib ${base}.mtl`];
       const mtl = [`# Materials for ${base}.obj`];
       let vOff = 1, nOff = 1;
       groups.forEach(g => {
@@ -495,7 +530,7 @@
       const allTris = groups.flatMap(g => g.tris);
       if (!allTris.length) { showToast("Nothing to export", true); return; }
       const buf = new ArrayBuffer(84 + allTris.length * 50), view = new DataView(buf);
-      const hdr = `AxoCAD Pro STL (${cfg.label})`+(state.dataSources?.length?" | "+state.dataSources.map(id=>({osm:"OSM ODbL",tiles:"OpenFreeMap",io:"IO MS Esri CC-BY",esa:"ESA CC-BY"}[id]||"")).filter(Boolean).join(";"):"");
+      const hdr = `AxoCad v__AXO_VERSION__ STL (${cfg.label})`+(state.dataSources?.length?" | "+state.dataSources.map(id=>({osm:"OSM ODbL",tiles:"OpenFreeMap",io:"IO MS Esri CC-BY",esa:"ESA CC-BY"}[id]||"")).filter(Boolean).join(";"):"");
       for (let i = 0; i < Math.min(80, hdr.length); i++) view.setUint8(i, hdr.charCodeAt(i));
       view.setUint32(80, allTris.length, true);
       let off = 84;
@@ -539,7 +574,7 @@
       const merged = new Uint8Array(totalBytes); let cursor = 0; chunks.forEach(c => { merged.set(c, cursor); cursor += c.byteLength; });
       let binStr = ""; for (let i = 0; i < merged.length; i += 0x8000) binStr += String.fromCharCode.apply(null, merged.subarray(i, i + 0x8000));
       const fn = `${sanitizeFilenameBase()}.gltf`;
-      downloadBlob(JSON.stringify({ asset: { version: "2.0", generator: "AxoCAD Pro",copyright:sourceCredits(state.dataSources).join(" | ") }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, materials, accessors, bufferViews, buffers: [{ byteLength: totalBytes, uri: `data:application/octet-stream;base64,${btoa(binStr)}` }] }), fn, "model/gltf+json");
+      downloadBlob(JSON.stringify({ asset: { version: "2.0", generator: "AxoCad v__AXO_VERSION__",copyright:sourceCredits(state.dataSources).join(" | ") }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, materials, accessors, bufferViews, buffers: [{ byteLength: totalBytes, uri: `data:application/octet-stream;base64,${btoa(binStr)}` }] }), fn, "model/gltf+json");
       showToast(`Exported ${fn}`);
     }
 
@@ -547,13 +582,13 @@
       const mps = getMetersPerSlab(), cosLat = Math.cos((state.geoLat * Math.PI) / 180);
       const toCoord = (sx, sy) => [wrapLon(state.geoLon + (sx * mps) / (111320 * cosLat)), state.geoLat - (sy * mps) / 111320];
       const features = [];
-      state.layers.forEach(l => {
+      presentationLayers().forEach(l => {
         if (!l.visible) return;
         l.primitives.forEach(p => {
           if (p.type === "poly" && p.points?.length >= 3) {
             const ring = ensureCCW(p.points).slice().reverse().map(pt=>toCoord(...pt)); ring.push(ring[0]);
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.canopy||p.isBufferedWaterway ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * (state.heightScale || 1) * mps).toFixed(2)), roof_shape: p.roofShape || "flat" } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * (state.heightScale || 1) * mps).toFixed(2)), roof_shape: p.roofShape || "flat" } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
           } else if (p.type === "line") {
@@ -933,12 +968,7 @@
                 if(layer.name==="water"&&(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h)))){
                   if(!isSimpleRing(group.outer))continue;
                   const validHoles=group.holes.filter(h=>isSimpleRing(h)&&pointInPoly(...h[0],group.outer));
-                  const metric=r=>r.map(([x,y])=>[x-extent/2,extent/2-y]);
-                  const tileRing=r=>r.map(([x,y])=>[(x+48)*extent/96,(y+48)*extent/96]);
-                  for(const p of recoverClippedCover(metric(group.outer),validHoles.map(metric),extent/2,"square")||[]){
-                    if(isSimpleRing(p.points)&&p.holes.every(h=>isSimpleRing(h)&&h.every(q=>pointInPoly(...q,p.points))))
-                      emit(tileRing(p.points),p.holes.map(tileRing));
-                  }
+                  for(const face of clipFaces(group.outer,validHoles,clip,true))emit(face.points,face.holes);
                 }else emit(outer,holes);
               }
             }
@@ -969,10 +999,7 @@
       }
       if(!n)return [];
       const plate=buildClipPolygon(48,shape);
-      return buildPolygonsWithHoles(extractSDFContours(field,G,-48-cell/2,96+cell)).map(a=>({
-        points:clipPolygonToConvex(ensureCCW(a.outer),plate),
-        holes:a.holes.map(h=>clipPolygonToConvex(ensureCCW(h),plate)).filter(h=>h.length>=3).map(h=>h.reverse())
-      })).filter(p=>p.points.length>=3&&isSimpleRing(p.points)&&p.holes.every(h=>isSimpleRing(h)&&h.every(q=>pointInPoly(...q,p.points)))&&Math.abs(signedPolyArea(p.points))>cell*cell*1.5);
+      return buildPolygonsWithHoles(extractSDFContours(field,G,-48-cell/2,96+cell)).flatMap(a=>clipFaces(a.outer,a.holes,plate)).filter(p=>p.points.length>=3&&isSimpleRing(p.points)&&p.holes.every(h=>isSimpleRing(h)&&h.every(q=>pointInPoly(...q,p.points)))&&Math.abs(signedPolyArea(p.points))>cell*cell*1.5);
     }
     function meaningfulSupplement(p,radius,minArea=5,minWidth=0.65){
       const m=radius/48;
@@ -1214,8 +1241,7 @@
       return area;
     }
 
-    function fitDrawing(){
-      const {width:w,height:h}=viewport.getBoundingClientRect();
+    function fitFrame(w,h){
       const dock=["left","right"].includes(state.calloutSide)?calloutGutter(w):0;
       const layers=state.layers.filter(l=>l.visible), drape=isTerrainDraped();
       const base=explodedTerrainBase(),top=drape?0:base+Math.max(0,layers.length-1)*state.explosion*0.8;
@@ -1232,9 +1258,13 @@
           include(x,y,(drape?terrainBuildingDatum(p).max:base+i*state.explosion*0.8)+p.h*state.heightScale);
       });
       const unit=Math.min(w,h)/205;
-      state.zoom=clamp(Math.min(Math.max(60,w-dock-74)/(x1-x0),Math.max(60,h-160)/(y1-y0))/unit,0.1,3.2);
+      state.zoom=clamp(Math.min(Math.max(60,w-dock-74)/(x1-x0),Math.max(60,h-160)/(y1-y0))/unit,0.05,24);
       state.panX=-(x1+x0)*unit*state.zoom/2;
       state.panY=(project3D(0,0,top/2+relief*0.35).y-(y1+y0)/2)*unit*state.zoom;
+    }
+    function fitDrawing(){
+      const {width,height}=viewport.getBoundingClientRect();
+      fitFrame(width,height);
       syncControlsFromState();renderScene();
     }
 

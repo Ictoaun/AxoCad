@@ -33,6 +33,7 @@
       setChk("chk-unified-roads", state.showUnifiedRoads); setChk("chk-osm-colors", state.useOsmColors);
       setChk("chk-north-arrow", state.showNorthArrow); setChk("chk-callout-sub", state.showCalloutSub);
       setChk("chk-plates", state.showPlates); setChk("chk-guides", state.showGuides);
+      setChk("chk-satellite-water",state.showSatelliteWater!==false); setChk("chk-trees", state.showTreeDots!==false); setChk("chk-mark", !!state.watermark);
       setChk("chk-green-outlines", state.greenOutlines); setChk("chk-title-block", state.showTitleBlock);
       setChk("chk-scale-bar", state.showScaleBar);
 

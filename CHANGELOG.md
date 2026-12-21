@@ -1,3 +1,27 @@
+# AxoCad v1.3.2 — Water, clipping and output quality (development)
+
+## Mapping
+
+- Keep the existing eight layers and original source geometry. A mapped river ending at the exact apex of an acute coastal inlet can look severed even when its whole upstream centreline is covered. A local width estimate now follows the opening between the two adjacent banks. It requires an aligned downstream endpoint and is limited by the incoming width, the shorter bank segment, the site boundary, mapped land, at-grade transport and island holes. The new area is identified as an estimate in project and geographic data and excluded as a flood source.
+- Clip complex polygon boundaries and holes together. Preserve disconnected arms and turn edge-crossing holes into notches, including buffered waterways, mapped buildings and vector tile water. Keep a tagged water multipolygon outer from covering the relation’s island a second time. Background parsing uses the same geometry code.
+- In the drafting options, **Tree dots** hides point crowns without hiding woods, hedges or tree rows. **Satellite water** hides the coarse classified water overlay without changing the search or deleting saved data. Source attribution stays with the drawing. Reload the site from its sources to recompute geometry saved by older builds.
+
+## Camera and drawing
+
+- Zoom from 5% to 2,400%. Wheel and pinch zoom follow the pointer or gesture centre. Two-finger movement pans and rotates. The slider and buttons use the same limits. Adjusting pitch from the fixed military projection switches to orthographic.
+- Fit presets for four isometrics, a low view, dimetric, north-up plan and perspective. Plan reaches true 90°. Keep group and individual leader positions, layer styles, analysis and project import.
+- **Watermark** adds the AxoCad signature only when enabled. The editable title block and presentation frame remain separate. Transport exports retain short paths, subpixel widths and all source vertices. Cap strokes are clipped at the site boundary.
+- **Export → Presentation sheet** offers A0 to A5, portrait or landscape, PNG, JPEG and PDF. Fit the current angle, plan, exploded or paired views. Physical page dimensions, image print density and effective pixel count are set explicitly. Header PNG and SVG still use the current framing.
+- The build reads the package version for the app name, export signature and file suffix. It also creates a versioned standalone copy alongside the canonical tracked HTML.
+
+## Models and fabrication
+
+- Export editable polylines with holes and area roads to 2D DXF or binary DWG. Export 3D surface faces to either CAD format. A compressed, offline worker handles DWG encoding.
+- Buildings include undersides, openings through courtyards, and shared vertex indices across roof, wall and base materials in COLLADA. The flat building exporter computes the exposed surfaces at each height band. Matching party walls are removed, and corner-only contacts no longer weld separate shells together.
+- **Export → Laser-cut model** uses model millimetres, a chosen scale and two drawing layers. Red **Cut** carries the perimeter and optional interior building sockets. Blue **Engrave** carries selected visible features and optional contours. Edge buildings move to engraving. The tool removes repeated identical segments. Check material, paths, kerf and dimensions before machining.
+
+See [verification and limitations](docs/OUTPUT_1_3_2.md).
+
 # AxoCad 1.3.1 — Water Geometry & Mapping Reliability (development)
 
 - Reproduced a source-fusion shoreline seam at Nairn (57.5867, −3.8689, 680 m) using the original Overpass, OpenFreeMap and Sentinel-derived inputs. Water supplements can overlap mapped water by two mask samples, only where the source supports water. This eliminates most of the observed dry strip without expanding across unknown cells or mapped land.
