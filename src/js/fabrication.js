@@ -103,7 +103,7 @@
 
     const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,vertical:1,datum:null,
       treatment:"engrave",depth:3,cutBase:false,waterLine:true,buildings:"engrave",engrave:true,
-      tolerance:.3,registration:false,annotations:false,colours:[1,5,3,6,4],weight:5};
+      tolerance:.3,bridges:false,registration:false,annotations:false,colours:[1,5,3,6,4],weight:5};
     const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
     function fabricate(settings={},master=masterSite()){
       const start=performance.now(),o={...fabDefaults,...settings};
@@ -126,7 +126,7 @@
       const pocket=o.treatment!=="engrave"&&water.length>0;
       if(!water.length&&o.treatment!=="engrave")warnings.push("No visible water polygons for the recess.");
       if(waterFaces.some(p=>p.estimatedWidth||p.generalized||p.waterType==="satellite-classified water"))warnings.push("Water includes estimated or generalised boundaries.");
-      const depth=pocket?Math.ceil(o.depth/o.stock-1e-10):0;
+      const depth=pocket?Math.max(1,Math.ceil(o.depth/o.stock-1e-10)):0;
       const raw=[];
       for(let i=0;i<count;i++){
         const z=datum+i*interval;
@@ -162,6 +162,8 @@
         warnings.push("Recess is a fabrication choice, limited by local stack thickness. No bathymetry.");
         if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
         if(o.treatment==="insert"){
+          if(depth===1||!raw[depth-1]||fabArea(fabMinus(fabMeet(water,raw[0]),raw[1]||[]))>1e-6)
+            warnings.push("An insert can finish flush where only one ply is removed.");
           // One insert per supporting level, including water over the base.
           for(let i=0;i<raw.length;i++){
             const band=fabMinus(i===0?raw[0]:raw[i+depth-1]||[],raw[i+depth]||[]);
@@ -179,6 +181,14 @@
           schedule.push([i+1,...point(p.points[0]),h,p.estimatedHeight?"estimated":"source or unspecified",Math.max(1,Math.round(h*1000/o.scale/o.stock)),cadRound((base.max-base.min)*getMetersPerSlab())]);
         });
         warnings.push("One footprint ply. Touching footprints are combined. Check sloping seats and height schedule before repeating.");
+      }
+      if(o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)){
+        const deck=cadTransport(master.bridgeLayers,master.plate);
+        const shapes=polygonEngine.union([...deck.road,...deck.footpath]);
+        if(shapes.length){
+          parts.push(sheet("Bridges",shapes,o.stock));
+          warnings.push("Bridge outlines use tagged transport widths. Check span, end support and clearance.");
+        }
       }
       const split=fabBoundary(terrain),unique=uniqueStrokes();
       let outside=0,hidden=0,misaligned=0,loose=0,unsupported=0,smallMarks=0;
@@ -227,6 +237,8 @@
       let totalArea=0,paths=0;
       for(const s of sheets){
         const check=checkCAD(s,o.tolerance);
+        if(s.paths.some(p=>p.points.some(([x,y])=>Math.max(Math.abs(x),Math.abs(y))>span/2+1e-5)))
+          errors.push(s.id+" profile outside site frame");
         const area=cadRound(fabArea(s.shape)*mm*mm);
         const next=terrain[terrain.indexOf(s)+1];
         const passes=new Set();
@@ -247,7 +259,7 @@
         checks.push({id:s.id,thicknessMm:s.thickness,levelM:s.z,components:s.shape.length,areaMm2:area,...check});
         totalArea+=area;paths+=s.paths.length;
         errors.push(...check.errors.map(v=>s.id+" "+v));
-        warnings.push(...check.warnings.map(v=>s.id+" "+v));
+        warnings.push(...check.warnings.map(v=>s.id+" "+v.replace("smallProfiles","narrow profiles")));
       }
       if(outside||hidden)errors.push("Review engraving locations. Outside "+outside+", covered "+hidden);
       if(o.annotations)warnings.push("Assembly marks appear on the guide and layout only. Disable Assembly before machining.");

@@ -1,11 +1,13 @@
 // Bundled only at build time. Run on demand in an isolated, offline worker.
 import {CadDocument, DwgWriter, ACadVersion, LwPolyline, LwPolylineVertex, XY, XYZ, Layer, Color, Face3D, Line} from '@node-projects/acad-ts';
 
-self.onmessage=({data:{paths,faces,lines,layers,credits,units}})=>{
+self.onmessage=({data:{paths,faces,lines,layers,credits,units,bounds}})=>{
   try{
     const doc=new CadDocument(),table=new Map();
     doc.header.version=ACadVersion.AC1015;
     doc.header.insUnits=units;
+    doc.header.modelSpaceExtMin=new XYZ(...bounds[0]);
+    doc.header.modelSpaceExtMax=new XYZ(...bounds[1]);
     doc.summaryInfo.comments=credits.join(' | ');
     doc.summaryInfo.author='AxoCad v'+AXO_VERSION;
     for(const [name,colour,weight] of layers){

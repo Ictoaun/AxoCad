@@ -6,7 +6,6 @@
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
     const cadSitePlate=()=>buildClipPolygon(48,state.siteClipShape||"square");
     const cadFace=p=>[p.points,...(p.holes||[])];
-    const metricPoint=([x,y],factor=1)=>[cadRound(x*getMetersPerSlab()*factor),cadRound(-y*getMetersPerSlab()*factor)];
     function cadTransport(layers,plate){
       // Round caps in model space. Union width-correct outlines before
       // clipping, so an isolated thin path cannot disappear in a raster cell.
@@ -52,9 +51,14 @@
       });
       const credits=sourceCredits(state.dataSources);
       if(/^Terrarium/.test(state.terrain.sourceLabel||"")&&state.terrain.heightsM)
-        credits.push("Elevation via Mapzen Terrain Tiles / AWS | github.com/tilezen/joerd/blob/master/docs/attribution.md");
+        credits.push("Elevation via Mapzen Terrain Tiles / AWS | github.com/tilezen/joerd/blob/master/docs/attribution.md",
+          "European elevation from EU-DEM using Copernicus data, funded by the European Union.",
+          "UK elevation © Environment Agency copyright and/or database right 2015. All rights reserved.",
+          "Global SRTM and GMTED2010 courtesy USGS. ETOPO1 courtesy NOAA.");
       const features=layers.flatMap(l=>l.primitives);
-      return {layers:mapped,plate,notes,credits,span:96*getMetersPerSlab(),
+      return {layers:mapped,plate,notes,credits,
+        bridgeLayers:layers.filter(l=>l.kind==="road"||l.kind==="footpath").map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)})),
+        span:96*getMetersPerSlab(),
         reference:{origin:"Site centre, east X, north Y",latitude:state.geoLat,longitude:state.geoLon,
           projection:"Local site approximation. Use GeoJSON for geographic coordinates.",terrainSource:state.terrain.sourceLabel||null,
           verticalOriginM:state.terrain.heightsM?state.terrain.minM:null},
@@ -126,7 +130,13 @@
           e[0]++;e[1]+=cadKey(x)<cadKey(y)?1:-1;incidence.set(id,e);
         }
       }
-      if(incidence.size)counts.badBuildingEdges=[...incidence.values()].filter(([n,d])=>n!==2||d!==0).length;
+      if(incidence.size){
+        const values=[...incidence.values()];
+        counts.badBuildingEdges=values.filter(([n,d])=>n!==2||d!==0).length;
+        counts.openBuildingEdges=values.filter(([n])=>n===1).length;
+        counts.sharedBuildingEdges=values.filter(([n])=>n>2).length;
+        counts.reversedBuildingEdges=values.filter(([n,d])=>n===2&&d!==0).length;
+      }
       for(const l of data.lines){
         if(!finite([l.a,l.b]))counts.invalid++;
         if(cadKey(l.a)===cadKey(l.b))counts.zeroLength++;
@@ -135,4 +145,20 @@
       for(const k of ["invalid","openCuts","zeroLength","selfIntersections","degenerate"])if(counts[k])errors.push(k+" "+counts[k]);
       for(const k of ["duplicates","smallProfiles","badBuildingEdges"])if(counts[k])warnings.push(k+" "+counts[k]);
       return {units:data.units===4?"mm":"m",layers:data.layers.map(l=>l[0]),counts,errors,warnings};
+    }
+
+
+    function drawingBounds(data){
+      const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+      function take(q){
+        for(let j=0;j<3;j++){
+          const v=q[j]??0;
+          if(!Number.isFinite(v))throw Error("Invalid drawing extent");
+          lo[j]=Math.min(lo[j],v);hi[j]=Math.max(hi[j],v);
+        }
+      }
+      for(const p of data.paths)for(const q of p.points)take(q);
+      for(const f of data.faces)for(const q of f.points)take(q);
+      for(const l of data.lines){take(l.a);take(l.b);}
+      return lo.every(Number.isFinite)?[lo,hi]:[[0,0,0],[0,0,0]];
     }

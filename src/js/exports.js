@@ -19,7 +19,7 @@
       return map[val] || map["1:1m"];
     }
 
-    function buildUnified3DExportData(cfg=getExportScaleConfig(),master=masterSite()) {
+    function buildUnified3DExportData(cfg=getExportScaleConfig(),master=masterSite(),buildingOnly=false) {
       const s = cfg.factor;
       const incTopo = document.getElementById("ex-topo").checked;
       const incSkirt = document.getElementById("ex-skirt").checked;
@@ -71,7 +71,7 @@
       const hasRelief = hasTerrain && t.maxM>t.minM;
       const useDraping = hasTerrain;
       const slabElevAt = (x,y) => hasTerrain ? sampleTerrainPhysicalSlabZ(x,y) : 0;
-      if(incTopo){
+      if(incTopo&&!buildingOnly){
         const mesh=hasTerrain?siteTerrainMesh(master.plate):{
           triangles:capTriangles({points:master.plate}),rim:master.plate.map((a,i)=>[a,master.plate[(i+1)%master.plate.length]])};
         const ground=addGroup("Topography","#e2e8f0","C-TOPO");
@@ -89,7 +89,7 @@
         }
       }
 
-      if(incContours&&t.heightsM)for(const seg of cachedContours){
+      if(incContours&&t.heightsM&&!buildingOnly)for(const seg of cachedContours){
         const l=clipSegment(seg.x1,seg.y1,seg.x2,seg.y2,48,state.siteClipShape);
         if(!l||Math.hypot(l[0]-l[2],l[1]-l[3])<1e-7)continue;
         const z=(seg.elev-t.minM)/mps;
@@ -122,7 +122,7 @@
             const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH]);
             if(seen.has(key))continue;seen.add(key);
             if(p.roofH&&p.roofShape!=="flat"&&!holes.length){
-              const {walls,roofs}=buildExtrudedFaces(p,datum.max,hScale,true,min);
+              const {walls,roofs}=buildExtrudedFaces(p,datum.max,hScale,true,bottom);
               if(roofs.length&&walls.length){
                 for(const f of walls)face(gWall,f);
                 for(const f of roofs)face(gRoof,f);
@@ -167,7 +167,7 @@
       }
 
       // 4. Site Features: Water, Parks, Plazas + BOOLEAN-UNIFIED SEAMLESS ROADS & FOOTPATHS!
-      if (incSite) {
+      if (incSite&&!buildingOnly) {
         const pushAreaPolyWithHoles = (grp, outer2D, holes2D, zLiftSlab, conformToTerrain) => {
           if (!Array.isArray(outer2D) || outer2D.length < 3) return;
           const fillTris = capTriangles({points:outer2D,holes:holes2D||[]});
@@ -220,7 +220,7 @@
       }
 
       // 5. Optional Cast Shadow Lines
-      if (incShadows && state.showShadows) {
+      if (!buildingOnly && incShadows && state.showShadows) {
         const sun = getActiveSun();
         if (sun.altDeg > 2.5 && sun.vecSlab[2] > 0.04) {
           const invZ = 1 / sun.vecSlab[2];
@@ -285,7 +285,7 @@
 
     /** Clean Collada 1.4.1 .DAE Exporter with vertex welding & N-gon <polylist> for SketchUp / Blender / Rhino! */
     function exportColladaDAE() {
-      const { groups, cfg } = buildUnified3DExportData();
+      const { groups, cfg, master } = buildUnified3DExportData();
       if (!groups.length) { showToast("Nothing to export", true); return; }
 
       const effects = [], materials = [], geometries = [], nodes = [];
@@ -387,7 +387,7 @@
       const dae = `<?xml version="1.0" encoding="utf-8"?>
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
   <asset>
-    <contributor><authoring_tool>AxoCad v__AXO_VERSION__</authoring_tool><comments>${escapeXml(sourceCredits(state.dataSources).join(" | "))}</comments></contributor>
+    <contributor><authoring_tool>AxoCad v__AXO_VERSION__</authoring_tool><comments>${escapeXml(master.credits.join(" | "))}</comments></contributor>
     <created>${new Date().toISOString()}</created>
     <modified>${new Date().toISOString()}</modified>
     <unit name="${cfg.unitName}" meter="${cfg.meterVal}"/>
@@ -411,15 +411,26 @@
     function exportDXF(is3D=true){return exportCadFile(is3D?"3d":"2d","dxf");}
 
     function exportOBJandMTL(){
-      const {groups,cfg,master}=buildUnified3DExportData();
+      const master=masterSite(),separate=document.getElementById("obj-individual").checked&&document.getElementById("ex-bldg").checked;
+      const {groups,cfg}=buildUnified3DExportData(getExportScaleConfig(),separate?{...master,layers:master.layers.filter(l=>!l.extrude)}:master);
+      if(separate){
+        let i=0;
+        for(const l of master.layers.filter(l=>l.extrude))for(const p of l.primitives){
+          const local=buildUnified3DExportData(cfg,{...master,layers:[{...l,primitives:[p]}]},true);
+          for(const g of local.groups)groups.push({...g,object:"Building_"+(i+1)});
+          i++;
+        }
+      }
       if(!groups.length){showToast("Nothing to export",true);return;}
       const base=sanitizeFilenameBase(),objects=new Map(),mtl=[],obj=["# AxoCad v__AXO_VERSION__ "+cfg.label,...master.credits.map(c=>"# "+c),"mtllib "+base+".mtl"];
-      const shells=shellTopology(groups.filter(g=>g.name.startsWith("Buildings_")));
+      const shells=shellTopology(groups.filter(g=>!g.object&&g.name.startsWith("Buildings_")));
+      const emitted=new Set();
       for(const g of groups){
         const mat="Mat_"+g.name;
-        mtl.push("newmtl "+mat,"Kd "+hexToRgb(g.colorHex).map(v=>(v/255).toFixed(4)).join(" "),"d 1.0","");
+        if(!emitted.has(mat))mtl.push("newmtl "+mat,"Kd "+hexToRgb(g.colorHex).map(v=>(v/255).toFixed(4)).join(" "),"d 1.0","");
+        emitted.add(mat);
         for(const f of g.faces){
-          const shell=shells.get(f),id=shell?"Building_"+shell.component:g.name;
+          const shell=shells.get(f),id=g.object||(shell?"Building_"+shell.component:g.name);
           if(!objects.has(id))objects.set(id,[]);
           objects.get(id).push({ring:shell?.ring||f.v,mat});
         }
@@ -434,10 +445,11 @@
             if(!vertices.has(k)){obj.push("v "+p.map(cadRound).join(" "));vertices.set(k,next++);}
             return vertices.get(k);
           });
+          if(new Set(ids).size!==ids.length)throw Error("Repeated vertex in OBJ face");
           obj.push("f "+ids.join(" "));
         }
       }
-      downloadBlob(obj.join("\n"),base+".obj","text/plain");
+      downloadBlob(obj.join("\n")+"\n",base+".obj","text/plain");
       setTimeout(()=>downloadBlob(mtl.join("\n"),base+".mtl","text/plain"),250);
       showToast("Exported OBJ + MTL · "+cfg.label);
     }
@@ -462,7 +474,7 @@
     }
 
     function exportGLTF() {
-      const { groups,cfg } = buildUnified3DExportData();
+      const { groups,cfg,master } = buildUnified3DExportData();
       if (!groups.length) { showToast("Nothing to export", true); return; }
       const chunks = []; let totalBytes = 0;
       const accessors = [], bufferViews = [], materials = [], meshes = [], nodes = [];
@@ -491,7 +503,7 @@
       const merged = new Uint8Array(totalBytes); let cursor = 0; chunks.forEach(c => { merged.set(c, cursor); cursor += c.byteLength; });
       let binStr = ""; for (let i = 0; i < merged.length; i += 0x8000) binStr += String.fromCharCode.apply(null, merged.subarray(i, i + 0x8000));
       const fn = `${sanitizeFilenameBase()}.gltf`;
-      downloadBlob(JSON.stringify({ asset: { version: "2.0", generator: "AxoCad v__AXO_VERSION__",copyright:sourceCredits(state.dataSources).join(" | ") }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, materials, accessors, bufferViews, buffers: [{ byteLength: totalBytes, uri: `data:application/octet-stream;base64,${btoa(binStr)}` }] }), fn, "model/gltf+json");
+      downloadBlob(JSON.stringify({ asset: { version: "2.0", generator: "AxoCad v__AXO_VERSION__",copyright:master.credits.join(" | ") }, scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, materials, accessors, bufferViews, buffers: [{ byteLength: totalBytes, uri: `data:application/octet-stream;base64,${btoa(binStr)}` }] }), fn, "model/gltf+json");
       showToast(`Exported ${fn}`);
     }
 

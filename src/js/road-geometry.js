@@ -669,7 +669,9 @@
      * combined polygon remains strictly convex & <= maxVerts (eliminates SketchUp diagonals!).
      */
     function mergeCoplanarTrisToPolys(tris, maxVerts = 24) {
-      const keyPt = v => `${v[0].toFixed(3)},${v[1].toFixed(3)},${v[2].toFixed(3)}`;
+      // Each stored edge belongs to a specific ring. A merge replaces
+      // the ring and invalidates every previously cached edge offset.
+      const keyPt = v => v.map(x=>+x.toFixed(7)).join(",");
       const faces = tris.map(t => ({ pts: [...t.v], n: t.n, alive: true }));
 
       const isConvex3D = (pts, n) => {
@@ -697,9 +699,9 @@
             if (edgeMap.has(revKey)) {
               const other = edgeMap.get(revKey);
               const f2 = faces[other.fi];
-              if (!f2.alive || other.fi === fi) continue;
+              if (!f2.alive || other.fi === fi || other.ring!==f2.pts) continue;
               const dot = f.n[0] * f2.n[0] + f.n[1] * f2.n[1] + f.n[2] * f2.n[2];
-              if (dot > 0.9992 && f.pts.length + f2.pts.length - 2 <= maxVerts) {
+              if (dot > 1-1e-10 && f.pts.length + f2.pts.length - 2 <= maxVerts) {
                 // Stitch f1 and f2 dropping shared edge
                 const cand = [];
                 for (let k = 0; k < m; k++) {
@@ -710,7 +712,7 @@
                 for (let k = 1; k < m2 - 1; k++) {
                   cand.push(f2.pts[(other.ei + 1 + k) % m2]);
                 }
-                if (isConvex3D(cand, f.n)) {
+                if (new Set(cand.map(keyPt)).size===cand.length && isConvex3D(cand, f.n)) {
                   f.pts = cand; f2.alive = false;
                   edgeMap.delete(revKey);
                   merged = true;
@@ -718,7 +720,7 @@
                 }
               }
             } else {
-              edgeMap.set(`${kA}->${kB}`, { fi, ei });
+              edgeMap.set(`${kA}->${kB}`, { fi, ei, ring:f.pts });
             }
           }
         }

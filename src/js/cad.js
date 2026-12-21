@@ -89,8 +89,12 @@
       const out=[],w=(k,v)=>out.push(k,v);
       let id=256;
       const handle=()=>w(5,(id++).toString(16).toUpperCase());
+      w(0,"SECTION");w(2,"HEADER");w(9,"$ACADVER");w(1,"AC1015");w(9,"$INSUNITS");w(70,data.units);
+      drawingBounds(data).forEach((q,i)=>{
+        w(9,i?"$EXTMAX":"$EXTMIN");w(10,q[0]);w(20,q[1]);w(30,q[2]);
+      });
       for(const note of data.credits)w(999,note.replace(/[\r\n]/g," "));
-      w(0,"SECTION");w(2,"HEADER");w(9,"$ACADVER");w(1,"AC1015");w(9,"$INSUNITS");w(70,data.units);w(0,"ENDSEC");
+      w(0,"ENDSEC");
       w(0,"SECTION");w(2,"TABLES");w(0,"TABLE");w(2,"LAYER");w(5,"2");w(100,"AcDbSymbolTable");w(70,data.layers.length);
       for(const [name,color,weight] of data.layers){
         w(0,"LAYER");handle();w(330,"2");w(100,"AcDbSymbolTableRecord");w(100,"AcDbLayerTableRecord");
@@ -122,7 +126,24 @@
       return {paths:[],layers:[...layers],faces,lines,credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
     }
 
+    // Some independent AC1015 readers skip large LWPOLYLINE records.
+    // Split a drawing outline only, never a manufacturing cut. Shared end
+    // points preserve each segment once, including the original closing edge.
+    function dwgProfiles(data){
+      if(!document.getElementById("dwg-compat").checked)return data.paths;
+      return data.paths.flatMap(p=>{
+        if(p.points.length<=1800)return [p];
+        if(p.layer==="Cut")throw Error("Long cut profile. Use closed DXF or SVG, or disable DWG compatibility.");
+        const points=p.closed?[...p.points,p.points[0]]:p.points;
+        const parts=[];
+        for(let i=0;i<points.length-1;i+=1799)
+          parts.push({...p,closed:false,points:points.slice(i,i+1800)});
+        return parts;
+      });
+    }
+
     async function encodeDWG(data){
+      const profiles=dwgProfiles(data);
       if(typeof DecompressionStream==="undefined")throw Error("DWG requires a modern browser. DXF is available.");
       const packed=Uint8Array.from(atob(DWG_WORKER),c=>c.charCodeAt(0));
       const js=await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
@@ -137,7 +158,7 @@
             if(error||!bytes||String.fromCharCode(...bytes.slice(0,6))!=="AC1015")reject(Error(error||"Invalid DWG"));
             else resolve(bytes);
           };
-          worker.postMessage(data);
+          worker.postMessage({paths:profiles,faces:data.faces,lines:data.lines,units:data.units,credits:data.credits,layers:data.layers,bounds:drawingBounds(data)});
         });
       }finally{clearTimeout(timer);worker?.terminate();URL.revokeObjectURL(url);}
     }
@@ -148,7 +169,11 @@
         if(!data.paths.length&&!data.faces.length&&!data.lines.length)throw Error("No visible geometry");
         const check=checkCAD(data);
         if(check.errors.length)throw Error(check.errors.join(", "));
-        if(check.warnings.length)document.getElementById("cad-report").textContent=check.warnings.join(" · ");
+        document.getElementById("cad-report").textContent=[check.units,...check.warnings].join(" · ");
+        if(format==="dwg"&&data.paths.some(p=>p.points.length>1800)){
+          document.getElementById("cad-report").textContent+=document.getElementById("dwg-compat").checked?
+            " · Long DWG outlines are connected chains. DXF keeps each ring closed.":" · Some readers skip large objects. Check long outlines.";
+        }
         const stem=sanitizeFilenameBase()+"_"+mode+(mode==="laser"?"_1-"+document.getElementById("laser-scale").value:"");
         const file=stem+"."+format,body=format==="dwg"?await encodeDWG(data):planDXF(data);
         downloadBlob(body,file,"application/"+format);
