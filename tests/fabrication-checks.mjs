@@ -43,6 +43,13 @@ export async function fabricationChecks(page,out){
     const peaks=sliceDEM(2,cadSitePlate());
     grid(x=>4+x);
     const job=fabricate({datum:0,scale:500,stock:3,depth:3,treatment:'insert',registration:true,buildings:'parts'});
+    const pinned=fabricate({datum:0,pin:2,registration:true});
+    const noBase=fabricate({datum:0,pin:2,base:0});
+    if(pinned.report.pilotCentresMm.length!==2||noBase.report.pilotCentresMm.length||pinned.report.errors.length)
+      throw Error("Registration error "+JSON.stringify(pinned.report.errors));
+    for(const [u,v] of pinned.report.pilotCentresMm){
+      if(pinned.stack.slice(0,3).map(s=>Number(fabInside(s.shape,u/5,-v/5))).join("")!=="001")throw Error("Uncovered pilot");
+    }
     const cuts=job.terrain.map(s=>Math.min(...s.paths.filter(p=>p.layer==='Cut').flatMap(p=>p.points.map(q=>q[0]))));
     const road=job.terrain.map(s=>s.paths.filter(p=>p.layer==='Engrave'&&p.points.every(q=>Math.abs(q[1]-8)<1e-4)).reduce((v,p)=>v+Math.abs(p.points[0][0]-p.points[1][0]),0));
     const area=fabArea(job.inserts.flatMap(s=>s.shape));

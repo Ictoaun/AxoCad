@@ -64,6 +64,14 @@ try{
    await p.evaluate(()=>exportOBJandMTL());
    for(const file of await Promise.all([obj,mtl]))await file.saveAs(resolve(dest,file.suggestedFilename()));
    }
+   await p.evaluate(()=>{
+     const layer=state.layers.find(l=>l.kind==='building');
+     state.siteRadiusM=120;state.dataSources=[];state.terrain.heightsM=null;
+     state.layers=[{...layer,visible:true,primitives:[{type:'poly',points:[[0,0],[4,0],[4,8],[0,8]],h:4}]}];
+     document.getElementById('sel-export-scale').value='1:1mm';
+   });
+   await save('Calibration_10x20m_mm.dxf',()=>downloadBlob(planDXF(cadPlan()),'known.dxf'));
+   await save('Calibration_10x20m_mm.dwg',async()=>downloadBlob(await encodeDWG(cadPlan()),'known.dwg'));
    writeFileSync(resolve(folder,'Nairn_Checks.json'),JSON.stringify(report,null,2));
  }
 }finally{await browser.close();}

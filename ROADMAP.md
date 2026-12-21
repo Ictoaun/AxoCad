@@ -1,4 +1,15 @@
 # Research and engineering roadmap
+
+## v1.4.0 manual review
+
+Run the [acceptance checklist](docs/CAD_1_4_0.md) on the development build. Confirm AutoCAD dimensions and long polylines, source building selection, Nairn water inserts, minimum web thickness, kerf and real material fit. Resolve the five joined building contacts before claiming a printable joined model. Keep the original baseline and approved main unchanged during review.
+
+## Candidates after acceptance
+
+Evaluate building seating and repeated massing templates, measured kerf compensation, nesting, editable hatches and labelled contours. Gate new exchange formats on independent import and licensing tests. Preserve the specialist site-generation and export scope.
+
+## Priorities across releases
+
 1. Baseline: immutable original, reproducible standalone build, CI. Gate: byte equality and syntax.
 2. Browser regression: initial Chromium suite, offline fixtures, mirror failure mocks, group callouts, save/load, clipping, analysis and downloads implemented. Expand to Firefox and interactive picker, native CAD validation, individual overrides, cancel races and approved visual snapshots. See docs/QUALITY_GATES.md.
 3. Terrain: test steep slopes, saddles, cliffs and coastlines; compare surface and export meshes, foundations and roof datums; evaluate UK EA LiDAR and global DEM with vertical datum and resolution checks. Gate: no floating or buried surfaces beyond documented tolerance.

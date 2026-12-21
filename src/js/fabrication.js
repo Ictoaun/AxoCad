@@ -101,14 +101,39 @@
       };
     }
 
+    // Two optional pilot holes connect the foundation to the first ply.
+    // Both must be concealed by an uncut second ply. Reject any candidate
+    // near a boundary or in a visible feature, even if engraving is off.
+    function pilotPair(stack,master,o,mm){
+      if(!o.base||stack.length<3||o.pin<o.tolerance)return [];
+      const r=o.pin/(2*mm),margin=r+Math.max(2*o.tolerance,2*o.stock,2*o.base)/mm;
+      const seats=stack.slice(0,3).map(s=>({shape:s.shape,rings:fabRings(s.shape)}));
+      const features=master.layers.flatMap(l=>l.primitives.map(p=>{
+        const points=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
+        return points?.length?{points,b:faceBounds({points}),area:p.type==="poly"}:null;
+      }).filter(Boolean));
+      const pair=[];
+      for(let y=-42;y<=42;y+=6)for(let x=-42;x<=42;x+=6){
+        const q=[x,y];
+        if(pair.length&&Math.hypot(x-pair[0][0],y-pair[0][1])<Math.max(48,2*margin))continue;
+        const near=ring=>projectToBoundary(q,ring).distance<margin;
+        if(seats.some(s=>!fabInside(s.shape,x,y)||s.rings.some(near)))continue;
+        if(features.some(({points,b,area})=>x>b[0]-margin&&x<b[2]+margin&&y>b[1]-margin&&y<b[3]+margin&&
+          ((area&&pointInPoly(x,y,points))||near(points))))continue;
+        pair.push(q);if(pair.length===2)return pair;
+      }
+      return [];
+    }
+
     const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,vertical:1,datum:null,
       treatment:"engrave",depth:3,cutBase:false,waterLine:true,buildings:"engrave",engrave:true,
-      tolerance:.3,bridges:false,registration:false,annotations:false,colours:[1,5,3,6,4],weight:5};
+      tolerance:.3,pin:0,bridges:false,registration:false,annotations:false,colours:[1,5,3,6,4],weight:5};
     const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
     function fabricate(settings={},master=masterSite()){
       const start=performance.now(),o={...fabDefaults,...settings};
       for(const k of ["scale","stock","width","length","vertical","tolerance","depth"])
         if(!(o[k]>0&&Number.isFinite(o[k])))throw Error("Enter a positive value for "+k);
+      if(!Number.isFinite(o.pin)||o.pin<0)throw Error("Check pin diameter");
       if(!Number.isFinite(o.base)||o.base<0)throw Error("Check base thickness");
       if(o.datum!==null&&!Number.isFinite(o.datum))throw Error("Check elevation datum");
       const mesh=siteTerrainMesh(master.plate),datum=o.datum??mesh.min;
@@ -190,6 +215,15 @@
           warnings.push("Bridge outlines use tagged transport widths. Check span, end support and clearance.");
         }
       }
+      const pins=o.pin>0?pilotPair(stack,master,o,mm):[];
+      const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,o.pin/(2*mm),48)]);
+      if(pins.length){
+        for(const s of stack.slice(0,2)){
+          s.shape=fabMinus(s.shape,pilotCuts);
+          s.paths=fabRings(s.shape).map(r=>({layer:"Cut",closed:true,points:r.map(point)}));
+        }
+        warnings.push("Two "+o.pin+" mm pilot holes in base and first ply only. Remove pins before placing the second ply. Confirm clearance.");
+      }else if(o.pin>0)warnings.push("Pilot holes withheld. Check foundation, thickness, feature clearance and cover.");
       const split=fabBoundary(terrain),unique=uniqueStrokes();
       let outside=0,hidden=0,misaligned=0,loose=0,unsupported=0,smallMarks=0;
       const addMark=(s,a,b,layer)=>{
@@ -215,7 +249,10 @@
       }
       for(let i=0;i<stack.length;i++){
         const s=stack[i],under=stack[i-1];
-        if(i&&fabArea(fabMinus(s.shape,under.shape))*mm*mm>1e-5)misaligned++;
+        if(i){
+          const excess=fabMinus(s.shape,under.shape);
+          if(fabArea(i===2?fabMinus(excess,pilotCuts):excess)*mm*mm>1e-5)misaligned++;
+        }
         if(s.shape.length>1)loose+=s.shape.length-1;
         if(o.registration&&i){
           // Mark the next outline on its support only. Exclude the existing
@@ -268,7 +305,7 @@
       const sizes=[...new Set(sheets.map(s=>s.thickness))];
       const material=sizes.map(t=>({thicknessMm:t,blanks:sheets.filter(s=>s.thickness===t).length,
         sheets:perSheet?Math.ceil(sheets.filter(s=>s.thickness===t).length/perSheet):null}));
-      const report={version:"__AXO_VERSION__",units:"mm",scale:o.scale,spanM:master.span,modelMm:[span,span,cadRound(o.base+terrain.length*o.stock)],
+      const report={version:"__AXO_VERSION__",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(o.base+terrain.length*o.stock)],
         heightBasis:"Terrain including foundation. Separate building plies excluded.",settings:o,datumM:datum,intervalM:interval,
         terrainLayers:terrain.length,grid:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
         rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material,paths,loose,misaligned,unsupported,

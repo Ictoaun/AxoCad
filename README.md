@@ -1,5 +1,11 @@
-# AxoCad v1.3.3
-Architectural exploded axonometric site mapping. This development build prioritises mapped riverbanks, precise water geometry, and configurable corner information while preserving camera controls, print sheets and CAD output. See [changes](CHANGELOG.md) and [verification and limitations](docs/MAPPING_1_3_3.md). The original Atlas Contour baseline remains immutable.
+# AxoCad v1.4.0
+Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and immutable original baseline. See the [CAD and fabrication guide](docs/CAD_1_4_0.md) for measurements, limitations and manual checks.
+
+## Export a site
+- For a drawing, choose 1:1 metres or millimetres in CAD & 3D modelling. Use DXF for complete closed rings or DWG for AutoCAD 2000 exchange. Check the scale against a known dimension.
+- For separate building objects, enable **OBJ · separate source buildings** and keep the accompanying MTL.
+- For a physical model, load real elevations, open **Layered terrain model** and set the scale, material and water treatment. Calculate the layers and review warnings before downloading. The package includes DXF, SVG, a vector PDF guide and schedules.
+- For site analysis or presentation, continue using the existing map, layer, camera, callout and sheet workflows.
 
 ## Use
 Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. The eight layers are Buildings, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water. Unclassified surfaces remain neutral rather than fabricated.
@@ -16,7 +22,7 @@ npm run test:browser
 # or, after browser installation:
 npm run test:all
 ```
-`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.3.3.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
+`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.4.0.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
 
 CI verifies the built artifact and baseline checksum, exercises actual Chromium, offline fixtures, visual comparisons, geometry, analysis and exports, and uploads test evidence and standalone HTML. Test and release procedures: [quality gates](docs/QUALITY_GATES.md). Review [data sources and licensing](docs/DATA_SOURCES.md) before distribution, especially commercial use. [Geographic fixtures](tests/fixtures/README.md) and [roadmap](ROADMAP.md) document coverage and limitations. No project-wide code licence has been selected.
 

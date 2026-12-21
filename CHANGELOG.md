@@ -1,3 +1,11 @@
+# AxoCad v1.4.0 — Professional CAD, true-scale exports and layered models (development)
+
+- Introduced a shared metric site frame, exact millimetre scale, full-detail road and path outlines, DWG extent headers, editable DXF mesh entities and CAD geometry reports.
+- Removed display scaling and elevation offsets from physical geometry. Clipped the terrain, subdivided unequal building edges, removed repeated mapped triangles and corrected stale polygon-merge offsets.
+- Added selectable source-building OBJ output and welded joined shells. Added a compatibility option for long DWG drawings after independent readback exposed a missing road.
+- Added physical terrain sections, exposed engraving, optional foundation, recessed water and insert templates, building and bridge templates, placement marks, guarded pilot holes, previews, schedules, layout drawings and printable assembly diagrams.
+- Added analytical and geographic regression cases and optional independent readback scripts. See [measurements, compatibility limits and manual acceptance](docs/CAD_1_4_0.md). This is a development branch awaiting owner approval.
+
 # AxoCad v1.3.3 — Mapping accuracy & geometry refinement (development)
 
 - Confirmed the Nairn bank protrusions originate in competing vector/satellite water masks rather than the Canvas/GPU renderer. The detailed source geometry is preserved. Exact supplementary vector faces no longer pass through a raster mask; overlapping copies of mapped banks are withheld.
