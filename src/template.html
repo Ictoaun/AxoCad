@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Atlas Contour — terrain and linked callouts, 2026-12-20 -->
-  <title>AxoCad — 3D Site Analysis & CAD Studio</title>
+  <title>AxoCad 1.2 — 3D Site Analysis & CAD Studio</title>
   <!-- Optional Leaflet map picker (gracefully falls back offline) -->
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -357,11 +357,11 @@
             <div class="grid-2">
               <div class="col">
                 <label><span>Latitude</span></label>
-                <input id="osm-lat" type="number" step="0.0001" value="57.5867" />
+                <input id="osm-lat" type="number" step="0.000001" value="57.5867" />
               </div>
               <div class="col">
                 <label><span>Longitude</span></label>
-                <input id="osm-lon" type="number" step="0.0001" value="-3.8689" />
+                <input id="osm-lon" type="number" step="0.000001" value="-3.8689" />
               </div>
             </div>
             <div class="grid-3">
@@ -442,6 +442,7 @@
               <div class="stat-box"><div class="s-lbl">Relief Δ</div><div id="st-elev-rel" class="s-val">14.2m</div></div>
             </div>
             <label class="chk-row"><input id="chk-topo-enable" type="checkbox" checked /><span>Enable 3D Terrain Surface</span></label>
+            <label class="chk-row"><input id="auto-dem-grid" type="checkbox" checked /><span>Adapt mesh to site on DEM fetch</span></label>
             <button id="btn-fetch-dem" type="button" class="accent-soft">Fetch Real DEM Elevation</button>
             <div id="dem-status" class="status-box"></div>
             <div class="row">
@@ -461,7 +462,7 @@
                   <option value="17">17 × 17 Fast</option>
                   <option value="25" selected>25 × 25 Balanced</option>
                   <option value="33">33 × 33 Detailed</option>
-                  <option value="41">41 × 41 Fine</option>
+                  <option value="41">41 × 41 Fine</option><option value="65">65 × 65 High</option>
                 </select>
               </div>
               <div class="col">

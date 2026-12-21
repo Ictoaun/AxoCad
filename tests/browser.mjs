@@ -241,6 +241,7 @@ try{
  await page.evaluate(()=>fetchOSMData());
  assert(overpassRequests>=2);
  assert.match(await page.locator('#osm-status').innerText(),/Loaded/);
+ assert.match(await page.locator('#osm-status').textContent(),/vector backup, .* satellite/);
  const previous=await page.evaluate(()=>JSON.stringify(state.layers));
  mockSite=null;
  await page.evaluate(()=>{document.getElementById('osm-lat').value='53';});
@@ -248,6 +249,22 @@ try{
  assert.equal(await page.evaluate(()=>JSON.stringify(state.layers)),previous);
  assert.match(await page.locator('#osm-status').innerText(),/preserved|retained/i);
  check('mirror fallback and total outage retains drawing');
+ const precision=await page.evaluate(async()=>{
+  const original=regionalDEM;
+  try{
+   state.geoLat=52.63;state.geoLon=-1.14;state.siteRadiusM=500;
+   regionalDEM=async(region,lat,lon,dy,dx,n)=>Float32Array.from({length:n*n},(_,i)=>80+Math.floor(i/n)*.25);
+   document.getElementById('auto-dem-grid').checked=true;
+   const loaded=await fetchRealDEM();
+   const t=state.terrain;
+   const svg=[];t.enabled=true;state.analysisOverlay='slope';renderScene(svg);
+   const good=loaded&&t.gridSize===65&&t.minM===80&&t.maxM===96&&sourceCredits([]).some(x=>x.includes('Environment Agency'))&&!/NaN|Infinity/.test(svg.join(''));
+   const before=JSON.stringify(t.heightsM);
+   regionalDEM=async()=>{activeDemRequestId++;return new Float32Array(65*65);};
+   return good&&!await fetchRealDEM()&&JSON.stringify(t.heightsM)===before;
+  }finally{regionalDEM=original;}
+ });
+ assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

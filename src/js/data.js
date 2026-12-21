@@ -24,7 +24,7 @@
       pickerRect = L.rectangle(getShapeBounds(lat, lon, rad), { color: "#2563eb", weight: 2, dashArray: "4 4", fillOpacity: 0.12 });
       (shape === "square" ? pickerRect : pickerCircle).addTo(pickerMap);
       pickerMarker = L.circleMarker([lat, lon], { radius: 6, color: "#ffffff", fillColor: "#2563eb", fillOpacity: 1, weight: 2 }).addTo(pickerMap);
-      pickerMap.on("click", e => { document.getElementById("osm-lat").value = e.latlng.lat.toFixed(4); document.getElementById("osm-lon").value = e.latlng.lng.toFixed(4); syncMapPicker(); });
+      pickerMap.on("click", e => { document.getElementById("osm-lat").value = e.latlng.lat.toFixed(6); document.getElementById("osm-lon").value = e.latlng.lng.toFixed(6); syncMapPicker(); });
     }
     function switchBasemap(key) { if (!pickerMap || typeof L === "undefined") return; if (pickerTileLayer) pickerMap.removeLayer(pickerTileLayer); pickerTileLayer = L.tileLayer(BASEMAPS[key] || BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap); }
     function syncMapPicker() {
@@ -78,18 +78,18 @@
       green: {
         landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
         natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
-        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|grassland_with_trees",
         leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
         garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment",
         "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
         "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
-        golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
+        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|wet_meadow", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
       },
       water: {
         natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
         water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|yes",
-        landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention"
+        landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach",landuse:"beach"},
       parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay"},
@@ -110,8 +110,8 @@
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
-      const isBeach = matchesCover(t,"beaches");
-      const isWaterA = !isCoastline && !isParking && !isBeach && !/^(farmland|forest|meadow|grass|pasture|orchard|farm|vineyard)$/.test(t.landuse) &&
+      const isBeach = !highwayClass && !isParking && matchesCover(t,"beaches");
+      const isWaterA = !highwayClass && !isCoastline && !isParking && !isBeach && !/^(farmland|forest|meadow|grass|pasture|orchard|farm|vineyard)$/.test(t.landuse) &&
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
       const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
@@ -178,8 +178,8 @@
       const reqId = activeRequestId; activeFetchCtrl = new AbortController(); const signal = activeFetchCtrl.signal;
       setOsmStatus(`Searching "${q}"...`);
       const cm = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-      if (cm) { document.getElementById("osm-lat").value = parseFloat(cm[1]).toFixed(4); document.getElementById("osm-lon").value = parseFloat(cm[2]).toFixed(4); syncMapPicker(); return setOsmStatus(`Moved to ${cm[1]}, ${cm[2]}`, "ok"); }
-      const done = (lat, lon, lbl) => { if (reqId !== activeRequestId || signal.aborted) return; document.getElementById("osm-lat").value = lat.toFixed(4); document.getElementById("osm-lon").value = lon.toFixed(4); syncMapPicker(); setOsmStatus(`Found: ${lbl}`, "ok"); activeFetchCtrl = null; };
+      if (cm) { document.getElementById("osm-lat").value = parseFloat(cm[1]).toFixed(6); document.getElementById("osm-lon").value = parseFloat(cm[2]).toFixed(6); syncMapPicker(); return setOsmStatus(`Moved to ${cm[1]}, ${cm[2]}`, "ok"); }
+      const done = (lat, lon, lbl) => { if (reqId !== activeRequestId || signal.aborted) return; document.getElementById("osm-lat").value = lat.toFixed(6); document.getElementById("osm-lon").value = lon.toFixed(6); syncMapPicker(); setOsmStatus(`Found: ${lbl}`, "ok"); activeFetchCtrl = null; };
       for (const fn of [
         async () => { const r = await fetchWithTimeout(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&format=json`, { signal }, 6000); const d = await r.json(); if (d.results?.[0]) return [d.results[0].latitude, d.results[0].longitude, [d.results[0].name, d.results[0].country].filter(Boolean).join(", ")]; },
         async () => { const r = await fetchWithTimeout(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1`, { signal }, 6000); const d = await r.json(); if (d.features?.[0]) { const [lo, la] = d.features[0].geometry.coordinates; return [la, lo, d.features[0].properties.name || q]; } },
@@ -267,20 +267,32 @@
         retainSelectedLayers(result,filters);validateLayers(result.layers);
         if(!current())return;
         const {layers,counts}=result;
+        for(const layer of layers){
+          if(!filters[FILTER_FOR_KIND[layer.kind]])continue;
+          const items=layer.primitives;
+          let detailed=0,vectorCount=0,satellite=0,widths=0;
+          for(const p of items){
+            if(p.generalized)vectorCount++;
+            else if(p.estimatedCover)satellite++;
+            else detailed++;
+            if(p.estimatedWidth)widths++;
+          }
+          diag.push(layer.name+" · "+(items.length?detailed+" detailed, "+vectorCount+" vector backup, "+satellite+" satellite"+(widths?" · "+widths+" estimated widths":""):"no features returned"));
+        }
         if(!layers.some(l=>l.primitives.length)){
           setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
         }
-        if(!usedDetailed&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
+        if(!detailedHasFeatures&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
-        if(usedDetailed&&elements.length<30000){
+        if(!fresh&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
-          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster,source:fresh?cached.source:src});
+          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster,source:src});
         }
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
-        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(usedDetailed?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
         fitDrawing();
         setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");

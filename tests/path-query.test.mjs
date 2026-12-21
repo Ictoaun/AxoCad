@@ -23,3 +23,9 @@ test('additional rural vegetation tags are retrieved and classified',()=>{
  }
  assert.equal(context.classify({landcover:'tree_cover',highway:'residential'}).isGreen,false);
 });
+test('wetland search and transport precedence on mixed tags',()=>{
+ assert.match(context.query(52,-1,500,{green:true}),/wet_meadow/);
+ assert(context.classify({wetland:'mangrove'}).isGreen);
+ assert(!context.classify({highway:'path',natural:'sand'}).isBeach);
+ assert(!context.classify({highway:'service',water:'river'}).isWaterA);
+});

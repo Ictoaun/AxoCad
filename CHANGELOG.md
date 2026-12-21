@@ -1,3 +1,12 @@
+# AxoCad 1.2.0 — Precision Mapping & Terrain (development)
+
+- Fetch Real DEM tries England's EA 1 m DTM WCS or USGS 3DEP where the bounding box suggests coverage. Falls back to Terrarium then Open-Meteo on unavailable, partial, unsupported or misaligned grids. Regional service compatibility still needs live checks.
+- Adaptive 25–65 node meshes per side, manual 17–65 choices, bilinear Terrarium sampling and a nine-tile ceiling. Spacing describes the mesh. It cannot establish the accuracy of the underlying elevation.
+- Six decimal places for site selection, aligned satellite export bounds, additional wetland and vegetation tags, and transport priority over ambiguous sand and water tags.
+- Clean repeated vertices and zero-area spikes before validating rings. Skip malformed OSM ways. Show per-layer detailed, generalized, satellite and estimated width counts under Show details.
+- Reuse coverage masks for all-detailed scenes, skip redundant vector building scans, expire cached OSM data from original fetch, and retain up to four validated regional grids for five minutes in memory.
+- Added offline terrain, georeferencing, cleanup, surface, attribution, stale-request and 65-grid browser tests. The eight layers, standalone distribution and immutable reference remain in place.
+
 # v1.1 development — geographical intelligence / satellite fusion
 
 - Fuse existing ESA WorldCover 2021 and Impact Observatory 2024 land-cover classifications into the eight existing layers automatically. Preserve mapped footprints and island cutouts; classify vegetation and water only when supported by the supplied datasets.

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Atlas Contour — terrain and linked callouts, 2026-12-20 -->
-  <title>AxoCad — 3D Site Analysis & CAD Studio</title>
+  <title>AxoCad 1.2 — 3D Site Analysis & CAD Studio</title>
   <!-- Optional Leaflet map picker (gracefully falls back offline) -->
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -893,11 +893,11 @@
             <div class="grid-2">
               <div class="col">
                 <label><span>Latitude</span></label>
-                <input id="osm-lat" type="number" step="0.0001" value="57.5867" />
+                <input id="osm-lat" type="number" step="0.000001" value="57.5867" />
               </div>
               <div class="col">
                 <label><span>Longitude</span></label>
-                <input id="osm-lon" type="number" step="0.0001" value="-3.8689" />
+                <input id="osm-lon" type="number" step="0.000001" value="-3.8689" />
               </div>
             </div>
             <div class="grid-3">
@@ -978,6 +978,7 @@
               <div class="stat-box"><div class="s-lbl">Relief Δ</div><div id="st-elev-rel" class="s-val">14.2m</div></div>
             </div>
             <label class="chk-row"><input id="chk-topo-enable" type="checkbox" checked /><span>Enable 3D Terrain Surface</span></label>
+            <label class="chk-row"><input id="auto-dem-grid" type="checkbox" checked /><span>Adapt mesh to site on DEM fetch</span></label>
             <button id="btn-fetch-dem" type="button" class="accent-soft">Fetch Real DEM Elevation</button>
             <div id="dem-status" class="status-box"></div>
             <div class="row">
@@ -997,7 +998,7 @@
                   <option value="17">17 × 17 Fast</option>
                   <option value="25" selected>25 × 25 Balanced</option>
                   <option value="33">33 × 33 Detailed</option>
-                  <option value="41">41 × 41 Fine</option>
+                  <option value="41">41 × 41 Fine</option><option value="65">65 × 65 High</option>
                 </select>
               </div>
               <div class="col">
@@ -1946,6 +1947,7 @@
       }
       if (!Number.isFinite(minM)) { minM = 0; maxM = 0; }
       state.terrain.gridSize = N;
+      document.getElementById("sel-topo-res").value=String(N);
       state.terrain.heightsM = Array.from(heightsM, v => Math.round(v * 100) / 100);
       document.getElementById("chk-topo-enable").checked = state.terrain.enabled;
       state.terrain.minM = minM;
@@ -2029,8 +2031,99 @@
       document.getElementById("analysis-quality-note").textContent = "Procedural terrain is synthetic and useful for testing map presentation. Use a real DEM for site-specific slope, flood, solar and wind screening.";
     }
 
+    // Precision terrain. Only accept a north-up, georeferenced Float32 grid.
+    // Reject unsupported encodings and partial sites before changing the scene.
+    const regionalDEMCache=new Map();
+    function demRegion(lat,lon){
+      if(lat>=49.943&&lat<=55.816&&lon>=-6.236&&lon<=2.072)return "ea";
+      if(lat>=24.4&&lat<=49.4&&lon>=-125&&lon<=-66.9)return "usgs";
+      return "";
+    }
+    function adaptiveDEMSize(radius,region){
+      return region?(radius<=150?41:65):(radius<=150?25:radius<=450?33:radius<=1000?41:65);
+    }
+    function decodeElevationTIFF(bytes,n,bounds){
+      const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+      const le=d.getUint16(0)===0x4949;
+      const u16=i=>d.getUint16(i,le),u32=i=>d.getUint32(i,le);
+      if((!le&&u16(0)!==0x4d4d)||u16(2)!==42)throw Error("Expected TIFF");
+      const start=u32(4),count=u16(start),tags=new Map();
+      if(count>256)throw Error("Invalid TIFF directory");
+      for(let i=0;i<count;i++){
+        const p=start+2+12*i,id=u16(p),type=u16(p+2),len=u32(p+4);
+        if(![256,257,258,259,273,274,277,278,279,317,339,33550,33922,34735].includes(id))continue;
+        const stride=({3:2,4:4,12:8})[type];
+        if(!stride||len>1024)throw Error("Invalid TIFF tag");
+        const off=len*stride<=4?p+8:u32(p+8);
+        tags.set(id,Array.from({length:len},(_,j)=>type===3?u16(off+j*2):type===4?u32(off+j*4):d.getFloat64(off+j*8,le)));
+      }
+      const val=k=>tags.get(k)?.[0];
+      if(val(256)!==n||val(257)!==n||val(258)!==32||val(339)!==3||
+         [259,274,277,317].some(k=>(val(k)??1)!==1))throw Error("Unsupported DEM encoding");
+      const scale=tags.get(33550),tie=tags.get(33922),keys=tags.get(34735)||[];
+      const key=id=>{for(let i=4;i+3<keys.length;i+=4)if(keys[i]===id&&keys[i+1]===0)return keys[i+3];};
+      const [w,s,e,north]=bounds,dx=(e-w)/n,dy=(north-s)/n;
+      if(!scale||!tie||key(2048)!==4326||key(3072)||key(1025)===2||
+         !(Math.abs(scale[0]-dx)<dx*.001&&Math.abs(scale[1]-dy)<dy*.001&&
+           Math.abs(tie[3]-tie[0]*scale[0]-w)<dx*.1&&Math.abs(tie[4]+tie[1]*scale[1]-north)<dy*.1))
+        throw Error("Grid alignment mismatch");
+      const out=new Float32Array(n*n),rows=val(278)??n;
+      if(!rows)throw Error("Invalid strip");
+      for(let r=0;r<n;r++){
+        const strip=Math.floor(r/rows),offset=tags.get(273)?.[strip],length=tags.get(279)?.[strip];
+        if(!offset||!(length>=(r%rows+1)*n*4))throw Error("Incomplete DEM");
+        for(let c=0;c<n;c++){
+          const z=d.getFloat32(offset+((r%rows)*n+c)*4,le);
+          if(!(z>=-200&&z<=6500))throw Error("Missing elevation");
+          out[r*n+c]=z;
+        }
+      }
+      return out;
+    }
+    async function regionalDEM(region,lat,lon,dLat,dLon,n){
+      // Sample at mesh nodes, including the outer rim. Pixel bounds extend half a cell.
+      const dx=dLon*n/(n-1),dy=dLat*n/(n-1),bounds=[lon-dx,lat-dy,lon+dx,lat+dy];
+      const key=JSON.stringify([region,bounds,n]),cached=regionalDEMCache.get(key);
+      if(cached&&Date.now()-cached.time<300000)return cached.grid;
+      const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
+      try{
+        let url;
+        if(region==="usgs"){
+          url="https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?"+new URLSearchParams({
+            bbox:bounds.join(","),bboxSR:"4326",imageSR:"4326",size:n+","+n,adjustAspectRatio:"false",
+            renderingRule:JSON.stringify({rasterFunction:"None"}),interpolation:"RSP_BilinearInterpolation",pixelType:"F32",format:"tiff",compression:"NONE",f:"image"
+          });
+        }else{
+          const base="https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs?";
+          const xml=await boundedPayload(base+"service=WCS&version=1.0.0&request=GetCapabilities",ctrl.signal,3500,"arrayBuffer",512000);
+          const doc=new DOMParser().parseFromString(new TextDecoder().decode(xml),"application/xml");
+          const offers=Array.from(doc.getElementsByTagNameNS("*","CoverageOfferingBrief"));
+          const name=offers.map(o=>o.getElementsByTagNameNS("*","name")[0]?.textContent.trim()).find(v=>/dtm/i.test(v)&&/1m/i.test(v)&&! /(?:10|2)m/i.test(v));
+          if(!name)throw Error("No matching DTM");
+          url=base+new URLSearchParams({service:"WCS",version:"1.0.0",request:"GetCoverage",coverage:name,
+            crs:"EPSG:4326",response_crs:"EPSG:4326",bbox:bounds.join(","),width:n,height:n,format:"GeoTIFF"});
+        }
+        const grid=decodeElevationTIFF(await boundedPayload(url,ctrl.signal,6000,"arrayBuffer",1048576),n,bounds);
+        if(regionalDEMCache.size>=4)regionalDEMCache.delete(regionalDEMCache.keys().next().value);
+        regionalDEMCache.set(key,{time:Date.now(),grid});
+        return grid;
+      }finally{clearTimeout(timeout);}
+    }
+    function sampleTerrarium(data,width,height,x,y){
+      x=clamp(x-.5,0,width-1);y=clamp(y-.5,0,height-1);
+      const a=Math.floor(x),b=Math.floor(y),tx=x-a,ty=y-b;
+      function z(i,j){
+        const k=(Math.min(j,height-1)*width+Math.min(i,width-1))*4;
+        if(data[k+3]!==255)throw Error("Missing elevation pixel");
+        return data[k]*256+data[k+1]+data[k+2]/256-32768;
+      }
+      return (1-ty)*((1-tx)*z(a,b)+tx*z(a+1,b))+ty*((1-tx)*z(a,b+1)+tx*z(a+1,b+1));
+    }
     async function fetchRealDEM(lat = state.geoLat, lon = state.geoLon, radiusM = state.siteRadiusM || 500, gridSize = null) {
-      const N = gridSize || state.terrain.gridSize || 25;
+      const region=demRegion(lat,lon);
+      const N=gridSize||(document.getElementById("auto-dem-grid").checked?adaptiveDEMSize(radiusM,region):state.terrain.gridSize||25);
+      const detail=N+"×"+N+" mesh · "+(radiusM*100/48/(N-1)).toFixed(1)+" m node spacing";
+      let fallback="";
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
         setDemStatus("Invalid coordinates for DEM fetch.", "err"); return false;
       }
@@ -2041,11 +2134,24 @@
       const dLon = (radiusM * 50 / 48) / (111320 * Math.cos((lat * Math.PI) / 180));
       const north = lat + dLat, south = lat - dLat, west = lon - dLon, east = lon + dLon;
 
+      if(region){
+        const label=region==="ea"?"EA LiDAR DTM 2022":"USGS 3DEP";
+        try{
+          const grid=await regionalDEM(region,lat,lon,dLat,dLon,N);
+          if(!isCurrent())return false;
+          finalizeTerrainGrid(grid,N,label,"real");
+          setDemStatus(label+" · "+detail+" · "+state.terrain.minM.toFixed(1)+"–"+state.terrain.maxM.toFixed(1)+" m","ok");
+          renderScene();return true;
+        }catch{
+          if(!isCurrent())return false;
+          fallback=label+" unavailable or incompatible. ";
+        }
+      }
       try {
         const latToY = (la, z) => ((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * (2 ** z);
         const lonToX = (lo, z) => ((lo + 180) / 360) * (2 ** z);
         if(north>85.0511 || south< -85.0511)throw new Error("Outside Mercator elevation coverage");
-        let zoom = radiusM <= 350 ? 14 : (radiusM <= 900 ? 13 : 12);
+        let zoom = 14;
         while(zoom>5 && (Math.floor(lonToX(east,zoom))-Math.floor(lonToX(west,zoom))+1)*(Math.floor(latToY(south,zoom))-Math.floor(latToY(north,zoom))+1)>9)zoom--;
         const txMin = Math.floor(lonToX(west, zoom)), txMax = Math.floor(lonToX(east, zoom));
         const tyMin = Math.floor(latToY(north, zoom)), tyMax = Math.floor(latToY(south, zoom));
@@ -2070,18 +2176,15 @@
         const out = new Float32Array(N * N);
         for (let r = 0; r < N; r++) {
           const la = north - (r / (N - 1)) * (north - south);
-          const py = clamp(Math.floor((latToY(la, zoom) - tyMin) * 256), 0, off.height - 1);
-          for (let c = 0; c < N; c++) {
-            const lo = west + (c / (N - 1)) * (east - west);
-            const px = clamp(Math.floor((lonToX(lo, zoom) - txMin) * 256), 0, off.width - 1);
-            const idx = (py * off.width + px) * 4;
-            if(imgData[idx+3]!==255)throw new Error("Missing elevation pixel");
-            out[r * N + c] = (imgData[idx] * 256 + imgData[idx + 1] + imgData[idx + 2] / 256) - 32768;
+          const py=(latToY(la,zoom)-tyMin)*256;
+          for(let c=0;c<N;c++){
+            const lo=west+c/(N-1)*(east-west);
+            out[r*N+c]=sampleTerrarium(imgData,off.width,off.height,(lonToX(lo,zoom)-txMin)*256,py);
           }
         }
         if (!isCurrent()) return false;
         finalizeTerrainGrid(out, N, `Terrarium z${zoom}`, "real");
-        setDemStatus(`Real DEM loaded (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m ASL, Δ${(state.terrain.maxM - state.terrain.minM).toFixed(1)}m)`, "ok");
+        setDemStatus(`${fallback}Terrarium z${zoom} · ${detail} (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m ASL, Δ${(state.terrain.maxM - state.terrain.minM).toFixed(1)}m)`, "ok");
         renderScene(); showToast("Loaded real 3D topography DEM");
         return true;
       } catch (err) {
@@ -2109,7 +2212,7 @@
           }
         }
         finalizeTerrainGrid(out, N, "Open-Meteo DEM", "real");
-        setDemStatus(`Real DEM loaded (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m)`, "ok");
+        setDemStatus(`${fallback}Open-Meteo · 10×10 source · ${detail} (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m)`, "ok");
         renderScene(); showToast("Loaded real 3D topography (Open-Meteo)");
         return true;
       } catch (err) {
@@ -5684,7 +5787,7 @@
         });
       });
       const fn = `${sanitizeFilenameBase()}.geojson`;
-      downloadBlob(JSON.stringify({ type: "FeatureCollection", axocad_site:{lat:state.geoLat,lon:state.geoLon,radius_m:state.siteRadiusM,shape:state.siteClipShape,data_sources:(state.dataSources||[]).filter(id=>SOURCE_CATALOG[id]).map(id=>({id,...SOURCE_CATALOG[id]}))}, features }, null, 2), fn, "application/geo+json");
+      downloadBlob(JSON.stringify({ type: "FeatureCollection", axocad_site:{lat:state.geoLat,lon:state.geoLon,radius_m:state.siteRadiusM,shape:state.siteClipShape,data_sources:terrainSources(state.dataSources).filter(id=>SOURCE_CATALOG[id]).map(id=>({id,...SOURCE_CATALOG[id]}))}, features }, null, 2), fn, "application/geo+json");
       showToast(`Exported ${fn} (${features.length} features)`);
     }
 
@@ -5715,7 +5818,8 @@
     }
     function coverageNote(layers,radius,shape){
       const size=384,pixels=footprintPixels(layers,radius,size);
-      const mapped=footprintPixels(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.estimatedCover&&!p.estimatedWidth&&!p.generalized)})),radius,size);
+      const direct=layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.estimatedCover&&!p.estimatedWidth&&!p.generalized)}));
+      const mapped=direct.every((l,i)=>l.primitives.length===layers[i].primitives.length)?pixels:footprintPixels(direct,radius,size);
       let total=0,covered=0,mappedCount=0;
       for(let i=0;i<size*size;i++){
         if(shape==="circle" && (i%size+0.5-size/2)**2+(Math.floor(i/size)+0.5-size/2)**2>(size/2)**2)continue;
@@ -5767,6 +5871,8 @@
 
     // Data adapters. Each request is bounded, abortable and never modifies the current scene.
     const SOURCE_CATALOG={
+      ea:{name:"EA LiDAR DTM 2022",license:"Open Government Licence",url:"https://environment.data.gov.uk/dataset/13787b9a-26a4-4775-8523-806d13af58fc",credit:"© Environment Agency copyright and/or database right 2022. All rights reserved."},
+      usgs:{name:"USGS 3DEP",license:"Public domain",url:"https://www.usgs.gov/3d-elevation-program",credit:"Elevation derived from USGS 3DEP, The National Map"},
       osm:{name:"OpenStreetMap contributors",license:"ODbL 1.0",url:"https://www.openstreetmap.org/copyright",credit:"© OpenStreetMap contributors · ODbL · openstreetmap.org/copyright"},
       tiles:{name:"OpenFreeMap / OpenMapTiles / OpenStreetMap",license:"OSM data: ODbL 1.0",url:"https://openfreemap.org/",credit:"OpenFreeMap · © OpenMapTiles · OSM data"},
       io:{name:"Sentinel-2 10 m Land Cover 2024",license:"CC BY 4.0",url:"https://registry.opendata.aws/io-lulc/",credit:"2024 land cover: Impact Observatory, Microsoft & Esri · CC BY 4.0"},
@@ -5830,7 +5936,7 @@
       const urls=parts.map(p=>{
         const bbox=[p.west,p.south,p.east,p.north].join(",");
         if(service==="io"){
-          const q=new URLSearchParams({bbox,bboxSR:"4326",imageSR:"4326",size:p.width+","+size,format:"png32",f:"image",interpolation:"RSP_NearestNeighbor",mosaicRule:JSON.stringify({mosaicMethod:"esriMosaicAttribute",sortField:"Year",sortValue:"2024",where:"Year = 2024"}),renderingRule:JSON.stringify({rasterFunction:"Colormap",rasterFunctionArguments:{Colormap:IO_COLORS}})});
+          const q=new URLSearchParams({bbox,adjustAspectRatio:"false",bboxSR:"4326",imageSR:"4326",size:p.width+","+size,format:"png32",f:"image",interpolation:"RSP_NearestNeighbor",mosaicRule:JSON.stringify({mosaicMethod:"esriMosaicAttribute",sortField:"Year",sortValue:"2024",where:"Year = 2024"}),renderingRule:JSON.stringify({rasterFunction:"Colormap",rasterFunctionArguments:{Colormap:IO_COLORS}})});
           return IO_ENDPOINT+"?"+q;
         }
         const q=new URLSearchParams({SERVICE:"WMS",VERSION:"1.1.1",REQUEST:"GetMap",LAYERS:service==="esa-alt"?"esa-worldcover-map-10m-2021-v2_map":"WORLDCOVER_2021_MAP",STYLES:"",SRS:"EPSG:4326",FORMAT:"image/png",TRANSPARENT:"TRUE",WIDTH:p.width,HEIGHT:size,BBOX:bbox});
@@ -6132,6 +6238,7 @@
     }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters){
       if(!vector)return 0;
+      const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
       const size=640;
       let added=0;
       const islandHoles=primary.layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
@@ -6144,7 +6251,7 @@
           l.primitives=vector.layers.find(v=>v.kind===kind).primitives.slice();added+=l.primitives.length;
         }
       }
-      if(filters.buildings)added+=supplementMissingBuildings(primary,vector,radius);
+      if(hadBuildings&&filters.buildings)added+=supplementMissingBuildings(primary,vector,radius);
       added+=supplementMissingTransport(primary,vector,radius,filters);
       let occupied=footprintPixels(primary.layers,radius,size);
       for(const kind of ["parking","plaza","water","beach","green"]){
@@ -6207,7 +6314,13 @@
       for(const l of layers)for(const p of l.primitives)for(const id of Array.isArray(p.sourceIds)?p.sourceIds:[])if(Object.hasOwn(SOURCE_CATALOG,id))ids.add(id);
       return [...ids];
     }
+    function terrainSources(ids){
+      const result=new Set(Array.isArray(ids)?ids:[]);
+      if(state.terrain?.mode==="real")for(const id of ["ea","usgs"])if(state.terrain.sourceLabel===SOURCE_CATALOG[id].name)result.add(id);
+      return [...result];
+    }
     function sourceCredits(ids){
+      ids=terrainSources(ids);
       return [...new Set(Array.isArray(ids)?ids:[])].filter(id=>Object.hasOwn(SOURCE_CATALOG,id)).flatMap(id=>[SOURCE_CATALOG[id].credit,...(SOURCE_CATALOG[id].credit2?[SOURCE_CATALOG[id].credit2]:[])]);
     }
 
@@ -6920,6 +7033,25 @@
       return [from.point, ...vertices.map(v => v.point), to.point];
     }
 
+    // Remove consecutive duplicates and zero-area out-and-back spikes.
+    // Never reorder vertices or bridge a gap in a broken ring.
+    function repairSiteRing(raw){
+      const same=(a,b)=>a&&b&&Math.abs(a[0]-b[0])<1e-7&&Math.abs(a[1]-b[1])<1e-7;
+      const out=[];
+      for(const p of raw){
+        if(!Number.isFinite(p[0])||!Number.isFinite(p[1]))return [];
+        if(same(p,out.at(-1)))continue;
+        if(same(p,out.at(-2)))out.pop();
+        else out.push(p);
+      }
+      while(out.length>2){
+        if(same(out[0],out.at(-1)))out.pop();
+        else if(same(out[0],out.at(-2)))out.splice(-2);
+        else if(same(out[1],out.at(-1))){out.pop();out.shift();}
+        else break;
+      }
+      return out;
+    }
     function isSimpleRing(ring) {
       if (!Array.isArray(ring) || ring.length < 3) return false;
       const orient = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -7049,7 +7181,8 @@
 
       const buildCandidate = (llPts, innerRingsLL, tags, isPart) => {
         if (!f.buildings || llPts.length < 3 || (isPart && !f.bldgParts)) return null;
-        const rawMeters = llPts.map(p => toMeters(p[0], p[1]));
+        const rawMeters = repairSiteRing(llPts.map(p => toMeters(p[0], p[1])));
+        if(rawMeters.length>=3&&rawMeters.length<llPts.length)repairedAreas++;
         if(!isSimpleRing(rawMeters)){rejectedAreas++;return null;}
         const mPts = clipPolygonToConvex(ensureCCW(rawMeters), clipPoly);
         if (mPts.length < 3 || Math.abs(signedPolyArea(mPts)) < 0.05) return null;
@@ -7062,7 +7195,7 @@
       };
       const addArea = (llPts, innerRingsLL, tgt, opts = {}) => {
         if(llPts.length<3)return;
-        const clean=raw=>raw.filter((p,i,a)=>Math.hypot(p[0]-a[(i+a.length-1)%a.length][0],p[1]-a[(i+a.length-1)%a.length][1])>1e-7);
+        const clean=raw=>{const ring=repairSiteRing(raw);if(ring.length>=3&&ring.length<raw.length)repairedAreas++;return ring;};
         const outer=ensureCCW(clean(llPts.map(p=>toMeters(p[0],p[1]))));
         if(!isSimpleRing(outer)){rejectedAreas++;return;}
         const sourceHoles=(innerRingsLL||[]).map(r=>clean(r.map(p=>toMeters(p[0],p[1])))).filter(r=>isSimpleRing(r)&&pointInPoly(...r[0],outer));
@@ -7147,6 +7280,7 @@
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
         if (el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2) {
+          if(el.geometry.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat)||Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
           const pts = el.geometry.map(g => [g.lon, g.lat]);
           const closed = pts.length >= 4 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-6 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-6;
           const ring = closed ? pts.slice(0, -1) : pts;
@@ -7395,7 +7529,7 @@
           if(!prev||Math.hypot(q[0]-prev[0],q[1]-prev[1])>1e-8)out.push(q);
         }
         if(out.length>1&&Math.hypot(out[0][0]-out.at(-1)[0],out[0][1]-out.at(-1)[1])<1e-8)out.pop();
-        return out;
+        return repairSiteRing(out);
       };
       const layersMap = Object.create(null);
       const getL = n => { if (!layersMap[n]) { const m = classifyLayerName(n); layersMap[n] = { name: n, kind: m.kind, desc: "GeoJSON", color: m.color, fill: m.fill, visible: true, opacity: 1, extrude: m.extrude, solidOnly: m.solidOnly, primitives: [] }; } return layersMap[n]; };
@@ -7590,7 +7724,7 @@
       pickerRect = L.rectangle(getShapeBounds(lat, lon, rad), { color: "#2563eb", weight: 2, dashArray: "4 4", fillOpacity: 0.12 });
       (shape === "square" ? pickerRect : pickerCircle).addTo(pickerMap);
       pickerMarker = L.circleMarker([lat, lon], { radius: 6, color: "#ffffff", fillColor: "#2563eb", fillOpacity: 1, weight: 2 }).addTo(pickerMap);
-      pickerMap.on("click", e => { document.getElementById("osm-lat").value = e.latlng.lat.toFixed(4); document.getElementById("osm-lon").value = e.latlng.lng.toFixed(4); syncMapPicker(); });
+      pickerMap.on("click", e => { document.getElementById("osm-lat").value = e.latlng.lat.toFixed(6); document.getElementById("osm-lon").value = e.latlng.lng.toFixed(6); syncMapPicker(); });
     }
     function switchBasemap(key) { if (!pickerMap || typeof L === "undefined") return; if (pickerTileLayer) pickerMap.removeLayer(pickerTileLayer); pickerTileLayer = L.tileLayer(BASEMAPS[key] || BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap); }
     function syncMapPicker() {
@@ -7644,18 +7778,18 @@
       green: {
         landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
         natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
-        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|grassland_with_trees",
         leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
         garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment",
         "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
         "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
-        golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
+        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|wet_meadow", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
       },
       water: {
         natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
         water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|yes",
-        landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention"
+        landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach",landuse:"beach"},
       parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay"},
@@ -7676,8 +7810,8 @@
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
-      const isBeach = matchesCover(t,"beaches");
-      const isWaterA = !isCoastline && !isParking && !isBeach && !/^(farmland|forest|meadow|grass|pasture|orchard|farm|vineyard)$/.test(t.landuse) &&
+      const isBeach = !highwayClass && !isParking && matchesCover(t,"beaches");
+      const isWaterA = !highwayClass && !isCoastline && !isParking && !isBeach && !/^(farmland|forest|meadow|grass|pasture|orchard|farm|vineyard)$/.test(t.landuse) &&
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
       const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
@@ -7744,8 +7878,8 @@
       const reqId = activeRequestId; activeFetchCtrl = new AbortController(); const signal = activeFetchCtrl.signal;
       setOsmStatus(`Searching "${q}"...`);
       const cm = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-      if (cm) { document.getElementById("osm-lat").value = parseFloat(cm[1]).toFixed(4); document.getElementById("osm-lon").value = parseFloat(cm[2]).toFixed(4); syncMapPicker(); return setOsmStatus(`Moved to ${cm[1]}, ${cm[2]}`, "ok"); }
-      const done = (lat, lon, lbl) => { if (reqId !== activeRequestId || signal.aborted) return; document.getElementById("osm-lat").value = lat.toFixed(4); document.getElementById("osm-lon").value = lon.toFixed(4); syncMapPicker(); setOsmStatus(`Found: ${lbl}`, "ok"); activeFetchCtrl = null; };
+      if (cm) { document.getElementById("osm-lat").value = parseFloat(cm[1]).toFixed(6); document.getElementById("osm-lon").value = parseFloat(cm[2]).toFixed(6); syncMapPicker(); return setOsmStatus(`Moved to ${cm[1]}, ${cm[2]}`, "ok"); }
+      const done = (lat, lon, lbl) => { if (reqId !== activeRequestId || signal.aborted) return; document.getElementById("osm-lat").value = lat.toFixed(6); document.getElementById("osm-lon").value = lon.toFixed(6); syncMapPicker(); setOsmStatus(`Found: ${lbl}`, "ok"); activeFetchCtrl = null; };
       for (const fn of [
         async () => { const r = await fetchWithTimeout(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&format=json`, { signal }, 6000); const d = await r.json(); if (d.results?.[0]) return [d.results[0].latitude, d.results[0].longitude, [d.results[0].name, d.results[0].country].filter(Boolean).join(", ")]; },
         async () => { const r = await fetchWithTimeout(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1`, { signal }, 6000); const d = await r.json(); if (d.features?.[0]) { const [lo, la] = d.features[0].geometry.coordinates; return [la, lo, d.features[0].properties.name || q]; } },
@@ -7833,20 +7967,32 @@
         retainSelectedLayers(result,filters);validateLayers(result.layers);
         if(!current())return;
         const {layers,counts}=result;
+        for(const layer of layers){
+          if(!filters[FILTER_FOR_KIND[layer.kind]])continue;
+          const items=layer.primitives;
+          let detailed=0,vectorCount=0,satellite=0,widths=0;
+          for(const p of items){
+            if(p.generalized)vectorCount++;
+            else if(p.estimatedCover)satellite++;
+            else detailed++;
+            if(p.estimatedWidth)widths++;
+          }
+          diag.push(layer.name+" · "+(items.length?detailed+" detailed, "+vectorCount+" vector backup, "+satellite+" satellite"+(widths?" · "+widths+" estimated widths":""):"no features returned"));
+        }
         if(!layers.some(l=>l.primitives.length)){
           setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
         }
-        if(!usedDetailed&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
+        if(!detailedHasFeatures&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
-        if(usedDetailed&&elements.length<30000){
+        if(!fresh&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
-          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster,source:fresh?cached.source:src});
+          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster,source:src});
         }
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
-        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(usedDetailed?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true});
         fitDrawing();
         setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
@@ -8016,6 +8162,7 @@
     });
     document.getElementById("sel-contour-iv").addEventListener("change", e => { state.terrain.contourIntervalM = +e.target.value || 2; recomputeContours(); renderScene(); });
     document.getElementById("sel-topo-res").addEventListener("change", e => {
+      document.getElementById("auto-dem-grid").checked=false;
       const N = +e.target.value || 25;
       if (state.terrain.mode === "real") fetchRealDEM(state.geoLat, state.geoLon, state.siteRadiusM || 500, N);
       else if(!state.terrain.heightsM?.length){

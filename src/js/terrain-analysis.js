@@ -74,6 +74,7 @@
       }
       if (!Number.isFinite(minM)) { minM = 0; maxM = 0; }
       state.terrain.gridSize = N;
+      document.getElementById("sel-topo-res").value=String(N);
       state.terrain.heightsM = Array.from(heightsM, v => Math.round(v * 100) / 100);
       document.getElementById("chk-topo-enable").checked = state.terrain.enabled;
       state.terrain.minM = minM;
@@ -157,8 +158,99 @@
       document.getElementById("analysis-quality-note").textContent = "Procedural terrain is synthetic and useful for testing map presentation. Use a real DEM for site-specific slope, flood, solar and wind screening.";
     }
 
+    // Precision terrain. Only accept a north-up, georeferenced Float32 grid.
+    // Reject unsupported encodings and partial sites before changing the scene.
+    const regionalDEMCache=new Map();
+    function demRegion(lat,lon){
+      if(lat>=49.943&&lat<=55.816&&lon>=-6.236&&lon<=2.072)return "ea";
+      if(lat>=24.4&&lat<=49.4&&lon>=-125&&lon<=-66.9)return "usgs";
+      return "";
+    }
+    function adaptiveDEMSize(radius,region){
+      return region?(radius<=150?41:65):(radius<=150?25:radius<=450?33:radius<=1000?41:65);
+    }
+    function decodeElevationTIFF(bytes,n,bounds){
+      const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+      const le=d.getUint16(0)===0x4949;
+      const u16=i=>d.getUint16(i,le),u32=i=>d.getUint32(i,le);
+      if((!le&&u16(0)!==0x4d4d)||u16(2)!==42)throw Error("Expected TIFF");
+      const start=u32(4),count=u16(start),tags=new Map();
+      if(count>256)throw Error("Invalid TIFF directory");
+      for(let i=0;i<count;i++){
+        const p=start+2+12*i,id=u16(p),type=u16(p+2),len=u32(p+4);
+        if(![256,257,258,259,273,274,277,278,279,317,339,33550,33922,34735].includes(id))continue;
+        const stride=({3:2,4:4,12:8})[type];
+        if(!stride||len>1024)throw Error("Invalid TIFF tag");
+        const off=len*stride<=4?p+8:u32(p+8);
+        tags.set(id,Array.from({length:len},(_,j)=>type===3?u16(off+j*2):type===4?u32(off+j*4):d.getFloat64(off+j*8,le)));
+      }
+      const val=k=>tags.get(k)?.[0];
+      if(val(256)!==n||val(257)!==n||val(258)!==32||val(339)!==3||
+         [259,274,277,317].some(k=>(val(k)??1)!==1))throw Error("Unsupported DEM encoding");
+      const scale=tags.get(33550),tie=tags.get(33922),keys=tags.get(34735)||[];
+      const key=id=>{for(let i=4;i+3<keys.length;i+=4)if(keys[i]===id&&keys[i+1]===0)return keys[i+3];};
+      const [w,s,e,north]=bounds,dx=(e-w)/n,dy=(north-s)/n;
+      if(!scale||!tie||key(2048)!==4326||key(3072)||key(1025)===2||
+         !(Math.abs(scale[0]-dx)<dx*.001&&Math.abs(scale[1]-dy)<dy*.001&&
+           Math.abs(tie[3]-tie[0]*scale[0]-w)<dx*.1&&Math.abs(tie[4]+tie[1]*scale[1]-north)<dy*.1))
+        throw Error("Grid alignment mismatch");
+      const out=new Float32Array(n*n),rows=val(278)??n;
+      if(!rows)throw Error("Invalid strip");
+      for(let r=0;r<n;r++){
+        const strip=Math.floor(r/rows),offset=tags.get(273)?.[strip],length=tags.get(279)?.[strip];
+        if(!offset||!(length>=(r%rows+1)*n*4))throw Error("Incomplete DEM");
+        for(let c=0;c<n;c++){
+          const z=d.getFloat32(offset+((r%rows)*n+c)*4,le);
+          if(!(z>=-200&&z<=6500))throw Error("Missing elevation");
+          out[r*n+c]=z;
+        }
+      }
+      return out;
+    }
+    async function regionalDEM(region,lat,lon,dLat,dLon,n){
+      // Sample at mesh nodes, including the outer rim. Pixel bounds extend half a cell.
+      const dx=dLon*n/(n-1),dy=dLat*n/(n-1),bounds=[lon-dx,lat-dy,lon+dx,lat+dy];
+      const key=JSON.stringify([region,bounds,n]),cached=regionalDEMCache.get(key);
+      if(cached&&Date.now()-cached.time<300000)return cached.grid;
+      const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),6500);
+      try{
+        let url;
+        if(region==="usgs"){
+          url="https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?"+new URLSearchParams({
+            bbox:bounds.join(","),bboxSR:"4326",imageSR:"4326",size:n+","+n,adjustAspectRatio:"false",
+            renderingRule:JSON.stringify({rasterFunction:"None"}),interpolation:"RSP_BilinearInterpolation",pixelType:"F32",format:"tiff",compression:"NONE",f:"image"
+          });
+        }else{
+          const base="https://environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs?";
+          const xml=await boundedPayload(base+"service=WCS&version=1.0.0&request=GetCapabilities",ctrl.signal,3500,"arrayBuffer",512000);
+          const doc=new DOMParser().parseFromString(new TextDecoder().decode(xml),"application/xml");
+          const offers=Array.from(doc.getElementsByTagNameNS("*","CoverageOfferingBrief"));
+          const name=offers.map(o=>o.getElementsByTagNameNS("*","name")[0]?.textContent.trim()).find(v=>/dtm/i.test(v)&&/1m/i.test(v)&&! /(?:10|2)m/i.test(v));
+          if(!name)throw Error("No matching DTM");
+          url=base+new URLSearchParams({service:"WCS",version:"1.0.0",request:"GetCoverage",coverage:name,
+            crs:"EPSG:4326",response_crs:"EPSG:4326",bbox:bounds.join(","),width:n,height:n,format:"GeoTIFF"});
+        }
+        const grid=decodeElevationTIFF(await boundedPayload(url,ctrl.signal,6000,"arrayBuffer",1048576),n,bounds);
+        if(regionalDEMCache.size>=4)regionalDEMCache.delete(regionalDEMCache.keys().next().value);
+        regionalDEMCache.set(key,{time:Date.now(),grid});
+        return grid;
+      }finally{clearTimeout(timeout);}
+    }
+    function sampleTerrarium(data,width,height,x,y){
+      x=clamp(x-.5,0,width-1);y=clamp(y-.5,0,height-1);
+      const a=Math.floor(x),b=Math.floor(y),tx=x-a,ty=y-b;
+      function z(i,j){
+        const k=(Math.min(j,height-1)*width+Math.min(i,width-1))*4;
+        if(data[k+3]!==255)throw Error("Missing elevation pixel");
+        return data[k]*256+data[k+1]+data[k+2]/256-32768;
+      }
+      return (1-ty)*((1-tx)*z(a,b)+tx*z(a+1,b))+ty*((1-tx)*z(a,b+1)+tx*z(a+1,b+1));
+    }
     async function fetchRealDEM(lat = state.geoLat, lon = state.geoLon, radiusM = state.siteRadiusM || 500, gridSize = null) {
-      const N = gridSize || state.terrain.gridSize || 25;
+      const region=demRegion(lat,lon);
+      const N=gridSize||(document.getElementById("auto-dem-grid").checked?adaptiveDEMSize(radiusM,region):state.terrain.gridSize||25);
+      const detail=N+"×"+N+" mesh · "+(radiusM*100/48/(N-1)).toFixed(1)+" m node spacing";
+      let fallback="";
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
         setDemStatus("Invalid coordinates for DEM fetch.", "err"); return false;
       }
@@ -169,11 +261,24 @@
       const dLon = (radiusM * 50 / 48) / (111320 * Math.cos((lat * Math.PI) / 180));
       const north = lat + dLat, south = lat - dLat, west = lon - dLon, east = lon + dLon;
 
+      if(region){
+        const label=region==="ea"?"EA LiDAR DTM 2022":"USGS 3DEP";
+        try{
+          const grid=await regionalDEM(region,lat,lon,dLat,dLon,N);
+          if(!isCurrent())return false;
+          finalizeTerrainGrid(grid,N,label,"real");
+          setDemStatus(label+" · "+detail+" · "+state.terrain.minM.toFixed(1)+"–"+state.terrain.maxM.toFixed(1)+" m","ok");
+          renderScene();return true;
+        }catch{
+          if(!isCurrent())return false;
+          fallback=label+" unavailable or incompatible. ";
+        }
+      }
       try {
         const latToY = (la, z) => ((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * (2 ** z);
         const lonToX = (lo, z) => ((lo + 180) / 360) * (2 ** z);
         if(north>85.0511 || south< -85.0511)throw new Error("Outside Mercator elevation coverage");
-        let zoom = radiusM <= 350 ? 14 : (radiusM <= 900 ? 13 : 12);
+        let zoom = 14;
         while(zoom>5 && (Math.floor(lonToX(east,zoom))-Math.floor(lonToX(west,zoom))+1)*(Math.floor(latToY(south,zoom))-Math.floor(latToY(north,zoom))+1)>9)zoom--;
         const txMin = Math.floor(lonToX(west, zoom)), txMax = Math.floor(lonToX(east, zoom));
         const tyMin = Math.floor(latToY(north, zoom)), tyMax = Math.floor(latToY(south, zoom));
@@ -198,18 +303,15 @@
         const out = new Float32Array(N * N);
         for (let r = 0; r < N; r++) {
           const la = north - (r / (N - 1)) * (north - south);
-          const py = clamp(Math.floor((latToY(la, zoom) - tyMin) * 256), 0, off.height - 1);
-          for (let c = 0; c < N; c++) {
-            const lo = west + (c / (N - 1)) * (east - west);
-            const px = clamp(Math.floor((lonToX(lo, zoom) - txMin) * 256), 0, off.width - 1);
-            const idx = (py * off.width + px) * 4;
-            if(imgData[idx+3]!==255)throw new Error("Missing elevation pixel");
-            out[r * N + c] = (imgData[idx] * 256 + imgData[idx + 1] + imgData[idx + 2] / 256) - 32768;
+          const py=(latToY(la,zoom)-tyMin)*256;
+          for(let c=0;c<N;c++){
+            const lo=west+c/(N-1)*(east-west);
+            out[r*N+c]=sampleTerrarium(imgData,off.width,off.height,(lonToX(lo,zoom)-txMin)*256,py);
           }
         }
         if (!isCurrent()) return false;
         finalizeTerrainGrid(out, N, `Terrarium z${zoom}`, "real");
-        setDemStatus(`Real DEM loaded (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m ASL, Δ${(state.terrain.maxM - state.terrain.minM).toFixed(1)}m)`, "ok");
+        setDemStatus(`${fallback}Terrarium z${zoom} · ${detail} (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m ASL, Δ${(state.terrain.maxM - state.terrain.minM).toFixed(1)}m)`, "ok");
         renderScene(); showToast("Loaded real 3D topography DEM");
         return true;
       } catch (err) {
@@ -237,7 +339,7 @@
           }
         }
         finalizeTerrainGrid(out, N, "Open-Meteo DEM", "real");
-        setDemStatus(`Real DEM loaded (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m)`, "ok");
+        setDemStatus(`${fallback}Open-Meteo · 10×10 source · ${detail} (${state.terrain.minM.toFixed(1)}–${state.terrain.maxM.toFixed(1)}m)`, "ok");
         renderScene(); showToast("Loaded real 3D topography (Open-Meteo)");
         return true;
       } catch (err) {

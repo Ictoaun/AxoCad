@@ -562,7 +562,7 @@
         });
       });
       const fn = `${sanitizeFilenameBase()}.geojson`;
-      downloadBlob(JSON.stringify({ type: "FeatureCollection", axocad_site:{lat:state.geoLat,lon:state.geoLon,radius_m:state.siteRadiusM,shape:state.siteClipShape,data_sources:(state.dataSources||[]).filter(id=>SOURCE_CATALOG[id]).map(id=>({id,...SOURCE_CATALOG[id]}))}, features }, null, 2), fn, "application/geo+json");
+      downloadBlob(JSON.stringify({ type: "FeatureCollection", axocad_site:{lat:state.geoLat,lon:state.geoLon,radius_m:state.siteRadiusM,shape:state.siteClipShape,data_sources:terrainSources(state.dataSources).filter(id=>SOURCE_CATALOG[id]).map(id=>({id,...SOURCE_CATALOG[id]}))}, features }, null, 2), fn, "application/geo+json");
       showToast(`Exported ${fn} (${features.length} features)`);
     }
 
@@ -593,7 +593,8 @@
     }
     function coverageNote(layers,radius,shape){
       const size=384,pixels=footprintPixels(layers,radius,size);
-      const mapped=footprintPixels(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.estimatedCover&&!p.estimatedWidth&&!p.generalized)})),radius,size);
+      const direct=layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.estimatedCover&&!p.estimatedWidth&&!p.generalized)}));
+      const mapped=direct.every((l,i)=>l.primitives.length===layers[i].primitives.length)?pixels:footprintPixels(direct,radius,size);
       let total=0,covered=0,mappedCount=0;
       for(let i=0;i<size*size;i++){
         if(shape==="circle" && (i%size+0.5-size/2)**2+(Math.floor(i/size)+0.5-size/2)**2>(size/2)**2)continue;
@@ -645,6 +646,8 @@
 
     // Data adapters. Each request is bounded, abortable and never modifies the current scene.
     const SOURCE_CATALOG={
+      ea:{name:"EA LiDAR DTM 2022",license:"Open Government Licence",url:"https://environment.data.gov.uk/dataset/13787b9a-26a4-4775-8523-806d13af58fc",credit:"© Environment Agency copyright and/or database right 2022. All rights reserved."},
+      usgs:{name:"USGS 3DEP",license:"Public domain",url:"https://www.usgs.gov/3d-elevation-program",credit:"Elevation derived from USGS 3DEP, The National Map"},
       osm:{name:"OpenStreetMap contributors",license:"ODbL 1.0",url:"https://www.openstreetmap.org/copyright",credit:"© OpenStreetMap contributors · ODbL · openstreetmap.org/copyright"},
       tiles:{name:"OpenFreeMap / OpenMapTiles / OpenStreetMap",license:"OSM data: ODbL 1.0",url:"https://openfreemap.org/",credit:"OpenFreeMap · © OpenMapTiles · OSM data"},
       io:{name:"Sentinel-2 10 m Land Cover 2024",license:"CC BY 4.0",url:"https://registry.opendata.aws/io-lulc/",credit:"2024 land cover: Impact Observatory, Microsoft & Esri · CC BY 4.0"},
@@ -708,7 +711,7 @@
       const urls=parts.map(p=>{
         const bbox=[p.west,p.south,p.east,p.north].join(",");
         if(service==="io"){
-          const q=new URLSearchParams({bbox,bboxSR:"4326",imageSR:"4326",size:p.width+","+size,format:"png32",f:"image",interpolation:"RSP_NearestNeighbor",mosaicRule:JSON.stringify({mosaicMethod:"esriMosaicAttribute",sortField:"Year",sortValue:"2024",where:"Year = 2024"}),renderingRule:JSON.stringify({rasterFunction:"Colormap",rasterFunctionArguments:{Colormap:IO_COLORS}})});
+          const q=new URLSearchParams({bbox,adjustAspectRatio:"false",bboxSR:"4326",imageSR:"4326",size:p.width+","+size,format:"png32",f:"image",interpolation:"RSP_NearestNeighbor",mosaicRule:JSON.stringify({mosaicMethod:"esriMosaicAttribute",sortField:"Year",sortValue:"2024",where:"Year = 2024"}),renderingRule:JSON.stringify({rasterFunction:"Colormap",rasterFunctionArguments:{Colormap:IO_COLORS}})});
           return IO_ENDPOINT+"?"+q;
         }
         const q=new URLSearchParams({SERVICE:"WMS",VERSION:"1.1.1",REQUEST:"GetMap",LAYERS:service==="esa-alt"?"esa-worldcover-map-10m-2021-v2_map":"WORLDCOVER_2021_MAP",STYLES:"",SRS:"EPSG:4326",FORMAT:"image/png",TRANSPARENT:"TRUE",WIDTH:p.width,HEIGHT:size,BBOX:bbox});
@@ -1010,6 +1013,7 @@
     }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters){
       if(!vector)return 0;
+      const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
       const size=640;
       let added=0;
       const islandHoles=primary.layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
@@ -1022,7 +1026,7 @@
           l.primitives=vector.layers.find(v=>v.kind===kind).primitives.slice();added+=l.primitives.length;
         }
       }
-      if(filters.buildings)added+=supplementMissingBuildings(primary,vector,radius);
+      if(hadBuildings&&filters.buildings)added+=supplementMissingBuildings(primary,vector,radius);
       added+=supplementMissingTransport(primary,vector,radius,filters);
       let occupied=footprintPixels(primary.layers,radius,size);
       for(const kind of ["parking","plaza","water","beach","green"]){
@@ -1085,7 +1089,13 @@
       for(const l of layers)for(const p of l.primitives)for(const id of Array.isArray(p.sourceIds)?p.sourceIds:[])if(Object.hasOwn(SOURCE_CATALOG,id))ids.add(id);
       return [...ids];
     }
+    function terrainSources(ids){
+      const result=new Set(Array.isArray(ids)?ids:[]);
+      if(state.terrain?.mode==="real")for(const id of ["ea","usgs"])if(state.terrain.sourceLabel===SOURCE_CATALOG[id].name)result.add(id);
+      return [...result];
+    }
     function sourceCredits(ids){
+      ids=terrainSources(ids);
       return [...new Set(Array.isArray(ids)?ids:[])].filter(id=>Object.hasOwn(SOURCE_CATALOG,id)).flatMap(id=>[SOURCE_CATALOG[id].credit,...(SOURCE_CATALOG[id].credit2?[SOURCE_CATALOG[id].credit2]:[])]);
     }
 
