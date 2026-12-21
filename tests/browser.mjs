@@ -1,3 +1,4 @@
+import {rendererChecks} from './renderer-checks.mjs';
 import {workerChecks} from './worker-checks.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
@@ -267,6 +268,12 @@ try{
   }finally{regionalDEM=original;}
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
+ const gpuPage=await open('dist/AxoCAD.html');await load(gpuPage,fixture);
+ results.renderer=await rendererChecks(gpuPage,out);
+ check('terrain cache, export parity, small paths and unavailable WebGL fallback');
+ if(results.renderer.active)check('WebGL 2 visual comparison'+(results.renderer.loss?' and context loss':''));
+ else console.log('SKIP WebGL 2 context unavailable');
+ await gpuPage.close();
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

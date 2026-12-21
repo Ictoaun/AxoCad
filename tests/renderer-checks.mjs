@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+
+export async function rendererChecks(page,out){
+  const comparison=await page.evaluate(()=>{
+    const t=state.terrain,N=33;
+    const heights=Array.from({length:N*N},(_,i)=>40+8*Math.sin((i%N)*.2)+Math.floor(i/N)*.45);
+    finalizeTerrainGrid(heights,N,'GPU comparison','custom');
+    Object.assign(state,{explosion:0,zoom:1.1,pitch:34,projection:'iso',analysisOverlay:'none',showShadows:false});
+    Object.assign(t,{enabled:true,drape:true,showMesh:true,showContours:false,showWireframe:false});
+    const toggle=document.getElementById('chk-terrain-gpu');
+    const raster=()=>ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    const svg=()=>{const buffer=[];renderScene(buffer);return buffer.join('');};
+    const png=()=>{
+      const c=document.createElement('canvas');c.width=canvas.width;c.height=canvas.height;
+      renderScene(null,{ctx:c.getContext('2d'),width:c.width,height:c.height,scale:1});
+      return c.toDataURL();
+    };
+    const beforeSVG=svg(),beforePNG=png();
+    const beforeCAD=JSON.stringify(buildUnified3DExportData().groups);
+    renderScene();
+    const cpu=raster(),hits=renderStats.terrainReuses;
+    renderScene();
+    const reused=renderStats.terrainReuses>hits;
+    toggle.click();
+    const active=renderStats.gpuBatches>0&&preferGPU;
+    const gpu=raster();
+    let sum=0,changed=0;
+    for(let i=0;i<cpu.length;i+=4){
+      const d=(Math.abs(cpu[i]-gpu[i])+Math.abs(cpu[i+1]-gpu[i+1])+Math.abs(cpu[i+2]-gpu[i+2]))/3;
+      sum+=d;if(d>25)changed++;
+    }
+    const draws=renderStats.gpuBatches;
+    const exact=beforeSVG===svg()&&beforePNG===png()&&beforeCAD===JSON.stringify(buildUnified3DExportData().groups);
+    state.projection='persp';renderScene();state.projection='iso';
+    t.showWireframe=true;renderScene();t.showWireframe=false;
+    state.zoom=2;renderScene();state.zoom=1.1;
+    const bypass=renderStats.gpuBatches===draws;
+    renderScene();
+    return {active,mae:sum*4/cpu.length,changed:changed*4/cpu.length,reused,exact,bypass,
+      backend:document.getElementById('terrain-backend').textContent};
+  });
+  console.log('RENDER',JSON.stringify(comparison));
+  assert.ok(comparison.exact&&comparison.bypass&&comparison.reused);
+  assert.ok(comparison.mae<3&&comparison.changed<.04);
+  await page.locator('#axo-canvas').screenshot({path:resolve(out,'terrain-optional.png')});
+  if(comparison.active){
+    const loss=await page.evaluate(()=>{
+      const ext=terrainGPU.gl.getExtension('WEBGL_lose_context');
+      if(!ext)return false;
+      ext.loseContext();
+      return true;
+    });
+    if(loss)await page.waitForFunction(()=>!preferGPU&&!document.getElementById('chk-terrain-gpu').checked);
+    comparison.loss=loss;
+  }
+  const fallback=await page.evaluate(()=>{
+    disableTerrainGPU();
+    const old=HTMLCanvasElement.prototype.getContext;
+    const toggle=document.getElementById('chk-terrain-gpu');
+    try{
+      HTMLCanvasElement.prototype.getContext=function(type,...args){
+        if(type==='webgl2')return null;
+        return old.call(this,type,...args);
+      };
+      toggle.click();
+      return !preferGPU&&!toggle.checked&&document.getElementById('terrain-backend').textContent==='Canvas'
+        &&renderStats.terrainFaces>0;
+    }finally{HTMLCanvasElement.prototype.getContext=old;}
+  });
+  assert.ok(fallback);
+  const shortPath=await page.evaluate(()=>{
+    state.terrain.enabled=false;
+    const path=state.layers.find(l=>l.kind==='footpath');
+    state.layers=[path];state.zoom=.1;state.siteRadiusM=2500;
+    path.customColor=true;path.fill='#a12345';
+    path.primitives=[{type:'polyline',points:[[0,0],[.02,.1],[.04,.1]],widthM:1.8}];
+    const v=[];renderScene(v);
+    const svg=v.join('');
+    return /<path d="M[^"]+ L[^"]+ L[^"]+" fill="none" stroke="#a12345"/.test(svg);
+  });
+  assert.ok(shortPath,'export lost subpixel path');
+  return comparison;
+}

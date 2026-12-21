@@ -290,6 +290,10 @@
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
       const exporting=isSvg||!!exportOpts;
+      if(!exporting){
+        renderStats.terrainFaces=0;renderStats.terrainStride=1;
+        if(!state.terrain.enabled&&state.analysisOverlay==="none")setTerrainBackend("Canvas");
+      }
       // For distant large sites, rasterise the exact road unions at a
       // higher resolution instead of splitting every polygon at every cell.
       const vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2000;
@@ -513,6 +517,7 @@
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
+      if(!exporting&&!analysisVisible&&(!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
       if ((state.terrain.enabled && state.terrain.heightsM) || analysisVisible) {
         const t = state.terrain, N = t.gridSize, cell = 100 / (N - 1);
         const showMesh = t.showMesh || state.analysisOverlay !== "none" || (state.showShadows && state.shadowMode !== "instant");
@@ -557,7 +562,7 @@
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
             paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
           }else{
-            if(!exporting){renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
+            if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
             const quads = [];
             for (let r = 0; r < N - 1; r++) {
               const y0 = -50 + r * cell, y1 = y0 + cell;

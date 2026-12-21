@@ -43,6 +43,7 @@
 
     function invalidateTerrainCaches() {
       terrainFrame=null;drapedTextureCache=null;
+      if(terrainGPU)terrainGPU.source=null;
       cachedContours = [];
       cachedSlopeData = null;
       cachedHydro = null;

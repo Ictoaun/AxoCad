@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- Atlas Contour — terrain and linked callouts, 2026-12-20 -->
-  <title>AxoCad 1.2 — 3D Site Analysis & CAD Studio</title>
+  <title>AxoCad 1.3.0 dev — 3D Site Analysis & CAD Studio</title>
   <!-- Optional Leaflet map picker (gracefully falls back offline) -->
   <link rel="stylesheet" media="print" onload="this.media='all'" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -1022,6 +1022,10 @@
               <label class="chk-row"><input id="chk-topo-wire" type="checkbox" /><span>Mesh Wireframe</span></label>
               <label class="chk-row"><input id="chk-drape" type="checkbox" checked /><span>Drape Features</span></label>
             </div>
+            <div class="grid-2">
+              <label class="chk-row" title="Accelerate the live terrain surface. Close-up vectors, perspective, wireframes and exports use Canvas or SVG."><input id="chk-terrain-gpu" type="checkbox" /><span>GPU terrain</span></label>
+              <span class="val-readout" id="terrain-backend">Canvas</span>
+            </div>
           </div>
 
           <div class="card">
@@ -1916,6 +1920,7 @@
 
     function invalidateTerrainCaches() {
       terrainFrame=null;drapedTextureCache=null;
+      if(terrainGPU)terrainGPU.source=null;
       cachedContours = [];
       cachedSlopeData = null;
       cachedHydro = null;
@@ -3919,6 +3924,126 @@
       const order=(a,b)=>a.avgD-b.avgD;
       return {walls:walls.sort(order),roofs:roofs.sort(order)};
     }
+    // This option is local to the running viewer. A project cannot turn on
+    // WebGL or alter the receiving machine's rendering preferences.
+    let terrainGPU=null, preferGPU=false;
+    function setTerrainBackend(text){
+      const label=document.getElementById("terrain-backend");
+      if(label.textContent!==text)label.textContent=text;
+    }
+    function disableTerrainGPU(){
+      preferGPU=false;
+      document.getElementById("chk-terrain-gpu").checked=false;
+      if(terrainGPU){
+        const {gl,vertices,elements,image,program}=terrainGPU;
+        gl.deleteBuffer(vertices);gl.deleteBuffer(elements);
+        gl.deleteTexture(image);gl.deleteProgram(program);
+        terrainGPU=null;
+      }
+      setTerrainBackend("Canvas");
+    }
+
+    function createTerrainGPU(){
+      const surface=document.createElement("canvas");
+      const gl=surface.getContext("webgl2",{alpha:true,depth:true,antialias:true,premultipliedAlpha:true});
+      if(!gl)throw new Error("WebGL 2 unavailable");
+      const compile=(type,source)=>{
+        const shader=gl.createShader(type);
+        gl.shaderSource(shader,source);gl.compileShader(shader);
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(shader));
+        return shader;
+      };
+      const program=gl.createProgram();
+      const vert=compile(gl.VERTEX_SHADER,`#version 300 es
+        layout(location=0) in vec3 xyz;
+        uniform mat3 view;
+        uniform vec2 offset;
+        out vec2 uv;
+        void main(){
+          gl_Position=vec4(view*xyz+vec3(offset,0.),1.);
+          uv=xyz.xy*.01+.5;
+        }`);
+      const frag=compile(gl.FRAGMENT_SHADER,`#version 300 es
+        precision highp float;
+        uniform sampler2D plan;
+        in vec2 uv;
+        out vec4 color;
+        void main(){
+          vec2 size=vec2(textureSize(plan,0));
+          color=texture(plan,(uv*(size-1.)+.5)/size);
+        }`);
+      gl.attachShader(program,vert);gl.attachShader(program,frag);
+      gl.linkProgram(program);gl.deleteShader(vert);gl.deleteShader(frag);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      const vertices=gl.createBuffer(),elements=gl.createBuffer(),image=gl.createTexture();
+      gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
+      gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+      gl.bindTexture(gl.TEXTURE_2D,image);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.enable(gl.DEPTH_TEST);
+      surface.addEventListener("webglcontextlost",()=>{
+        if(terrainGPU?.gl!==gl)return;
+        terrainGPU=null;disableTerrainGPU();scheduleScene();
+        showToast("WebGL context lost. Continuing with Canvas.");
+      });
+      return {gl,surface,vertices,elements,image,program,
+        view:gl.getUniformLocation(program,"view"),offset:gl.getUniformLocation(program,"offset"),
+        limit:gl.getParameter(gl.MAX_TEXTURE_SIZE)};
+    }
+
+    function paintWebGLTerrain(target,mesh,texture,{W,H,cx,cy,unitScale}){
+      try{
+        const gpu=terrainGPU??=createTerrainGPU();
+        const {surface,gl}=gpu;
+        const width=canvas.width,height=canvas.height;
+        if(texture.size>gpu.limit||width*height>8388608)return false;
+        if(surface.width!==width||surface.height!==height){
+          surface.width=width;surface.height=height;
+        }
+        if(gl.drawingBufferWidth!==width||gl.drawingBufferHeight!==height)throw Error("WebGL surface unavailable");
+        if(gpu.mesh!==mesh){
+          gl.bufferData(gl.ARRAY_BUFFER,mesh.xyz,gl.STATIC_DRAW);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
+          gpu.mesh=mesh;
+          let maxZ=0;
+          for(let i=2;i<mesh.xyz.length;i+=3)maxZ=Math.max(maxZ,Math.abs(mesh.xyz[i]));
+          gpu.depthSpan=128+maxZ;
+        }
+        if(gpu.source!==texture.tex||gpu.sourceKey!==cachedTerrainTexKey){
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,texture.tex);
+          gpu.source=texture.tex;gpu.sourceKey=cachedTerrainTexKey;
+        }
+        // Project the three basis vectors with the same camera as the labels
+        // and buildings. A larger camera depth is closer to the viewer.
+        const matrix=[];
+        for(const axis of [[1,0,0],[0,1,0],[0,0,1]]){
+          const p=project3D(...axis);
+          matrix.push(2*p.x*unitScale/W,-2*p.y*unitScale/H,-p.depth/gpu.depthSpan);
+        }
+        gl.viewport(0,0,width,height);
+        gl.uniformMatrix3fv(gpu.view,false,matrix);
+        gl.uniform2f(gpu.offset,2*cx/W-1,1-2*cy/H);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        gl.drawElements(gl.TRIANGLES,mesh.indices.length,gl.UNSIGNED_INT,0);
+        if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error("WebGL draw failed");
+        target.save();
+        try{target.setTransform(1,0,0,1,0,0);target.drawImage(surface,0,0);}
+        finally{target.restore();}
+        renderStats.gpuBatches++;
+        setTerrainBackend("WebGL 2");
+        return true;
+      }catch(error){
+        disableTerrainGPU();
+        showToast("WebGL 2 unavailable. Continuing with Canvas.");
+        return false;
+      }
+    }
     // Fast path for the live textured surface. Vector passes, wireframes and
     // all downloads continue to use the full grid and exact source polygons.
     let terrainGeometry=null,terrainFrame=null;
@@ -3995,6 +4120,11 @@
       const mesh=getTerrainMesh(unitScale*dpr,analysisVisible);
       renderStats.terrainFaces=mesh.indices.length/3;
       renderStats.terrainStride=mesh.step;
+      if(preferGPU&&state.projection!=="persp"&&state.terrain.showMesh&&paintWebGLTerrain(target,mesh,texture,view)){
+        terrainFrame=null;
+        return;
+      }
+      setTerrainBackend("Canvas");
       const width=canvas.width,height=canvas.height;
       const key=[width,height,W,H,dpr,cx,cy,unitScale,state.yaw,state.pitch,state.projection,
         state.perspFov,cachedTerrainTexKey,texture.key].join("|");
@@ -4306,6 +4436,10 @@
       const sun = getActiveSun(), sunVec = sun.vecSlab;
       const draped = isTerrainDraped();
       const exporting=isSvg||!!exportOpts;
+      if(!exporting){
+        renderStats.terrainFaces=0;renderStats.terrainStride=1;
+        if(!state.terrain.enabled&&state.analysisOverlay==="none")setTerrainBackend("Canvas");
+      }
       // For distant large sites, rasterise the exact road unions at a
       // higher resolution instead of splitting every polygon at every cell.
       const vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2000;
@@ -4529,6 +4663,7 @@
 
       // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
+      if(!exporting&&!analysisVisible&&(!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
       if ((state.terrain.enabled && state.terrain.heightsM) || analysisVisible) {
         const t = state.terrain, N = t.gridSize, cell = 100 / (N - 1);
         const showMesh = t.showMesh || state.analysisOverlay !== "none" || (state.showShadows && state.shadowMode !== "instant");
@@ -4573,7 +4708,7 @@
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
             paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
           }else{
-            if(!exporting){renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
+            if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
             const quads = [];
             for (let r = 0; r < N - 1; r++) {
               const y0 = -50 + r * cell, y1 = y0 + cell;
@@ -8493,6 +8628,10 @@
     document.getElementById("chk-topo-mesh").addEventListener("change", e => { state.terrain.showMesh = e.target.checked; renderScene(); });
     document.getElementById("chk-topo-contours").addEventListener("change", e => { state.terrain.showContours = e.target.checked; renderScene(); });
     document.getElementById("chk-topo-wire").addEventListener("change", e => { state.terrain.showWireframe = e.target.checked; renderScene(); });
+    document.getElementById("chk-terrain-gpu").addEventListener("change",e=>{
+      if(e.target.checked)preferGPU=true;else disableTerrainGPU();
+      renderScene();
+    });
     document.getElementById("chk-drape").addEventListener("change", e => { state.terrain.drape = e.target.checked; renderScene(); });
     document.getElementById("sel-analysis").addEventListener("change", e => {
       const requested = e.target.value;

@@ -74,6 +74,11 @@
       const mesh=getTerrainMesh(unitScale*dpr,analysisVisible);
       renderStats.terrainFaces=mesh.indices.length/3;
       renderStats.terrainStride=mesh.step;
+      if(preferGPU&&state.projection!=="persp"&&state.terrain.showMesh&&paintWebGLTerrain(target,mesh,texture,view)){
+        terrainFrame=null;
+        return;
+      }
+      setTerrainBackend("Canvas");
       const width=canvas.width,height=canvas.height;
       const key=[width,height,W,H,dpr,cx,cy,unitScale,state.yaw,state.pitch,state.projection,
         state.perspFov,cachedTerrainTexKey,texture.key].join("|");
