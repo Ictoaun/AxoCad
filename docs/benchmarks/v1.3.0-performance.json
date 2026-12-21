@@ -1,0 +1,147 @@
+{
+  "browser": "143.0.7499.4",
+  "samples": [
+    {
+      "file": "test-results/reference-v1.2.html",
+      "features": 1041,
+      "buildings": 1024,
+      "parseMs": 15.100000000093132,
+      "loadMs": 42.699999999953434,
+      "flatMs": 22.199999999953434,
+      "gridMs": 29.699999999953434,
+      "firstDrapeMs": 293.39999999990687,
+      "orbitMs": 127,
+      "repeatMs": 111.60000000009313,
+      "windMs": 55.300000000046566,
+      "windSum": 3814.2134151160717,
+      "centerM": 78.06,
+      "size": [
+        1068,
+        946
+      ],
+      "heapKiB": 8441,
+      "backingKiB": 186,
+      "shadowMs": 265.19999999995343
+    },
+    {
+      "file": "dist/AxoCAD.html",
+      "features": 1041,
+      "buildings": 1024,
+      "parseMs": 13.800000000046566,
+      "loadMs": 42.199999999953434,
+      "flatMs": 20.800000000046566,
+      "gridMs": 34.699999999953434,
+      "firstDrapeMs": 185.60000000009313,
+      "orbitMs": 55.4000000001397,
+      "repeatMs": 25.600000000093132,
+      "windMs": 30.5999999998603,
+      "windSum": 3814.2134151160717,
+      "centerM": 78.06,
+      "size": [
+        1068,
+        946
+      ],
+      "heapKiB": 2232,
+      "backingKiB": 1468,
+      "shadowMs": 104.60000000009313
+    },
+    {
+      "file": "dist/AxoCAD.html",
+      "features": 1041,
+      "buildings": 1024,
+      "parseMs": 14.5,
+      "loadMs": 41.89999999990687,
+      "flatMs": 20.600000000093132,
+      "gridMs": 25.600000000093132,
+      "firstDrapeMs": 197.39999999990687,
+      "orbitMs": 54.4000000001397,
+      "repeatMs": 25.5,
+      "windMs": 28.100000000093132,
+      "windSum": 3814.2134151160717,
+      "centerM": 78.06,
+      "size": [
+        1068,
+        946
+      ],
+      "heapKiB": 2237,
+      "backingKiB": 1468,
+      "shadowMs": 104.60000000009313
+    },
+    {
+      "file": "test-results/reference-v1.2.html",
+      "features": 1041,
+      "buildings": 1024,
+      "parseMs": 14.900000000139698,
+      "loadMs": 41.60000000009313,
+      "flatMs": 22.600000000093132,
+      "gridMs": 31.699999999953434,
+      "firstDrapeMs": 271.69999999995343,
+      "orbitMs": 109.80000000004657,
+      "repeatMs": 111.5999999998603,
+      "windMs": 54.39999999990687,
+      "windSum": 3814.2134151160717,
+      "centerM": 78.06,
+      "size": [
+        1068,
+        946
+      ],
+      "heapKiB": 8438,
+      "backingKiB": 186,
+      "shadowMs": 245.80000000004657
+    },
+    {
+      "file": "test-results/reference-v1.2.html",
+      "features": 1041,
+      "buildings": 1024,
+      "parseMs": 14,
+      "loadMs": 39.0999999998603,
+      "flatMs": 22.4000000001397,
+      "gridMs": 27,
+      "firstDrapeMs": 236.0999999998603,
+      "orbitMs": 112,
+      "repeatMs": 111.79999999981374,
+      "windMs": 68.10000000009313,
+      "windSum": 3814.2134151160717,
+      "centerM": 78.06,
+      "size": [
+        1068,
+        946
+      ],
+      "heapKiB": 8400,
+      "backingKiB": 186,
+      "shadowMs": 247.30000000004657
+    },
+    {
+      "file": "dist/AxoCAD.html",
+      "features": 1041,
+      "buildings": 1024,
+      "parseMs": 15.800000000046566,
+      "loadMs": 43.60000000009313,
+      "flatMs": 20.399999999906868,
+      "gridMs": 27.9000000001397,
+      "firstDrapeMs": 183.69999999995343,
+      "orbitMs": 54.300000000046566,
+      "repeatMs": 26.5999999998603,
+      "windMs": 30.899999999906868,
+      "windSum": 3814.2134151160717,
+      "centerM": 78.06,
+      "size": [
+        1068,
+        946
+      ],
+      "heapKiB": 2231,
+      "backingKiB": 1468,
+      "shadowMs": 106.19999999995343
+    }
+  ],
+  "stress": {
+    "buildings": 4096,
+    "features": 4129,
+    "batches": 14,
+    "workerMs": 92,
+    "loadMs": 186.80000000004657,
+    "orbitMs": 150.19999999995343,
+    "rebuilt": 0,
+    "svg": true
+  }
+}

@@ -1,3 +1,25 @@
+# AxoCad 1.3.0 — Performance & Rendering Engine (development)
+
+## Using this build
+
+- Open the standalone HTML. Canvas remains the default. In **Analysis → 3D Topography**, tick **GPU terrain** to try WebGL 2. The adjacent label shows which renderer is actually drawing the terrain. The setting lasts for this session and stays out of project files.
+- Buildings, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water are unchanged. Existing saved projects, layer settings, architectural palettes, group and individual callouts, analysis and export controls remain available.
+- Large detailed map requests prepare geometry in the background, with feature counts as the batches arrive. Cancelling during preparation leaves the previous drawing in place. Live site data still requires internet access.
+
+## Rendering and geometry
+
+- Avoid ground polygon intersections while a texture alone can draw the site. Generate exact triangle buckets when needed for a close-up or a download. Skip redundant clips for triangles wholly within a terrain face.
+- Reuse the physical building elevation range across display and analysis. Keep visual exaggeration independent of physical measurements. Store projected building inputs and instant shadow cuts in packed double-precision buffers.
+- Build a shared indexed terrain grid. Coarsen the live grid only within a small screen error budget. Keep the source diagonal and full grid for analysis, wireframes, close-up draped vectors and exports.
+- Reuse a bounded Canvas terrain image when the camera and surface are unchanged. Optional WebGL 2 draws the live textured mesh in one indexed call. Retain Canvas for buildings, shadows, labels, wireframes, perspective and fallback. Handle context loss and unavailable WebGL automatically.
+- Use an index of bounding boxes for sunlight occlusion, sky exposure, wind shelter and building part matching. Preserve the existing polygon and height tests.
+- Overlap detailed OSM processing with backup data retrieval. Assemble worker results in ordered batches and validate before replacing the drawing. Fit the new drawing before its first render.
+- Preserve short and closely spaced transport geometry in SVG and PNG, including 1× PNG. Apply distance filtering only to the live view. Preserve the full CAD topography grid.
+
+## Verification and limits
+
+See [benchmarks and limitations](docs/PERFORMANCE.md) for measured results, test cases and reproduction steps. This build introduces no new providers, keys, servers or paid dependencies. Data quality still depends on the available source maps and elevation data. The original Contour reference in `baseline/` is unchanged. This is an unmerged test build.
+
 # AxoCad 1.2.0 — Precision Mapping & Terrain (development)
 
 - Fetch Real DEM tries England's EA 1 m DTM WCS or USGS 3DEP where the bounding box suggests coverage. Falls back to Terrarium then Open-Meteo on unavailable, partial, unsupported or misaligned grids. Regional service compatibility still needs live checks.

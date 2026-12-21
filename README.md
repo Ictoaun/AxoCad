@@ -1,8 +1,10 @@
 # AxoCad
-Architectural exploded axonometric site mapping. Version: 1.2.0 (development). Immutable baseline: Atlas Contour (20 December 2026).
+Architectural exploded axonometric site mapping. The v1.3.0 development build targets rendering speed and terrain performance. The original Atlas Contour baseline remains immutable.
 
 ## Use
 Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. The eight layers are Buildings, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water. Unclassified surfaces remain neutral rather than fabricated.
+
+Canvas is the default. To try the optional WebGL 2 terrain pass, open **Analysis → 3D Topography → GPU terrain** with a terrain surface visible. The label beside the checkbox shows the active renderer. See [performance results, fallback behaviour and limits](docs/PERFORMANCE.md).
 
 ## Develop
 Install Node.js 22+; run:
