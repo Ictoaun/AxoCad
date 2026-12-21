@@ -642,11 +642,12 @@
     }
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
-    function getDrapedTexture(base,buckets,theme,analysis){
-      const size=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+    function getDrapedTexture(base,buckets,theme,analysis,printSize=0){
+      const overview=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+      const size=Math.max(overview,printSize);
       const styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
       const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
-      if(drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
+      if(!printSize&&drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
       if(!pen)return null;
       if(base)pen.drawImage(base.tex,0,0,size,size);
@@ -658,6 +659,7 @@
         if(style.fill){pen.fillStyle=style.fill;pen.fill("evenodd");}
         if(style.stroke){pen.strokeStyle=style.stroke;pen.lineWidth=0.08;pen.lineJoin="round";pen.stroke();}
       }
+      if(printSize)return {tex,size};
       drapedTextureCache={key,buckets,tex,size};return drapedTextureCache;
     }
 

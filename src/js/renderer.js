@@ -300,7 +300,13 @@
       }
       // For distant large sites, rasterise the exact road unions at a
       // higher resolution instead of splitting every polygon at every cell.
-      let vectorDrape=exporting||state.zoom>1.6||state.siteRadiusM>2500;
+      const unitScale = (Math.min(W, H) / 205) * state.zoom;
+      // Paint intact source rings at twice the projected PNG scale. Independent
+      // antialiasing of ground fragments exposes seams inside solid surfaces.
+      // Use the full DEM either way. Oversize and perspective exports stay vector.
+      const printSize=exportOpts?Math.max(1024,Math.ceil(200*unitScale*dpr)):0;
+      let vectorDrape=isSvg||(exportOpts?printSize>4096||state.projection==="persp":
+        state.zoom>1.6||state.siteRadiusM>2500);
       const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
@@ -309,7 +315,6 @@
       const rightReserve = state.calloutSide === "right" ? calloutReserve : 0;
       const leftReserve = state.calloutSide === "left" ? calloutReserve : 0;
       const cx = W / 2 + state.panX - rightReserve * 0.5 + leftReserve * 0.5;
-      const unitScale = (Math.min(W, H) / 205) * state.zoom;
       const stackBase=explodedTerrainBase();
       const zMaxTotal = draped ? 0 : stackBase+Math.max(0, visibleLayers.length - 1) * state.explosion * 0.8;
       const terrainMidZ = state.terrain.enabled && state.terrain.heightsM
@@ -565,7 +570,7 @@
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
           let texture=baseTexture;
           if(!vectorDrape&&drapedBuckets){
-            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible);
+            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible,printSize);
             if(!texture){
               // A memory-constrained browser can reject a large plan canvas.
               // Retain all mapped ground by taking the exact vector path.

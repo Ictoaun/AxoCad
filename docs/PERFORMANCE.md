@@ -2,7 +2,9 @@
 
 [Run 50742958673](https://github.com/Ictoaun/AxoCad/actions/runs/50742958673) compared v1.2 commit `720f7a6` and development build `33bec4d` on one Ubuntu 24.04 runner using Chromium 143.0.7499.4. The benchmark uses the default Canvas path in both versions. The [raw timings](benchmarks/v1.3.0-performance.json) and [browser report](benchmarks/v1.3.0-chromium.json) are retained here for reproducibility.
 
-The tested HTML has SHA-256 `3b5b4e405b0f6f8a07ac64316e5ae3d0f3d3f165b66be89c07d9666f3cdf59b2`.
+The benchmark build, before a follow-up PNG seam fix, has SHA-256 `3b5b4e405b0f6f8a07ac64316e5ae3d0f3d3f165b66be89c07d9666f3cdf59b2`.
+
+The current standalone HTML has SHA-256 `1d4dd04d9e863e2762375c1f5ef62262f84caaec7225704f47a0a135028c85cd`. The follow-up changed PNG rendering only. Refer to the [draft PR checks](https://github.com/Ictoaun/AxoCad/pull/12/checks) for the latest repeat run.
 
 ## Measured results
 
@@ -41,6 +43,8 @@ These timings measure synchronous render calls. They exclude browser presentatio
 **Terrain.** The overview texture uses mapped polygons and road unions without computing unused per-face intersections. It is 512 pixels wide up to a 500 m radius, 2,048 up to 1 km and 4,096 for larger map searches. Allocation failure falls back to full vector pieces. Close-up draped views above 1.6× and sites beyond the 2.5 km search range use the original full-grid vector approach. High-resolution vector views and exports can still be expensive.
 
 **Detail.** The live surface tests strides 2, 4 and 8 only when the grid divides evenly. It checks every source elevation against the candidate triangles. The permitted projected vertical deviation is 0.32 device pixels before floating-point rounding. The grid keeps at least eight cells across when reduced. Analysis, perspective, wireframe and downloaded geometry bypass this reduction. Roads retain their original zoom-dependent styling, with viewport simplification and short-line removal disabled during export.
+
+**PNG quality.** Print rendering draws the original, unsimplified ground rings into a separate plan texture at twice the projected raster scale, with a minimum of 1,024 pixels and at least the normal overview resolution. The print pass then uses every source terrain face. This keeps solid fills continuous across triangle edges. Perspective, allocations above 4,096 pixels per side and unavailable plan canvases use the exact vector path. Some rasterisers can still show hairlines between adjacent vector polygons at extreme zoom. SVG and CAD use the full geometric paths. A pixel regression checks the interior of solid water at 1×, 2× and 4×.
 
 **Reuse.** The Canvas pass caches one projected surface up to 4,194,304 pixels. Building meshes and shadow coordinates use packed Float64 arrays. A layer's shadow cache is limited to 8 MiB, with larger results used only for the current draw. The live grid uses Float32 positions and Uint32 indices. Downloads work from the source geometry. Caches use object identity and relevant settings. When adding future editors, replace the affected geometry objects and primitive arrays and invalidate the scene caches. Do not mutate a cached coordinate array in place.
 

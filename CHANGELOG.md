@@ -14,6 +14,7 @@
 - Reuse a bounded Canvas terrain image when the camera and surface are unchanged. Optional WebGL 2 draws the live textured mesh in one indexed call. Retain Canvas for buildings, shadows, labels, wireframes, perspective and fallback. Handle context loss and unavailable WebGL automatically.
 - Use an index of bounding boxes for sunlight occlusion, sky exposure, wind shelter and building part matching. Preserve the existing polygon and height tests.
 - Overlap detailed OSM processing with backup data retrieval. Assemble worker results in ordered batches and validate before replacing the drawing. Fit the new drawing before its first render.
+- Remove internal triangle lines from ordinary draped PNGs using a separate high-resolution plan drawn from intact source rings. Add water-fill pixel checks at 1×, 2× and 4×.
 - Preserve short and closely spaced transport geometry in SVG and PNG, including 1× PNG. Apply distance filtering only to the live view. Preserve the full CAD topography grid.
 
 ## Verification and limits

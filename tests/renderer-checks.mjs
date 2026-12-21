@@ -104,5 +104,30 @@ export async function rendererChecks(page,out){
     return /<path d="M[^"]+ L[^"]+ L[^"]+" fill="none" stroke="#a12345"/.test(svg);
   });
   assert.ok(shortPath,'export lost subpixel path');
+  comparison.water=await page.evaluate(()=>{
+    const N=17;
+    Object.assign(state,{panX:0,panY:0,zoom:1.1,pitch:89.5,yaw:0,siteRadiusM:120,
+      calloutSide:'none',showSection:false,showWalkRings:false,showWind:false});
+    state.layers=[{kind:'water',name:'Water',visible:true,customColor:true,
+      fill:'#0080ff',color:'#0080ff',opacity:1,solidOnly:true,
+      primitives:[{type:'poly',points:[[-45,-45],[45,-45],[45,45],[-45,45]]}]}];
+    finalizeTerrainGrid(Array(N*N).fill(10),N,'Continuous water','custom');
+    Object.assign(state.terrain,{enabled:true,drape:true,showMesh:true,showContours:false});
+    return [1,2,4].map(scale=>{
+      const image=document.createElement('canvas');
+      image.width=720*scale;image.height=600*scale;
+      const pen=image.getContext('2d',{alpha:false});
+      renderScene(null,{ctx:pen,width:720,height:600,scale});
+      const pixels=pen.getImageData(300*scale,240*scale,120*scale,120*scale).data;
+      let changed=0,total=0;
+      for(let i=0;i<pixels.length;i+=4){
+        const d=Math.max(pixels[i],Math.abs(pixels[i+1]-128),255-pixels[i+2]);
+        total+=d;if(d>12)changed++;
+      }
+      return {scale,mae:4*total/pixels.length,changed:4*changed/pixels.length};
+    });
+  });
+  console.log('WATER',JSON.stringify(comparison.water));
+  for(const sample of comparison.water)assert.ok(sample.mae<2&&sample.changed<.01,'visible water seams at '+sample.scale+'x');
   return comparison;
 }
