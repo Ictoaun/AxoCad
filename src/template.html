@@ -14,6 +14,102 @@
   <style><!-- AXOCAD_CSS --></style>
 </head>
 <body>
+  <dialog id="fab-card" aria-labelledby="fab-title">
+    <div class="studio">
+      <div class="studio-head">
+        <div class="studio-brand"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 10 16 3 30 10 16 17Z" fill="currentColor" fill-opacity=".13"/><path d="m2 16 14 7 14-7M2 22l14 7 14-7"/></svg>
+          <div><h2 id="fab-title">Fabrication studio</h2><p id="fab-site"></p></div>
+        </div>
+        <nav class="step-nav" aria-label="Fabrication workflow">
+          <button data-step="model"><span>1</span>Model</button>
+          <button data-step="plates"><span>2</span>Layers</button>
+          <button data-step="sheets"><span>3</span>Sheets</button>
+          <button data-step="export"><span>4</span>Export</button>
+        </nav>
+        <button id="fab-close" class="ghost" aria-label="Close fabrication studio" title="Back to map (Esc)">Close <span aria-hidden="true">×</span></button>
+      </div>
+      <div class="studio-body">
+        <div id="fab-controls">
+          <section data-stage="model">
+            <div class="studio-heading"><h3>Model setup</h3><button id="fab-reset" class="ghost">Reset</button></div>
+            <label class="col">Starting point
+              <select id="fab-preset">
+                <option value="minimal">Flat site</option><option value="urban">Urban relief</option><option value="river">Riverfront</option>
+                <option value="terrain">Terrain</option><option value="exhibition">Tiled exhibition</option><option value="custom">Custom</option>
+              </select>
+            </label>
+            <p id="fab-description" class="hint"></p>
+            <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option><option>5000</option></datalist>
+            <datalist id="fab-stocks"><option>0.5</option><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
+            <datalist id="fab-materials"></datalist>
+            <div id="fab-settings"></div><div id="fab-depths" hidden></div>
+            <details class="fold"><summary>Save or load settings</summary>
+              <p class="hint">Reuse this setup with other sites. To keep the map too, use Save project in Export.</p>
+              <div class="grid-2"><button id="fab-load">Load settings</button><button id="fab-save">Save settings</button></div>
+              <input hidden type="file" id="fab-file" accept=".json">
+            </details>
+          </section>
+          <section data-stage="plates" hidden>
+            <h3>Layers &amp; materials</h3>
+            <p class="hint">Bottom to top. Select a number to inspect the part. Edit stock directly or use Details for colour, splitting and bulk changes.</p>
+            <div id="fab-table"></div>
+          </section>
+          <section data-stage="sheets" hidden>
+            <h3>Cutting sheets</h3>
+            <p class="hint">Stock sizes are in millimetres. Tiling divides the site without changing its scale.</p>
+            <div id="fab-stock-settings"></div>
+            <div id="fab-stock-list"></div>
+          </section>
+          <section data-stage="export" hidden>
+            <h3>Export &amp; checks</h3>
+            <div id="fab-checks">
+              <div class="studio-heading"><strong id="fab-issues"></strong><button data-fab="json">Report ↓</button></div>
+              <div id="fab-notes"></div>
+              <label class="chk-row" id="fab-review"><input type="checkbox" id="fab-accept">I’ve reviewed the warnings</label>
+              <h4>Full package</h4>
+              <p class="hint">DXF and SVG files, cutting sheets, material schedules, checks and a PDF assembly guide. Use one set of cutting paths.</p>
+              <div id="fab-package-options"></div>
+              <button class="primary" data-fab="zip">Download package · ZIP</button>
+              <h4>Individual drawing</h4>
+              <p class="hint" id="fab-target"></p>
+              <div class="grid-3"><button data-fab="dxf">DXF</button><button data-fab="dwg">DWG</button><button data-fab="svg">SVG</button></div>
+              <p class="hint">Import at 100% in mm. Check the material and test a small piece before cutting.</p>
+            </div>
+          </section>
+          <div id="fab-wait" class="hint" hidden>Calculate the model to see these details.</div>
+          <div id="fab-edit-area" hidden></div>
+        </div>
+        <div class="studio-canvas">
+          <div id="fab-result" hidden>
+            <div class="studio-tools">
+              <div class="view-switch" aria-label="Preview mode">
+                <button data-view="plan">Assembled</button><button data-view="explode">Exploded</button><button data-view="section">Section</button><button data-view="water">Water</button>
+              </div>
+              <details id="fab-visibility"><summary>Visibility</summary><div class="panel-pop"><p class="hint">Preview only</p><div id="fab-options"></div></div></details>
+            </div>
+            <div class="studio-figure">
+              <div id="fab-view"></div>
+              <div class="preview-zoom"><button id="fab-out" aria-label="Zoom out">−</button><button id="fab-fit">Fit</button><button id="fab-in" aria-label="Zoom in">+</button><button id="fab-large" title="Enlarge preview" aria-label="Enlarge preview">⛶</button></div>
+            </div>
+            <div class="studio-pick">
+              <label id="fab-slice" hidden>Section position<input type="range" id="fab-section" min="-49" max="49" value="0"></label>
+              <div class="row"><select id="fab-select" aria-label="Preview or export"></select><button id="fab-edit">Details</button></div>
+              <p class="hint" id="fab-caption"></p>
+            </div>
+          </div>
+          <div id="fab-empty"><strong>Model preview</strong><p>Choose your settings to start.</p></div>
+          <div id="fab-metrics"></div>
+        </div>
+      </div>
+      <div class="studio-foot">
+        <div id="fab-status" role="status" aria-live="polite"></div>
+        <button id="fab-build">Update preview</button>
+        <button id="fab-next" class="primary">Next · Layers →</button>
+      </div>
+    </div>
+    <dialog id="fab-dialog"><form method="dialog"><button>Close</button></form><div></div></dialog>
+  </dialog>
+
   <div id="app">
     <!-- Top Studio Header -->
     <header>
@@ -36,7 +132,8 @@
           </svg>
         </button>
         <button id="btn-toggle-panel" type="button" class="btn-sm" title="Show/Hide Inspector">Panels</button>
-        <button id="btn-hdr-export3d" type="button" class="btn-sm accent-soft">Export</button>
+        <button id="btn-hdr-export3d" type="button" class="btn-sm">Export</button>
+        <button id="btn-studio" class="btn-sm primary" aria-haspopup="dialog">Fabricate</button>
         <button id="btn-hdr-svg" type="button" class="btn-sm">SVG</button>
         <select id="sel-png-scale" class="png-scale-sel" aria-label="PNG Export Resolution">
           <option value="1">1×</option>
@@ -44,7 +141,7 @@
           <option value="3">3×</option>
           <option value="4">4×</option>
         </select>
-        <button id="btn-hdr-png" type="button" class="btn-sm primary">PNG</button>
+        <button id="btn-hdr-png" type="button" class="btn-sm">PNG</button>
       </div>
     </header>
 
@@ -77,14 +174,27 @@
 
         <!-- TAB 1: LAYERS & STYLE -->
         <section id="tab-layers" class="tab-panel active">
+          <div class="mini-nav" aria-label="Inspector views"><button data-pane="layers-0" aria-pressed="true">Layers</button><button data-pane="layers-1" aria-pressed="false">Camera</button><button data-pane="layers-2" aria-pressed="false">Style</button><button data-pane="layers-3" aria-pressed="false">Labels</button></div>
+          <div class="pane" id="layers-0">
           <div class="card">
             <div class="card-title">
-              <span>Quick Overlays</span>
+              <span>Site layers</span>
+              <div class="row" style="gap:4px;">
+                <button type="button" id="btn-reset-sample" class="btn-sm">Sample</button>
+                <button type="button" id="btn-clear-scene" class="btn-sm">Clear</button>
+              </div>
+            </div>
+            <div id="layer-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>View overlays</span>
               <button type="button" id="btn-assemble-toggle" class="btn-sm accent-soft">Explode</button>
             </div>
             <div class="grid-3">
               <button type="button" class="btn-sm quick-overlay active" data-overlay="none">Clean</button>
-              <button type="button" class="btn-sm quick-overlay" data-overlay="elevation">Elev</button>
+              <button type="button" class="btn-sm quick-overlay" data-overlay="elevation">Elevation</button>
               <button type="button" class="btn-sm quick-overlay" data-overlay="slope">Slope</button>
               <button type="button" class="btn-sm quick-overlay" data-overlay="flood">Flood</button>
               <button type="button" class="btn-sm quick-overlay" data-overlay="solar">Solar</button>
@@ -98,7 +208,7 @@
 
           <div class="card">
             <div class="card-title">
-              <span>Site KPIs</span>
+              <span>Site summary</span>
               <span id="kpi-area-tag" class="pill-tag">5.8 ha</span>
             </div>
             <div class="stat-grid">
@@ -113,15 +223,21 @@
 
           <div class="card">
             <div class="card-title">
-              <span>Layers Stack</span>
-              <div class="row" style="gap:4px;">
-                <button type="button" id="btn-reset-sample" class="btn-sm">Sample</button>
-                <button type="button" id="btn-clear-scene" class="btn-sm">Clear</button>
-              </div>
+              <span>Import CAD / GIS / Image</span>
+              <button type="button" id="btn-open-file" class="btn-sm">Browse</button>
             </div>
-            <div id="layer-list"></div>
+            <div id="dropzone" class="dropzone">
+              <p>Drop DXF, GeoJSON, OBJ, STL or PNG</p>
+              <span>Click to browse or drop anywhere in viewport</span>
+            </div>
+            <input id="file-input" type="file" class="hidden-input" accept=".dxf,.json,.geojson,.obj,.stl,.png,.jpg,.jpeg,.bmp" />
+            <div class="col">
+              <label><span>Raster Trace Threshold</span><span id="val-thresh" class="val-readout">128</span></label>
+              <input id="sl-thresh" type="range" min="30" max="220" step="2" value="128" />
+            </div>
           </div>
-
+          </div>
+          <div class="pane" id="layers-1" hidden>
           <div class="card">
             <div class="card-title">
               <span>Camera & Projection</span>
@@ -178,8 +294,10 @@
             </div>
           </div>
 
+          </div>
+          <div class="pane" id="layers-2" hidden>
           <div class="card">
-            <div class="card-title"><span>Drafting Style & Labels</span></div>
+            <div class="card-title"><span>Drawing style</span></div>
             <div class="grid-2">
               <div class="col">
                 <label><span>Diagram Theme</span></label>
@@ -210,6 +328,28 @@
                 <input id="sl-hscale" type="range" min="0.2" max="3.5" step="0.1" value="1.0" />
               </div>
             </div>
+            <div class="grid-2">
+              <label class="chk-row"><input id="chk-extrude" type="checkbox" checked /><span>3D Massing</span></label>
+              <label class="chk-row"><input id="chk-roofs" type="checkbox" checked /><span>Roof Shapes</span></label>
+              <label class="chk-row"><input id="chk-unified-roads" type="checkbox" checked /><span>Road Surfaces</span></label>
+              <label class="chk-row"><input id="chk-osm-colors" type="checkbox" checked /><span>OSM Colors</span></label>
+              <label class="chk-row"><input id="chk-north-arrow" type="checkbox" checked /><span>North Arrow</span></label>
+              <label class="chk-row"><input id="chk-plates" type="checkbox" checked /><span>Base Plates</span></label>
+              <label class="chk-row"><input id="chk-guides" type="checkbox" checked /><span>Corner Guides</span></label>
+              <label class="chk-row"><input id="chk-green-outlines" type="checkbox" checked /><span>Park Outlines</span></label>
+              <label class="chk-row" title="Point trees and shrubs only. Keep forests, hedges and rows."><input id="chk-trees" type="checkbox" checked /><span>Tree dots</span></label>
+              <label class="chk-row" title="Hide coarse satellite water for a cleaner vector drawing. The source data stays in the project."><input id="chk-satellite-water" type="checkbox" checked /><span>Satellite water</span></label>
+            </div>
+            <div class="col">
+              <label><span>Base Plate Opacity</span><span id="val-plate-opacity" class="val-readout">16%</span></label>
+              <input id="sl-plate-opacity" type="range" min="0" max="50" step="2" value="16" />
+            </div>
+          </div>
+
+          </div>
+          <div class="pane" id="layers-3" hidden>
+          <div class="card">
+            <div class="card-title">Callouts</div>
             <div class="col">
               <div class="col">
                 <label><span>Callout Side</span></label>
@@ -248,6 +388,8 @@
               <label><span>Callout Size</span><span id="val-callout-scale" class="val-readout">100%</span></label>
               <input id="sl-callout-scale" type="range" min="75" max="130" step="5" value="100" />
             </div>
+              <label class="chk-row"><input id="chk-callout-leaders" type="checkbox" checked /><span>Leader Lines</span></label>
+              <label class="chk-row"><input id="chk-callout-sub" type="checkbox" checked /><span>Callout Notes</span></label>
             <details class="style-details">
               <summary>Callout & Leader Styling</summary>
               <div class="col">
@@ -297,21 +439,7 @@
                 <input id="sl-callout-opacity" type="range" min="55" max="100" step="5" value="92" />
               </div>
             </details>
-            <div class="grid-2">
-              <label class="chk-row"><input id="chk-extrude" type="checkbox" checked /><span>3D Massing</span></label>
-              <label class="chk-row"><input id="chk-roofs" type="checkbox" checked /><span>Roof Shapes</span></label>
-              <label class="chk-row"><input id="chk-unified-roads" type="checkbox" checked /><span>Road Surfaces</span></label>
-              <label class="chk-row"><input id="chk-osm-colors" type="checkbox" checked /><span>OSM Colors</span></label>
-              <label class="chk-row"><input id="chk-north-arrow" type="checkbox" checked /><span>North Arrow</span></label>
-              <label class="chk-row"><input id="chk-callout-sub" type="checkbox" checked /><span>Callout Notes</span></label>
-              <label class="chk-row"><input id="chk-callout-leaders" type="checkbox" checked /><span>Leader Lines</span></label>
-              <label class="chk-row"><input id="chk-plates" type="checkbox" checked /><span>Base Plates</span></label>
-              <label class="chk-row"><input id="chk-guides" type="checkbox" checked /><span>Corner Guides</span></label>
-              <label class="chk-row"><input id="chk-green-outlines" type="checkbox" checked /><span>Park Outlines</span></label>
-              <label class="chk-row" title="Point trees and shrubs only. Keep forests, hedges and rows."><input id="chk-trees" type="checkbox" checked /><span>Tree dots</span></label>
-              <label class="chk-row" title="Hide coarse satellite water for a cleaner vector drawing. The source data stays in the project."><input id="chk-satellite-water" type="checkbox" checked /><span>Satellite water</span></label>
-            </div>
-            <details class="style-details">
+                      <details class="style-details">
               <summary>Corner information</summary>
             <div class="col">
               <label><span>Diagram Title</span></label>
@@ -331,33 +459,14 @@
                 <div class="col"><label for="sel-credit-corner">Source credits</label><select id="sel-credit-corner"><option value="left">Bottom left</option><option value="right">Bottom right</option></select></div>
               </div>
             </details>
-            <div class="col">
-              <label><span>Base Plate Opacity</span><span id="val-plate-opacity" class="val-readout">16%</span></label>
-              <input id="sl-plate-opacity" type="range" min="0" max="50" step="2" value="16" />
-            </div>
           </div>
-
-          <div class="card">
-            <div class="card-title">
-              <span>Import CAD / GIS / Image</span>
-              <button type="button" id="btn-open-file" class="btn-sm">Browse</button>
-            </div>
-            <div id="dropzone" class="dropzone">
-              <p>Drop DXF, GeoJSON, OBJ, STL or PNG</p>
-              <span>Click to browse or drop anywhere in viewport</span>
-            </div>
-            <input id="file-input" type="file" class="hidden-input" accept=".dxf,.json,.geojson,.obj,.stl,.png,.jpg,.jpeg,.bmp" />
-            <div class="col">
-              <label><span>Raster Trace Threshold</span><span id="val-thresh" class="val-readout">128</span></label>
-              <input id="sl-thresh" type="range" min="30" max="220" step="2" value="128" />
-            </div>
           </div>
         </section>
 
         <!-- TAB 2: OPENSTREETMAP PICKER -->
         <section id="tab-map" class="tab-panel">
           <div class="card">
-            <div class="card-title"><span>Site Location Search</span></div>
+            <div class="card-title"><span>Find a site</span></div>
             <div class="row">
               <input id="osm-search" type="text" placeholder="City, town, or lat, lon" value="Nairn" />
               <button id="btn-osm-find" type="button" class="btn-sm primary">Find</button>
@@ -400,7 +509,7 @@
           </div>
 
           <div class="card">
-            <div class="card-title"><span>Site Layers to Import</span><span class="pill-tag">8 categories</span></div>
+            <div class="card-title"><span>Import layers</span><span class="pill-tag">8 categories</span></div>
             <div class="filter-grid">
               <label class="filter-pill"><input id="flt-buildings" type="checkbox" checked /><span>Buildings</span></label>
               <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
@@ -416,10 +525,17 @@
               <button type="button" id="btn-osm-select-all" class="btn-sm">Select all</button>
               <button type="button" id="btn-osm-clear-filters" class="btn-sm">Clear all</button>
             </div>
+            <label class="chk-row"><input id="chk-auto-dem" type="checkbox" /><span>Include terrain elevations</span></label>
+            <div class="row">
+              <button id="btn-osm-fetch" type="button" class="primary" style="flex:1;">Load site</button>
+              <button id="btn-osm-cancel" type="button" style="display:none;">Cancel</button>
+            </div>
+            <div id="osm-status" class="status-box"></div>
+            <details class="fold"><summary>Data sources &amp; manual import</summary>
             <div class="col">
               <label><span>Overpass Mirror</span></label>
               <select id="osm-server">
-                <option value="auto" selected>Auto Failover</option>
+                <option value="auto" selected>Automatic fallback</option>
                 <option value="private">Private.coffee</option>
                 <option value="dresel">Dresel Regional</option>
                 <option value="vk">VK Maps</option>
@@ -431,25 +547,22 @@
               <input id="osm-custom-url" type="text" placeholder="https://.../api/interpreter" />
             </div>
             <span class="small-note">Green Space includes gardens, trees, hedges and farmland. Crown sizes and channel widths are estimated where missing. Missing surfaces are checked automatically against a second vector feed and two 10 m satellite land-cover sources. Only supported gaps are filled; unclassified ground stays neutral.</span>
-            <label class="chk-row"><input id="chk-auto-dem" type="checkbox" /><span>Also fetch real 3D terrain DEM</span></label>
-            <div class="row">
-              <button id="btn-osm-fetch" type="button" class="primary" style="flex:1;">Fetch Real Site Data</button>
-              <button id="btn-osm-cancel" type="button" style="display:none;">Cancel</button>
-            </div>
-            <div id="osm-status" class="status-box"></div>
             <div class="grid-3">
               <button id="btn-osm-turbo" type="button" class="btn-sm">Turbo</button>
               <button id="btn-osm-copy-ql" type="button" class="btn-sm">Copy QL</button>
               <button id="btn-osm-paste-json" type="button" class="btn-sm">Paste JSON</button>
             </div>
+            </details>
           </div>
         </section>
 
         <!-- TAB 3: TOPOGRAPHY & PHYSICALLY-BASED ANALYSIS -->
         <section id="tab-topo" class="tab-panel">
+          <div class="mini-nav" aria-label="Inspector views"><button data-pane="topo-0" aria-pressed="true">Terrain</button><button data-pane="topo-1" aria-pressed="false">Flood</button><button data-pane="topo-2" aria-pressed="false">Sections</button><button data-pane="topo-3" aria-pressed="false">Wind</button></div>
+          <div class="pane" id="topo-0">
           <div class="card">
             <div class="card-title">
-              <span>3D Topography</span>
+              <span>3D terrain</span>
               <span id="topo-source-tag" class="pill-tag">Coastal Valley</span>
             </div>
             <div class="stat-grid">
@@ -459,7 +572,7 @@
             </div>
             <label class="chk-row"><input id="chk-topo-enable" type="checkbox" checked /><span>Enable 3D Terrain Surface</span></label>
             <label class="chk-row"><input id="auto-dem-grid" type="checkbox" checked /><span>Adapt mesh to site on DEM fetch</span></label>
-            <button id="btn-fetch-dem" type="button" class="accent-soft">Fetch Real DEM Elevation</button>
+            <button id="btn-fetch-dem" type="button" class="accent-soft">Load site elevations</button>
             <div id="dem-status" class="status-box"></div>
             <div class="row">
               <select id="sel-topo-proc">
@@ -508,6 +621,8 @@
             </div>
           </div>
 
+          </div>
+          <div class="pane" id="topo-1" hidden>
           <div class="card">
             <div class="card-title">
               <span>Hydrology & Flood Risk</span>
@@ -544,6 +659,8 @@
             <button type="button" id="btn-show-flood-overlay" class="btn-sm accent-soft">Activate Flood Map Overlay</button>
           </div>
 
+          </div>
+          <div class="pane" id="topo-2" hidden>
           <div class="card">
             <div class="card-title"><span>Surface Analysis & Cross-Section</span></div>
             <div class="grid-2">
@@ -590,6 +707,8 @@
             </div>
           </div>
 
+          </div>
+          <div class="pane" id="topo-3" hidden>
           <div class="card">
             <div class="card-title">
               <span>Prevailing Wind & Shelter</span>
@@ -613,6 +732,7 @@
                 <input id="sl-wind-spd" type="range" min="1" max="20" step="1" value="6" />
               </div>
             </div>
+          </div>
           </div>
         </section>
 
@@ -696,6 +816,13 @@
 
         <!-- TAB 5: 3D EXPORT & PROJECT I/O -->
         <section id="tab-io" class="tab-panel">
+          <button id="fab-open" aria-haspopup="dialog" aria-controls="fab-card">
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10 16 3 30 10 16 17Z" fill="currentColor" fill-opacity=".13"/><path d="m2 16 14 7 14-7M2 22l14 7 14-7"/></svg>
+            <span>Fabrication studio<small>Laser cutting, engraving &amp; site models</small></span><b>↗</b>
+          </button>
+          <div class="grid-2 project-actions"><button id="btn-import-json">Open project</button><button id="btn-save-json">Save project</button></div>
+          <div class="mini-nav" aria-label="Inspector views"><button data-pane="io-0" aria-pressed="true">Sheets</button><button data-pane="io-1" aria-pressed="false">CAD & 3D</button><button data-pane="io-2" aria-pressed="false">Images & GIS</button></div>
+          <div class="pane" id="io-0">
           <div class="card">
             <div class="card-title"><span>Presentation sheet</span><span class="pill-tag">Full detail</span></div>
             <div class="grid-2">
@@ -720,45 +847,8 @@
             <p class="small-note" id="sheet-note" aria-live="polite"></p>
             <button type="button" id="save-sheet" class="primary">Export sheet</button>
           </div>
-          <details class="card model-options" id="fab-card">
-            <summary>Fabrication suite</summary>
-            <p class="small-note">Laser cutting · north up · visible map layers. All physical dimensions in mm unless marked.</p>
-            <div class="grid-2">
-              <label class="col">Starting point<select id="fab-preset">
-                <option value="minimal">Minimal urban</option><option value="urban">Urban relief</option><option value="river">Riverfront</option>
-                <option value="terrain">Terrain</option><option value="exhibition">Exhibition</option><option value="custom">Custom</option>
-              </select></label>
-              <button type="button" id="fab-reset">Reset</button>
-            </div>
-            <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option><option>5000</option></datalist>
-            <datalist id="fab-stocks"><option>0.5</option><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
-            <datalist id="fab-materials"></datalist>
-            <div id="fab-settings"></div>
-            <p id="fab-estimate" class="small-note"></p>
-            <div class="grid-2"><button id="fab-load">Load settings</button><button id="fab-save">Save settings</button></div>
-            <input hidden type="file" id="fab-file" accept=".json">
-            <button type="button" class="primary" id="fab-build">Calculate &amp; check</button>
-            <p class="small-note" role="status" id="fab-status"></p>
-            <div id="fab-result" hidden>
-              <select id="fab-select" aria-label="Preview or export"></select>
-              <div id="fab-view"></div>
-              <div class="grid-2"><button id="fab-large">Enlarge preview</button><button id="fab-edit">Plate settings</button></div>
-              <div id="fab-edit-area" hidden></div>
-              <details><summary>Preview options</summary><div id="fab-options" class="grid-2"></div>
-                <label class="col">Section position · south to north<input type="range" id="fab-section" min="-49" max="49" value="0"></label>
-              </details>
-              <p id="fab-caption" class="small-note"></p>
-              <details><summary id="fab-issues"></summary><p class="small-note" id="fab-notes"></p></details>
-              <label class="chk-row" id="fab-review"><input type="checkbox" id="fab-accept">I’ve reviewed the warnings</label>
-              <div class="grid-2">
-                <button type="button" data-fab="dxf">DXF</button><button type="button" data-fab="dwg">DWG</button>
-                <button type="button" data-fab="svg">SVG</button><button type="button" data-fab="json">Check report</button>
-              </div>
-              <button type="button" class="primary" data-fab="zip">Manufacturing package · ZIP</button>
-              <p class="small-note">Choose a plate, tile or sheet above for individual files. Check a test cut before production.</p>
-            </div>
-            <dialog id="fab-dialog"><form method="dialog"><button>Close</button></form><div></div></dialog>
-          </details>
+          </div>
+          <div class="pane" id="io-1" hidden>
           <div class="card">
             <div class="card-title">
               <span>CAD &amp; 3D modelling</span>
@@ -793,6 +883,8 @@
               <label class="chk-row"><input id="ex-merge-faces" type="checkbox" checked /><span>Clean N-gon Faces</span></label>
               <label class="chk-row"><input id="ex-shadows" type="checkbox" /><span>Shadow Lines</span></label>
             </div>
+          <div class="mini-nav" aria-label="Inspector views"><button data-pane="format-0" aria-pressed="true">CAD</button><button data-pane="format-1" aria-pressed="false">3D models</button></div>
+          <div class="pane" id="format-0">
             <div class="s-lbl">2D &amp; 3D CAD · full size</div>
             <div class="grid-2">
               <button id="btn-exp-dxf2d" type="button">2D Plan DXF</button>
@@ -807,6 +899,8 @@
               <p class="small-note">Some DWG readers skip large entities. Chains share endpoints. DXF retains closed rings. Cut profiles always stay closed.</p>
             </details>
             <button id="cad-check" type="button">Check plan &amp; mesh · JSON</button>
+          </div>
+          <div class="pane" id="format-1" hidden>
             <div class="s-lbl">Assembled 3D model</div>
             <label class="chk-row"><input id="obj-individual" type="checkbox">OBJ · separate source buildings</label>
             <p class="small-note">Separate parts keep their contact walls. Leave off for joined masses.</p>
@@ -816,20 +910,21 @@
               <button id="btn-exp-gltf" type="button">glTF 2.0</button>
               <button id="btn-exp-stl" type="button">STL mesh</button>
             </div>
+          </div>
             <div class="info-note">
               <div id="cad-report" role="status"></div>
               Editable plans and surface meshes. Local origin at site centre, north up. DWG uses AutoCAD 2000 encoding. OBJ and STL require import units.
             </div>
           </div>
 
+          </div>
+          <div class="pane" id="io-2" hidden>
           <div class="card">
-            <div class="card-title"><span>Graphics, geography &amp; project</span></div>
+            <div class="card-title"><span>Images &amp; geographic data</span></div>
             <div class="grid-2">
               <button id="btn-exp-geojson" type="button" style="grid-column:span 2;">GeoJSON FeatureCollection</button>
               <button id="btn-exp-svg" type="button">Vector SVG</button>
               <button id="btn-exp-png" type="button">High-Res PNG</button>
-              <button id="btn-save-json" type="button">Save Project</button>
-              <button id="btn-import-json" type="button">Open Project</button>
             </div>
             <div class="grid-2">
               <label class="chk-row"><input id="chk-export-frame" type="checkbox" checked /><span>Presentation Frame</span></label>
@@ -840,6 +935,7 @@
             </div>
             <input id="json-input" type="file" class="hidden-input" accept=".json,.geojson" />
             <p class="small-note">Project JSON preserves all layers, road widths, solar date, wind data, camera framing, and DEM elevation grid for offline sharing.</p>
+          </div>
           </div>
         </section>
       </aside>

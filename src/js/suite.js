@@ -17,16 +17,17 @@
       let job=null,signature="",draft,busy=false,serial=0;
       const key=()=>JSON.stringify([state.geoLat,state.geoLon,state.siteRadiusM,state.docName,state.siteClipShape,
         state.terrain.heightsM,state.terrain.sourceLabel,state.dataSources,cachedContours,presentationLayers().map(l=>[l.kind,l.visible,l.primitives])]);
-      const controls=[],sections=[];
+      const controls=[];
+      let destination=container;
       function group(title,note="",open=false){
         const block=document.createElement("details"),grid=document.createElement("div");
         block.open=open;
         if(title){
           const summary=document.createElement("summary");summary.textContent=title;block.append(summary);
-          container.append(block);sections.push(block);
+          block.className="fold";destination.append(block);
         }
-        grid.className="grid-2";(title?block:container).append(grid);
-        if(note){const p=document.createElement("p");p.className="small-note";p.textContent=note;block.append(p);}
+        grid.className="grid-2";(title?block:destination).append(grid);
+        if(note){const p=document.createElement("p");p.className="hint";p.textContent=note;block.insertBefore(p,grid);}
         return grid;
       }
       function field(grid,k,label,options=null,show=null,wide=false){
@@ -44,21 +45,25 @@
       }
       const fields=(g,rows,show)=>{for(const [k,label] of Object.entries(rows))field(g,k,label,null,show);};
       let g=group();
-      field(g,"mode","Terrain",{flat:"Flat · no DEM",auto:"Stock · true scale",count:"Choose layer count",interval:"Contour interval",levels:"Select elevations",custom:"Custom ply stack"},null,true);
-      fields(g,{scale:"Scale 1 : ",span:"Model span",stock:"Default ply",base:"Base · 0 off"});
-      fields(g,{baseCount:"Base plates"},d=>d.base>0);
-      fields(g,{reserve:"Extra depth"},d=>d.mode==="flat");
+      field(g,"mode","Terrain",{flat:"Flat ground",auto:"Follow terrain · stock thickness",count:"Choose layer count",interval:"Contour interval",levels:"Select elevations",custom:"Custom ply stack"},null,true);
+      fields(g,{scale:"Scale  1 to",span:"Site width (mm)",stock:"Layer thickness (mm)",base:"Base (mm) · 0 off"});
+
       field(g,"count","Terrain layers",null,d=>d.mode==="count");
       field(g,"interval","Interval · m",null,d=>d.mode==="interval");
       field(g,"levels","Levels · metres, ascending",null,d=>d.mode==="levels",true).placeholder="0, 2, 5, 8";
       field(g,"plies","Thicknesses · bottom to top",null,d=>d.mode==="custom",true).placeholder="1, 2, 1";
       field(g,"datum","Datum · m",null,d=>d.mode!=="flat").placeholder="Site minimum";
       field(g,"vertical","Vertical factor",null,d=>["auto","custom"].includes(d.mode));
+      const estimate=document.createElement("p");estimate.className="hint";estimate.id="fab-estimate";
+      container.append(estimate);
+      g=group("Foundation & extra layers","The base supports the model. Extra depth adds stock below flat ground.");
+      fields(g,{baseCount:"Base plates"},d=>d.base>0);
+      fields(g,{reserve:"Extra depth (mm)"},d=>d.mode==="flat");
       g=group("Surfaces & engraving","Signed offsets in mm. Negative values recess the surface. A physical step replaces a coincident engraving. Unclassified ground stays at zero.");
       fields(g,{engrave:"Site outlines",contours:"DEM contours"});
       for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach"})){
-        field(g,"offset-"+k,title);
-        const c=field(g,"trace-"+k,"Trace",null,d=>!d.relief[k]&&d.engrave);
+        field(g,"offset-"+k,title+" (mm)").parentElement.classList.add("offset");
+        const c=field(g,"trace-"+k,"Engrave",null,d=>!d.relief[k]&&d.engrave);
         c.type="checkbox";c.parentElement.className="chk-row";c.parentElement.prepend(c);
       }
       g=group("Water & bank profile","Depths are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
@@ -83,6 +88,9 @@
       fields(g,{deck:"Deck ply"},bridge);
       field(g,"rail","Side height",null,d=>bridge(d)&&!["deck","piers"].includes(d.bridgeStyle));
       field(g,"pier","Pier stock",null,d=>bridge(d)&&d.bridgeStyle==="piers");
+      destination=el("stock-settings");
+      g=group();
+      fields(g,{width:"Sheet width (mm)",length:"Sheet length (mm)"});
       g=group("Tiles & framing","Seams divide the site at the original scale. Shifts move the grid east and north and can create partial tiles. Auto shift checks buildings and decks on unshifted axes. An external frame adds to the finished size.");
       field(g,"tile","Subdivision",{off:"Single site",auto:"Fit stock",grid:"Rows / columns",size:"Tile size"});
       const tiled=d=>d.tile!=="off";
@@ -96,7 +104,7 @@
       field(g,"frame","Perimeter",{off:"No frame",site:"Site frame",tiles:"Tile frames"});
       fields(g,{border:"Border width",frameStock:"Frame ply",frameCount:"Frame layers",gap:"Inside gap"},d=>d.frame!=="off");
       g=group("Stock & nesting","Sheet sizes are per material. Kerf is the measured full cut width. Use zero when your cutter compensates. Plate settings appear after calculation.");
-      fields(g,{width:"Sheet width",length:"Sheet length",spacing:"Part spacing",margin:"Edge margin",kerf:"Kerf",tolerance:"Min. detail",toleranceStock:"Ply variation ±"});
+      fields(g,{spacing:"Part spacing",margin:"Edge margin",kerf:"Kerf",tolerance:"Min. detail",toleranceStock:"Ply variation ±"});
       field(g,"rotation","Grain / rotation",{0:"Lock",90:"Quarter turns",180:"Half turns"});
       field(g,"nest","Priority",{waste:"Sheet count",offcut:"Save offcut",travel:"Short travel",assembly:"Assembly order",grid:"Unoptimised"});
       field(g,"reuse","Use cutouts",null,d=>d.nest!=="grid");
@@ -106,7 +114,15 @@
         field(g,"pen"+i,op,{1:"Red",2:"Yellow",3:"Green",4:"Cyan",5:"Blue",6:"Magenta",7:"Black"});
         field(g,"weight"+i,"Weight · mm",{5:".05",9:".09",13:".13",18:".18",25:".25"});
       });
-      field(g,"includeDWG","Add compatible sheet DWGs to ZIP",null,null,true);
+      field(el("package-options"),"includeDWG","Include compatible DWG sheets",null,null,true);
+      const presets={
+        minimal:"One flat site with engraved outlines. Add a base or recesses below.",
+        urban:"Roads, paths and parking sit 1 mm below the ground. Footprints are engraved.",
+        river:"Flat ground with a 4 mm water recess, stepped banks, a clear insert and separate bridges.",
+        terrain:"Use the loaded elevations and fit the model onto your stock.",
+        exhibition:"Six terrain levels, a frame and a grid of tiles.",
+        custom:"Model dimensions are in millimetres. Scale and site width adjust together."
+      };
       const read=()=>{
         for(const {k,node,check,number} of controls){
           if(k==="span")continue;
@@ -120,18 +136,30 @@
       };
       function synchronise(target){
         const o=draft;
+        el("description").textContent=presets[el("preset").value];
+        el("preset").querySelector('[value="custom"]').disabled=true;
         for(const {wrap,show} of controls)wrap.hidden=!!show&&!show(o);
+        el("preset").title="Choosing a preset replaces the current settings.";
+        el("stock").disabled=o.mode==="custom";
+        el("pinGap").parentElement.hidden=!o.pin;
+        el("stagger").parentElement.hidden=o.tile==="off"||o.frame==="tiles";
         const span=96000*getMetersPerSlab()/o.scale;
         if(target!==el("span"))el("span").value=Number.isFinite(span)?+span.toFixed(5):"";
         const t=state.terrain,dem=t.heightsM?.length;
-        const info=o.mode==="flat"?"Flat ground · relief and water stay independent.":!dem?"Load terrain in Analysis or select Flat.":
+        const info=o.mode==="flat"?"Keep terrain flat and adjust roads or water below.":!dem?"Load elevations in Analysis → Terrain or choose Flat ground.":
           "DEM "+t.minM.toFixed(2)+" to "+t.maxM.toFixed(2)+" m. "+(o.mode==="count"?"About "+((t.maxM-(o.datum??t.minM))/o.count).toFixed(2)+" m per level.":o.mode==="auto"?(o.stock*o.scale/1000/o.vertical).toFixed(3)+" m per default ply.":"Review vertical scale after calculation.");
         el("estimate").textContent=info+(o.mode!=="flat"&&o.treatment==="insert"?" Terrain insert tops sit one insert thickness above the cut floor.":"");
         state.fabrication=structuredClone(o);
       }
+      let timer,step="model",lastView="plan",tablePage=0;
       function stop(){
-        serial++;if(busy)session.close();busy=false;job=null;
-        el("build").textContent="Calculate & check";result.hidden=true;status.textContent="";el("edit-area").hidden=true;
+        clearPending();clearTimeout(timer);el("depths").hidden=true;serial++;if(busy)session.close();busy=false;job=null;
+        el("build").textContent="Update preview";result.hidden=true;status.textContent="";el("edit-area").hidden=true;
+        el("empty").hidden=false;el("metrics").replaceChildren();
+        el("table").replaceChildren();el("stock-list").replaceChildren();
+        el("wait").hidden=step!=="plates"&&step!=="export";el("checks").hidden=true;
+        el("next").disabled=true;card.removeAttribute("aria-busy");
+        status.removeAttribute("data-state");el("table").hidden=false;
       }
       function set(o,preset="custom"){
         stop();draft=structuredClone({...fabDefaults,...o});
@@ -145,16 +173,25 @@
           else if(check)node.checked=draft[k];else node.value=draft[k]??(k==="bankPreset"?"custom":"");
         }
         el("preset").value=preset;
-        synchronise();
+        tablePage=0;lastView="plan";
+        synchronise();queuePreview();
       }
-      container.oninput=e=>{
+      function queuePreview(){
+        clearTimeout(timer);
+        if(!card.open)return;
+        const missing=draft.mode!=="flat"&&!state.terrain.heightsM?.length;
+        el("empty").querySelector("p").textContent=missing?"Choose Flat ground or load elevations under Analysis → Terrain.":"Updating the physical model…";
+        if(missing){status.textContent="No elevations loaded";return;}
+        timer=setTimeout(()=>build(lastView),450);
+      }
+      container.oninput=el("stock-settings").oninput=e=>{
         stop();el("preset").value="custom";
         if(e.target===el("span"))el("scale").value=96000*getMetersPerSlab()/+el("span").value;
         if(e.target===el("bankPreset")){
           const arr=bankPresets[e.target.value];
           if(arr)["bank","upper","lower","upperWidth","lowerWidth","bed"].forEach((k,i)=>el(k).value=arr[i]);
         }else el("bankPreset").value="custom";
-        read();synchronise(e.target);
+        read();synchronise(e.target);queuePreview();
       };
       el("reset").onclick=()=>set(fabricationPresets.minimal,"minimal");
       el("preset").onchange=e=>{if(e.target.value!=="custom")set(fabricationPresets[e.target.value],e.target.value);};
@@ -175,8 +212,30 @@
         e.target.value="";
       };
       document.addEventListener("site-project-loaded",()=>restore(state.fabrication));
-      card.addEventListener("toggle",()=>{if(card.open){if(job&&signature!==key())stop();synchronise();}});
-      restore(state.fabrication);
+      el("includeDWG").onchange=()=>{
+        draft.includeDWG=el("includeDWG").checked;
+        synchronise();if(job)job.o.includeDWG=draft.includeDWG;
+      };
+      const launch=()=>{
+        if(card.open)return;
+        el("site").textContent=state.docName||"Current site";
+        card.showModal();synchronise();setStep("model");
+        if(!job||key()!==signature){stop();queuePreview();}
+      };
+      el("open").onclick=launch;
+      document.getElementById("btn-studio").onclick=launch;
+      el("close").onclick=()=>{
+        if(pending.size){status.textContent="Apply or undo your edits to close.";return;}
+        card.close();
+      };
+      card.addEventListener("cancel",e=>{if(pending.size){e.preventDefault();el("close").click();}});
+      card.addEventListener("close",()=>{
+        clearTimeout(timer);if(busy)stop();
+        session.close();
+        // Recreate the worker with current geometry when the studio reopens.
+        job=null;hidden.clear();
+        el("options").querySelectorAll("input").forEach(c=>c.checked=true);
+      });
       const selection=()=>job&&[...job.sheets,...job.tiles,...job.layouts].find(s=>s.id===el("select").value);
       const hidden=new Set();
       for(const k of Object.keys(fabMaterials)){
@@ -185,51 +244,63 @@
         c.onchange=()=>{if(c.checked)hidden.delete(k);else hidden.add(k);preview();};
       }
       function gate(){
-        const s=selection(),block=job.report.errors.length||job.report.warnings.length&&!el("accept").checked;
+        if(!job)return;
+        const s=selection(),block=busy||job.report.errors.length||job.report.warnings.length&&!el("accept").checked;
+        el("target").textContent=s?"Selected · "+(s.name||s.id)+" · mm":"All uncut plate layouts · DXF or DWG. Select a layer or sheet under the preview for SVG.";
         for(const b of card.querySelectorAll("[data-fab]"))b.disabled=b.dataset.fab!=="json"&&(block||(!s&&b.dataset.fab==="svg"));
       }
       function preview(){
         if(!job)return;
         const id=el("select").value,s=selection();
         el("edit-area").hidden=true;
+        lastView=id;
         el("view").innerHTML=fabricationPreview(job,id,hidden,+el("section").value);
+        zoom.reset();
+        el("slice").hidden=!["section","water"].includes(id);
+        el("visibility").hidden=!!s;
+        el("edit").hidden=!s;
+        for(const button of card.querySelectorAll("[data-view]"))button.setAttribute("aria-pressed",button.dataset.view===id);
+        for(const row of card.querySelectorAll("[data-item]"))row.setAttribute("aria-pressed",row.dataset.item===id);
         el("edit").disabled=!s;
-        el("edit").textContent=s?.items?"Adjust parts":"Plate settings";
+        el("edit").textContent=s?.items?"Adjust parts":"Details";
         el("caption").textContent=s?(s.name||s.id)+" · "+s.material+" · "+s.thickness+" mm · "+s.width+" × "+s.length+" stock"+(s.items?" · "+(s.area*100/s.width/s.length).toFixed(1)+"% used":" · z "+s.bottom+" mm"+(s.z!=null?" · "+s.z.toFixed(2)+" m DEM":"")):
-          (id==="water"?"Detail at a water crossing · move the section under Preview options. ":id==="section"?"Physical depth at true proportions. ":"")+"DXF and DWG contain the complete layout. Choose a numbered item for one drawing.";
+          ({water:"Water profile · adjust the section position to cross a river or lake.",section:"Section at physical scale · south to north.",explode:"Exploded view · vertical spacing is for clarity.",plan:"Assembled model · visible site layers at 1:"+job.o.scale})[id];
         gate();
       }
       el("section").oninput=preview;
       el("accept").onchange=gate;
       el("select").onchange=preview;
-      el("large").onclick=()=>{el("dialog").querySelector("div").innerHTML=el("view").innerHTML;el("dialog").showModal();};
+      el("large").onclick=()=>{
+        const svg=el("view").querySelector("svg").cloneNode(true);
+        svg.style.transform="";el("dialog").querySelector("div").replaceChildren(svg);el("dialog").showModal();
+      };
       el("edit").onclick=()=>{
-        const box=el("edit-area"),s=selection();
+        const box=el("edit-area"),s=selection();if(!s)return;
         if(!box.hidden){box.hidden=true;return;}
         box.hidden=false;
         const plate=s.tile?job.sheets.find(p=>p.id===s.parent):s;
-        editPlate(box,plate.original?job.sheets.find(p=>p.id===plate.original):plate,draft,()=>{synchronise();build(s.id);});
+        editPlate(box,plate.original?job.sheets.find(p=>p.id===plate.original):plate,draft,()=>{
+          el("preset").value="custom";synchronise();build(s.id);
+        });
+        box.scrollIntoView({block:"nearest"});
       };
       const build=async(reselect="plan")=>{
-        if(busy){stop();status.textContent="Calculation cancelled. Settings kept.";return;}
+        if(busy){
+          stop();status.textContent="Cancelled. Settings kept.";
+          el("empty").querySelector("p").textContent="Use Update preview to try again.";return;
+        }
         stop();const run=serial;
-        busy=true;el("build").textContent="Cancel calculation";
+        busy=true;card.setAttribute("aria-busy","true");
+        el("empty").querySelector("p").textContent="Calculating the model…";
+        el("build").textContent="Cancel";
         try{
           signature=key();const output=await session.run(draft,signature,t=>status.textContent=t);
           if(run!==serial)return;
           if(key()!==signature)throw Error("Site changed. Recalculate.");
           job=output;
           const r=job.report,p=r.packing;
-          const text=[r.modelMm.join(" × ")+" mm site · "+r.terrainLayers+" terrain plies",
-            "Overall "+r.framedMm.map(v=>+v.toFixed(2)).join(" × ")+" × "+ +r.assembledHeightMm.toFixed(2)+" mm",
-            r.tileCount+" tile profiles · "+p.sheets+" sheets · "+p.utilisation.toFixed(1)+"% used"+(!p.complete?" (partial)":""),
-            "Baseline "+p.baseline+" sheets · "+(p.wasteMm2/1e6).toFixed(3)+" m² waste"];
-          if(r.verticalFactors.length)text.push("Vertical factor "+r.verticalFactors.slice(0,4).map(v=>+v.toFixed(3)).join(" / ")+(r.verticalFactors.length>4?" …":""));
-          for(const d of r.depths)text.push(d.key+" "+d.requested+" → "+d.min+(d.max!==d.min?" to "+d.max:"")+" mm");
-          if(draft.avoidSeams&&draft.tile==="grid")text.push("Seam shift E / N "+r.seamShiftMm.map(v=>+v.toFixed(2)).join(" / ")+" mm");
-          status.textContent=text.join("\n");
-          el("issues").textContent=r.errors.length+" errors · "+r.warnings.length+" warnings";
-          el("notes").textContent=[...r.errors,...r.warnings,...r.material.map(m=>m.material+" "+m.thicknessMm+" mm · "+m.sheets+" sheets"),r.paths+" paths checked. Validate material and fit separately."].join("\n");
+          busy=false;
+          presentReport(r,p);
           el("accept").checked=false;el("review").hidden=!r.warnings.length;
           const select=el("select");select.replaceChildren(new Option("Assembled model","plan"),new Option("Exploded assembly","explode"),new Option("Section · physical depth","section"),new Option("Water section","water"));
           for(const [title,group] of [["Plates & parts",job.sheets],["Tiles",job.tiles],["Cutting sheets",job.layouts]]){
@@ -239,11 +310,150 @@
             select.append(opts);
           }
           select.value=reselect;if(!select.value)select.value="plan";
-          preview();result.hidden=false;
-        }catch(e){if(run===serial)status.textContent=e.message;}
-        finally{if(run===serial){busy=false;el("build").textContent="Calculate & check";}}
+          result.hidden=false;el("empty").hidden=true;el("checks").hidden=false;el("wait").hidden=true;
+          el("next").disabled=false;drawTable();drawStock();preview();
+        }catch(e){
+          if(run!==serial)return;
+          stop();status.textContent="Check settings";status.dataset.state="error";
+          el("empty").querySelector("p").textContent=e.message;
+        }finally{if(run===serial){busy=false;el("build").textContent="Update preview";card.removeAttribute("aria-busy");}}
       };
-      el("build").onclick=()=>build();
+      const zoom=previewZoom(el);
+      const steps=["model","plates","sheets","export"];
+      const pending=new Map();
+      function choose(id){
+        if(!job||pending.size)return;
+        el("select").value=id;preview();
+      }
+      function setStep(name){
+        if(pending.size){status.textContent="Apply the layer edits or undo them first.";return;}
+        step=name;
+        for(const btn of card.querySelectorAll("[data-step]"))btn.setAttribute("aria-pressed",btn.dataset.step===step);
+        for(const pane of card.querySelectorAll("[data-stage]"))pane.hidden=pane.dataset.stage!==step;
+        el("edit-area").hidden=true;el("visibility").open=false;
+        el("controls").scrollTop=0;
+        el("next").hidden=step==="export";
+        el("next").textContent="Next · "+({model:"Layers",plates:"Sheets",sheets:"Export"})[step]+" →";
+        el("wait").hidden=!!job||!["plates","export"].includes(step);
+        if(!job)return;
+        if(step==="sheets"&&job.layouts.length)choose(job.layouts[0].id);
+        if(step==="plates"&&!selection())choose("explode");
+        if(step==="model"&&selection())choose("plan");
+      }
+      el("next").onclick=()=>setStep(steps[steps.indexOf(step)+1]);
+      for(const btn of card.querySelectorAll("[data-step]"))btn.onclick=()=>setStep(btn.dataset.step);
+      for(const btn of card.querySelectorAll("[data-view]"))btn.onclick=()=>choose(btn.dataset.view);
+      el("build").onclick=()=>pending.size?applyTable():build(lastView);
+      const add=(parent,tag,text,cls)=>{
+        const node=document.createElement(tag);node.textContent=text;
+        if(cls)node.className=cls;parent.append(node);return node;
+      };
+      function presentReport(r,p){
+        const mm=n=>+n.toFixed(2);
+        const metrics=el("metrics");metrics.replaceChildren();
+        for(const [title,value] of [
+          ["Overall · mm",r.framedMm.map(mm).join(" × ")+" × "+mm(r.assembledHeightMm)],
+          ["Terrain layers",r.terrainLayers],["Sheets",p.sheets+(p.complete?"":"*")],
+          ["Stock used",p.utilisation.toFixed(1)+"%"]]){
+          const tile=add(metrics,"div","");add(tile,"small",title);add(tile,"strong",value);
+        }
+        const blocked=r.errors.length,notice=r.warnings.length;
+        status.dataset.state=blocked?"error":notice?"warn":"ok";
+        status.textContent=blocked?blocked+" errors · Review in Export":notice?notice+" warnings · Review in Export":"Checks complete";
+        el("issues").textContent=blocked+" errors · "+notice+" warnings";
+        const notes=el("notes");notes.replaceChildren();
+        for(const msg of r.errors)add(notes,"p",msg,"error-note");
+        if(!p.complete)add(notes,"p","Incomplete layout. Increase stock size or tile oversized parts before cutting.","error-note");
+        const list=add(notes,"ul","");
+        for(const message of r.warnings)add(list,"li",message);
+        add(notes,"p",r.paths+" paths checked · Site "+r.modelMm.map(mm).join(" × ")+" mm","hint");
+        const rows=el("depths");rows.replaceChildren();
+        if(r.verticalFactors.length)add(rows,"p","Vertical factor · "+r.verticalFactors.map(v=>mm(v)+"×").join(" / "));
+        for(const d of r.depths){
+          const name=({road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
+          add(rows,"p",name+" · "+mm(d.min)+(d.max!==d.min?" to "+mm(d.max):"")+" mm"+
+            (d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
+        }
+        rows.hidden=!rows.childElementCount;
+      }
+      function clearPending(){
+        pending.clear();el("select").disabled=false;el("edit").disabled=false;
+        for(const btn of card.querySelectorAll("[data-step],[data-view],#fab-next"))btn.disabled=false;
+      }
+      function applyTable(){
+        if(!job)return;
+        for(const {material,thickness} of pending.values()){
+          if(!material.value.trim()||!(+thickness.value>0)){
+            (!material.value.trim()?material:thickness).focus();
+            status.textContent="Enter a material and positive thickness.";return;
+          }
+        }
+        for(const [id,{material,thickness,s}] of pending){
+          const next={...draft.overrides[id]};
+          if(material.value.trim()!==s.material)next.material=material.value.trim();
+          if(!thickness.disabled&&+thickness.value!==s.thickness)next.thickness=+thickness.value;
+          draft.overrides[id]=next;
+        }
+        clearPending();el("preset").value="custom";synchronise();build(lastView);
+      }
+      function drawTable(){
+        const root=el("table");root.replaceChildren();
+        const pager=add(root,"div","","studio-heading"),size=32,total=job.sheets.length;
+        tablePage=Math.min(tablePage,Math.max(0,Math.ceil(total/size)-1));
+        const first=size*tablePage;
+        add(pager,"strong",total+" layers & parts");
+        if(total>size){
+          const actions=add(pager,"div","","row");
+          for(const [title,delta] of [["Previous",-1],["Next",1]]){
+            const btn=add(actions,"button",title);
+            btn.disabled=delta<0?!tablePage:first+size>=total;
+            btn.onclick=()=>{if(!pending.size){tablePage+=delta;drawTable();}};
+          }
+        }
+        const grid=add(root,"div","","plate-grid");
+        for(const column of ["Part","Material","mm"])add(grid,"small",column);
+        for(const s of job.sheets.slice(first,first+size)){
+          const name=add(grid,"button",String(s.number).padStart(2,"0")+"  "+s.name);
+          name.dataset.item=s.id;name.title=s.name+" · "+s.bottom+" mm above base";
+          name.style.setProperty("--material",s.colour);name.onclick=()=>choose(s.id);
+          const edit=(type,v,title)=>{
+            const input=add(grid,"input","");input.type=type;input.value=v;
+            input.setAttribute("aria-label",s.id+" "+title);input.title=s.name+" · "+title;return input;
+          };
+          const material=edit("text",s.material,"material"),thickness=edit("number",s.thickness,"thickness");
+          thickness.step="any";thickness.min="0.001";
+          if(s.original||s.split||s.role==="Terrain"&&draft.mode==="custom"){
+            thickness.disabled=true;thickness.title=s.split?"Change total thickness in Details":"Edit the custom thickness list in Model";
+          }
+          material.disabled=!!s.original;
+          material.oninput=thickness.oninput=()=>{
+            pending.set(s.id,{material,thickness,s});
+            el("edit-area").hidden=true;
+            for(const b of card.querySelectorAll("[data-step],[data-view],#fab-select,#fab-edit,#fab-next"))b.disabled=true;
+            status.textContent="Layer edits pending";el("build").textContent="Apply changes";undo.hidden=false;
+          };
+        }
+        const undo=add(root,"button","Undo layer edits","ghost");undo.hidden=true;
+        undo.onclick=()=>{clearPending();drawTable();preview();presentReport(job.report,job.report.packing);el("build").textContent="Update preview";};
+      }
+      function drawStock(){
+        const root=el("stock-list"),r=job.report,p=r.packing;
+        root.replaceChildren();
+        add(root,"h4",p.sheets+" sheets · "+r.tileCount+" tile profiles");
+        if(!p.complete)add(root,"p","Some parts exceed stock size. Try Fit stock under Tiles & framing.","error-note");
+        add(root,"p","Simple layout "+p.baseline+" sheets · "+(p.wasteMm2/1e6).toFixed(3)+" m² waste","hint");
+        if(job.o.avoidSeams&&job.o.tile==="grid")add(root,"p","Seam shift E / N · "+r.seamShiftMm.map(v=>+v.toFixed(2)).join(" / ")+" mm","hint");
+        for(const m of r.material)add(root,"p",m.material+" · "+m.thicknessMm+" mm · "+m.sheets+" sheets","stock-detail");
+        if(job.layouts.length){
+          const list=add(root,"div","","sheet-buttons");
+          for(const page of job.layouts.slice(0,24)){
+            const b=add(list,"button",page.id.replace("Stock_","")+" · "+(100*page.area/page.width/page.length).toFixed(0)+"%");
+            b.dataset.item=page.id;b.title=page.material;b.onclick=()=>choose(page.id);
+          }
+          if(job.layouts.length>24)add(root,"p","Use the preview menu to inspect the remaining sheets.","hint");
+        }
+      }
+
       for(const btn of card.querySelectorAll("[data-fab]"))btn.onclick=async()=>{
         try{
           if(!job||key()!==signature){stop();throw Error("Site changed. Recalculate material layers.");}
@@ -252,7 +462,7 @@
           if(job.report.errors.length||job.report.warnings.length&&!el("accept").checked)throw Error("Review the geometry checks first.");
           if(format==="zip"){
             btn.disabled=true;btn.textContent="Preparing package…";
-            busy=true;const run=serial,caption=status.textContent;
+            busy=true;gate();const run=serial,caption=status.textContent;
             el("build").textContent="Cancel package";
             try{
               const extra={},skipped=[];
@@ -272,8 +482,8 @@
               status.textContent=caption+(skipped.length?"\n"+skipped.length+" DWGs omitted. See DWG_Exceptions.txt.":"");
               downloadBlob(bytes,file+"_Fabrication.zip","application/zip");
             }finally{
-              btn.textContent="Manufacturing package · ZIP";
-              if(run===serial){busy=false;el("build").textContent="Calculate & check";if(job)gate();}
+              btn.textContent="Download package · ZIP";
+              if(run===serial){busy=false;el("build").textContent="Update preview";if(job)gate();}
             }
             return;
           }
@@ -281,6 +491,7 @@
           downloadBlob(format==="dwg"?await encodeDWG(data):format==="svg"?profileSVG(data,job.span):planDXF(data),file+"_"+data.id+"."+format);
         }catch(e){status.textContent=e.message;}
       };
+      restore(state.fabrication);
       const cadReport=document.getElementById("cad-report");
       document.getElementById("cad-check").onclick=async()=>{
         cadReport.textContent="Checking full-resolution geometry…";await new Promise(r=>setTimeout(r,30));
@@ -356,4 +567,27 @@
       };
       button("Apply to plate",()=>update("one"));button("All · "+s.role,()=>update("bulk"));
       button("Save material",()=>update("library"));button("Clear override",()=>update("reset"));
+    }
+
+    function previewZoom(el){
+      const view=el("view");
+      let scale=1,x=0,y=0,drag;
+      function paint(){
+        const svg=view.querySelector("svg");if(!svg)return;
+        const bound=(p,s)=>clamp(p,-s*(scale-1)/2,s*(scale-1)/2);
+        x=bound(x,view.clientWidth);y=bound(y,view.clientHeight);
+        svg.style.transform="translate("+x+"px,"+y+"px) scale("+scale+")";
+        view.classList.toggle("zoomed",scale>1);
+        el("fit").textContent=scale===1?"Fit":Math.round(scale*100)+"%";
+      }
+      const zoom=factor=>{scale=clamp(scale*factor,1,12);paint();};
+      el("in").onclick=()=>zoom(1.4);el("out").onclick=()=>zoom(1/1.4);
+      const reset=()=>{scale=1;x=y=0;drag=null;paint();};
+      el("fit").onclick=reset;
+      view.onpointerdown=e=>{
+        if(scale<=1)return;drag=[e.clientX-x,e.clientY-y];view.setPointerCapture(e.pointerId);
+      };
+      view.onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];paint();}};
+      view.onlostpointercapture=()=>{drag=null;};
+      return {reset};
     }
