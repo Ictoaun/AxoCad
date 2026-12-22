@@ -9,9 +9,10 @@
     "test:all": "npm test && npm run test:browser",
     "benchmark": "npm run build && node tests/performance.mjs"
   },
-  "version": "1.4.0",
+  "version": "1.4.1",
   "devDependencies": {
     "@node-projects/acad-ts": "3.10.0",
+    "clipper-lib": "6.4.2",
     "esbuild": "0.28.2",
     "fflate": "0.8.2",
     "playwright": "1.57.0"

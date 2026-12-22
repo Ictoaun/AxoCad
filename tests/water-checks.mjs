@@ -152,6 +152,7 @@ export async function waterChecks(page,out){
     const exportParity=originalSVG===svg()&&JSON.stringify(mesh.groups)===JSON.stringify(buildUnified3DExportData().groups);
     if(preferGPU)toggle.click();
     return {bankGaps,islandWet,tileClip,holeClip,vectorBridge,satelliteBridge,conflictWithheld,duplicateWithheld,cameraSweep,radiusViews,nairn,renderer:{gpu,mae:diff*4/pixels.length,changed:changed*4/pixels.length,
+      projected:mesh.groups.filter(g=>g.name==='Water'||g.name==='Topography').reduce((sum,g)=>sum+g.tris.reduce((a,t)=>a+Math.abs(signedPolyArea(t.v)),0),0)/(getMetersPerSlab()**2),
       exportParity,meshValid,waterTriangles:waterMesh?.tris.length,terrainTriangles:mesh.groups.find(g=>g.name==='Topography')?.tris.length,
       svgValid:originalSVG.startsWith('<svg')&&!/\b(?:NaN|Infinity)\b/.test(originalSVG)}};
   },fixture);
@@ -172,7 +173,7 @@ export async function waterChecks(page,out){
     assert.ok(r.parseMs<5000&&r.fusionMs<10000,'Nairn processing budget');
   }
   const render=result.renderer;
-  assert.ok(render.exportParity&&render.meshValid&&render.svgValid&&render.terrainTriangles===7932);
+  assert.ok(render.exportParity&&render.meshValid&&render.svgValid&&render.terrainTriangles>0&&Math.abs(render.projected-96*96)<.01);
   assert.ok(render.mae<3&&render.changed<.04);
   await page.locator('#axo-canvas').screenshot({path:resolve(out,'nairn-water-terrain.png')});
   return result;

@@ -74,7 +74,7 @@ export async function rendererChecks(page,out){
     finalizeTerrainGrid(Array.from({length:N*N},(_,i)=>Math.floor(i/N)),N,'Planar ramp','custom');
     state.zoom=.7;renderScene();
     const reduced=renderStats.terrainFaces;
-    const topo=buildUnified3DExportData().groups.find(g=>g.name==='Topography');
+    const topo=buildUnified3DExportData(getExportScaleConfig(),masterSite(),false,true).groups.find(g=>g.name==='Topography');
     state.analysisOverlay='slope';renderScene();
     const analysis=renderStats.terrainFaces;
     state.analysisOverlay='none';
