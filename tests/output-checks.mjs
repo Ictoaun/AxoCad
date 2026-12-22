@@ -18,6 +18,8 @@ export async function outputChecks(page){
   await click('hud-zoom-in');assert.equal((await camera())[2],24);
   await click('hud-zoom-out');assert.ok((await camera())[2]<24);
   await click('hud-fit');assert.ok((await camera())[2]<5);
+  await page.click('[data-tab=layers]');
+  await page.click('[data-pane=layers-1]');
   for(const preset of await page.locator('.cam-preset').all()){
     await preset.click();
     const [pitch,yaw]=await camera();
@@ -89,12 +91,13 @@ export async function outputChecks(page){
     }
     assert.deepEqual(await camera(),original);
   }
-  await page.click('#fab-card > summary');
+  await page.click('#fab-open');
   await page.locator('#fab-settings details').filter({hasText:'Buildings & bridges'}).locator('summary').click();
   await page.selectOption('#fab-buildings','cut');
-  await page.click('#fab-build');
+
   await page.waitForSelector('#fab-result:not([hidden])');
   await page.selectOption('#fab-select','Terrain_01');
+  await page.click('[data-step=export]');
   if(await page.isVisible('#fab-accept'))await page.check('#fab-accept');
   const laser=(await download('[data-fab=dxf]')).toString().replaceAll('\r','');
   assert.deepEqual([...new Set([...laser.matchAll(/AcDbEntity\n8\n([^\n]+)/g)].map(m=>m[1]))].sort(),['Cut','Engrave']);
@@ -104,6 +107,10 @@ export async function outputChecks(page){
   }
   const dwgs={};
   for(const mode of ['laser','2d','3d']){
+    if(mode==='2d'){
+      await page.click('#fab-close');
+      await page.click('[data-pane=io-1]');
+    }
     const data=await download(mode==='laser'?'[data-fab=dwg]':'[data-cad="'+mode+'"][data-format=dwg]');
     assert.equal(data.subarray(0,6).toString(),'AC1015');
     const doc=DwgReader.readFromStream(Uint8Array.from(data).buffer);

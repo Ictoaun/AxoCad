@@ -181,6 +181,7 @@
       return 48/scale;
     }
 
+    const expandedLayers=new WeakSet();
     function updateLayerList() {
       layerListEl.innerHTML = "";
       if (!state.layers.length) {
@@ -202,17 +203,30 @@
               <input type="text" value="${escapeXml(layer.name)}" data-idx="${realIdx}" class="layer-name-input" />
             </div>
             <span class="layer-meta">${layer.primitives.length}</span>
-            <div class="layer-actions">
-              <button type="button" class="icon-btn btn-up" data-idx="${realIdx}" ${realIdx === state.layers.length - 1 ? "disabled" : ""}>▲</button>
-              <button type="button" class="icon-btn btn-down" data-idx="${realIdx}" ${realIdx === 0 ? "disabled" : ""}>▼</button>
-              <button type="button" class="icon-btn del btn-del" data-idx="${realIdx}">×</button>
-            </div>
+            <button type="button" class="layer-toggle ghost" aria-expanded="false">•••</button>
           </div>
+          <div class="layer-options" hidden>
           <div class="row" style="justify-content:space-between;">
             <input type="text" value="${escapeXml(layer.desc ?? "")}" placeholder="Layer note" data-idx="${realIdx}" class="layer-desc-input" />
             ${isArea ? `<button type="button" class="icon-btn btn-solid-toggle ${layer.solidOnly ? "active" : ""}" data-idx="${realIdx}">${layer.solidOnly ? "Solid" : "Line"}</button>` : ""}
             <input type="range" min="0.1" max="1" step="0.05" value="${layer.opacity ?? 1}" data-idx="${realIdx}" class="sl-op" style="width:${isArea ? 56 : 72}px;" />
+          </div>
+<div class="layer-actions">
+              <button type="button" class="icon-btn btn-up" data-idx="${realIdx}" ${realIdx === state.layers.length - 1 ? "disabled" : ""}>↑ Up</button>
+              <button type="button" class="icon-btn btn-down" data-idx="${realIdx}" ${realIdx === 0 ? "disabled" : ""}>↓ Down</button>
+              <button type="button" class="icon-btn del btn-del" data-idx="${realIdx}">Remove</button>
+            </div>
           </div>`;
+        const option=item.querySelector(".layer-options"),button=item.querySelector(".layer-toggle");
+        function expand(open){
+          option.hidden=!open;button.setAttribute("aria-expanded",open);
+          if(open)expandedLayers.add(layer);else expandedLayers.delete(layer);
+        }
+        expand(expandedLayers.has(layer));button.onclick=()=>expand(option.hidden);
+        for(const [selector,label] of Object.entries({".chk-vis":"Show",".layer-color-input":"Colour",".layer-name-input":"Name",
+          ".layer-toggle":"Options",".layer-desc-input":"Note",".sl-op":"Opacity",".btn-up":"Move up",".btn-down":"Move down",".btn-del":"Remove"})){
+          const node=item.querySelector(selector);node.title=label+" · "+layer.name;node.setAttribute("aria-label",node.title);
+        }
         layerListEl.appendChild(item);
       });
       layerListEl.querySelectorAll(".chk-vis").forEach(el => el.addEventListener("change", e => { state.layers[+e.target.dataset.idx].visible = e.target.checked; invalidateTerrainCaches(); invalidateRoadCache(); updateExportStats(); renderScene(); }));

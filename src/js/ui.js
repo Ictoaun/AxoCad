@@ -2,7 +2,10 @@
     // 11. UI EVENTS, LIGHT/DARK MODE, LOOK-AROUND CONTROLS & STARTUP
     // =========================================================================
     function switchTab(tabKey) {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabKey));
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === tabKey);
+        b.setAttribute("aria-selected",b.dataset.tab===tabKey);
+      });
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabKey}`));
       document.getElementById("sidebar").classList.remove("collapsed");
       if (tabKey === "map") setTimeout(() => { initMapPicker(); if (pickerMap) { pickerMap.invalidateSize(); syncMapPicker(); } }, 80);
@@ -10,6 +13,25 @@
       renderScene();
     }
     document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+    for(const btn of document.querySelectorAll(".tab-btn")){
+      btn.setAttribute("role","tab");btn.setAttribute("aria-controls","tab-"+btn.dataset.tab);
+      btn.setAttribute("aria-selected",btn.classList.contains("active"));
+    }
+    for(const btn of document.querySelectorAll("[data-pane]")){
+      btn.setAttribute("aria-controls",btn.dataset.pane);
+      btn.onclick=()=>{
+        for(const b of btn.parentElement.children){
+          b.setAttribute("aria-pressed",btn===b);
+          document.getElementById(b.dataset.pane).hidden=btn!==b;
+        }
+        if(!btn.closest(".pane"))btn.closest(".tab-panel").scrollTop=0;
+      };
+    }
+    for(const label of document.querySelectorAll(".col > label:not([for])")){
+      const field=label.nextElementSibling;
+      if(field?.id&&field.matches("input,select,textarea"))label.htmlFor=field.id;
+    }
 
     document.getElementById("btn-ui-theme").addEventListener("click", () => {
       state.uiTheme = state.uiTheme === "light" ? "dark" : "light";
@@ -435,7 +457,7 @@
     viewport.addEventListener("wheel", e => { if(e.target.closest("#viewport-hud,#section-panel"))return; e.preventDefault(); zoomBy(Math.exp(clamp(-e.deltaY*(e.deltaMode ? .04 : .0015),-.5,.5)),e.clientX,e.clientY); }, { passive: false });
 
     window.addEventListener("keydown", e => {
-      if (e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+      if (document.querySelector("dialog[open]")||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") orbitBy(-8, 0);
       else if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") orbitBy(8, 0);
       else if (e.key === "ArrowUp" || e.key.toLowerCase() === "w") orbitBy(0, 5);
