@@ -19,8 +19,14 @@
       return cfg.factor===1000?cfg:{unitName:"meter",meterVal:1,factor:1,label:"1:1 m"};
     }
     function cadPlan(laser=false,master=masterSite()){
-      const field=id=>document.getElementById(id),size=+field("laser-scale").value;
-      const cfg=laser?{unitName:"millimeter",factor:1000/size}:masterUnits();
+      // Backward-compatible entry point for scripts using the original
+      // flat laser drawing. The plate comes from the shared physical job.
+      if(laser){
+        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},reserve:0,treatment:"engrave"},master);
+        if(job.report.errors.length)throw Error(job.report.errors.join(", "));
+        return job.terrain[0];
+      }
+      const cfg=masterUnits();
       const scale=getMetersPerSlab()*cfg.factor,plate=master.plate;
       const paths=[],layers=new Map(),edges=new Set();
       const key=p=>p.join(",");
@@ -34,55 +40,30 @@
         if(clean.length>2&&key(clean[0])===key(clean.at(-1))){clean.pop();closed=true;}
         if(clean.length<(closed?3:2))return;
         const emit=(points,closed)=>{if(points.length>=2)paths.push({layer,points,closed});};
-        if(!laser){
-          const id=layer+":"+clean.slice(0,closed?clean.length:-1).map((p,i)=>cadEdge(p,clean[(i+1)%clean.length])).sort().join(";");
-          if(!edges.has(id)){layers.set(layer,7);emit(clean,closed);edges.add(id);}
-          return;
-        }
-        // Never run a second pass along a shared edge, including opposite windings.
-        let run=[],split=false;
-        for(let i=0;i<clean.length-(closed?0:1);i++){
-          const a=clean[i],b=clean[(i+1)%clean.length],id=[key(a),key(b)].sort().join("/");
-          const onFrame=layer==="Engrave"&&state.siteClipShape!=="circle"&&[0,1].some(k=>a[k]===b[k]&&Math.abs(Math.abs(a[k])-48*scale)<1e-6);
-          if(edges.has(id)||onFrame){emit(run,false);run=[];split=true;continue;}
-          edges.add(id);if(!run.length)run.push(a);run.push(b);
-        }
-        if(closed&&!split)run.pop();
-        emit(run,closed&&!split);
+        const id=layer+":"+clean.slice(0,closed?clean.length:-1).map((p,i)=>cadEdge(p,clean[(i+1)%clean.length])).sort().join(";");
+        if(!edges.has(id)){layers.set(layer,7);emit(clean,closed);edges.add(id);}
       };
-      if(laser){
-        layers.set("Cut",1);layers.set("Engrave",5);
-        append("Cut",state.siteClipShape==="circle"?canopyRing(0,0,48,360):plate,true);
-      }
       const visible=master.layers;
-      if(!laser)for(const name of Object.values(cadKinds))layers.set(name,7);
-      let edgeBuildings=0;
+      for(const name of Object.values(cadKinds))layers.set(name,7);
+
       for(const l of [...visible].sort((a,b)=>Number(b.kind==="building")-Number(a.kind==="building"))){
-        const building=l.kind==="building",transport=l.kind==="road"||l.kind==="footpath";
-        if(laser&&(building?field("laser-buildings").value==="omit":!field("laser-site").checked))continue;
-        const name=laser?"Engrave":cadKinds[l.kind]||cadLayerName(l.name);
+        const transport=l.kind==="road"||l.kind==="footpath";
+        const name=cadKinds[l.kind]||cadLayerName(l.name);
         let areas=l.primitives.filter(p=>p.type==="poly"&&p.points?.length>=3);
-        if((laser&&!transport)||l.kind==="water")areas=mergedFootprints(areas,laser&&building);
-        for(const p of areas){
-          let target=name;
-          if(laser&&building&&field("laser-buildings").value==="cut"){
-            if(p.points.some(q=>projectToBoundary(q,plate).distance<1e-5||(state.siteClipShape==="circle"?Math.hypot(...q):Math.max(...q.map(Math.abs)))>=48-1e-6))edgeBuildings++;
-            else target="Cut";
-          }
-          for(const ring of [p.points,...(p.holes||[])])append(target,ring,true);
-        }
+        if(l.kind==="water")areas=mergedFootprints(areas);
+        for(const p of areas)for(const ring of cadFace(p))append(name,ring,true);
         if(!transport)for(const p of l.primitives){
           if(p.type==="polyline")append(name,p.points);
           if(p.type==="line")append(name,[[p.x1,p.y1],[p.x2,p.y2]]);
         }
       }
-      if(field(laser?"laser-contours":"ex-contours").checked&&state.terrain.heightsM){
+      if(document.getElementById("ex-contours").checked&&state.terrain.heightsM){
         for(const seg of cachedContours){
           const clipped=clipSegment(seg.x1,seg.y1,seg.x2,seg.y2,48,state.siteClipShape);
-          if(clipped)append(laser?"Engrave":seg.major?"C-TOPO-CONT-MAJ":"C-TOPO-CONT-MIN",[clipped.slice(0,2),clipped.slice(2)]);
+          if(clipped)append(seg.major?"C-TOPO-CONT-MAJ":"C-TOPO-CONT-MIN",[clipped.slice(0,2),clipped.slice(2)]);
         }
       }
-      return {paths,layers:[...layers],lines:[],faces:[],edgeBuildings,credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
+      return {paths,layers:[...layers],lines:[],faces:[],credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
     }
 
     function planDXF(data){
@@ -165,7 +146,7 @@
 
     async function exportCadFile(mode,format){
       try{
-        const data=mode==="3d"?cadModel():cadPlan(mode==="laser");
+        const data=mode==="3d"?cadModel():cadPlan();
         if(!data.paths.length&&!data.faces.length&&!data.lines.length)throw Error("No visible geometry");
         const check=checkCAD(data);
         if(check.errors.length)throw Error(check.errors.join(", "));
@@ -174,10 +155,10 @@
           document.getElementById("cad-report").textContent+=document.getElementById("dwg-compat").checked?
             " · Long DWG outlines are connected chains. DXF keeps each ring closed.":" · Some readers skip large objects. Check long outlines.";
         }
-        const stem=sanitizeFilenameBase()+"_"+mode+(mode==="laser"?"_1-"+document.getElementById("laser-scale").value:"");
+        const stem=sanitizeFilenameBase()+"_"+mode;
         const file=stem+"."+format,body=format==="dwg"?await encodeDWG(data):planDXF(data);
         downloadBlob(body,file,"application/"+format);
-        showToast(data.edgeBuildings?data.edgeBuildings+" edge footprints moved to Engrave":"Exported "+file);
+        showToast("Exported "+file);
       }catch(error){showToast("CAD export failed · "+error.message,true);}
     }
 

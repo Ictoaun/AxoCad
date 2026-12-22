@@ -109,11 +109,14 @@ export async function fabricationChecks(page,out){
   assert.equal(report.round.intervalM,.75);
   await page.click('[data-tab=io]');
   await page.click('#fab-card > summary');
+  await page.selectOption('#fab-preset','terrain');
   await page.fill('#fab-span','480');
+  await page.locator('#fab-settings details').filter({hasText:'Water & bank profile'}).locator('summary').click();
   await page.selectOption('#fab-treatment','insert');
   await page.click('#fab-build');
   await page.waitForSelector('#fab-result:not([hidden])');
   await page.selectOption('#fab-select','Terrain_01');
+  if(await page.isVisible('#fab-accept'))await page.check('#fab-accept');
   await page.locator('#fab-card').screenshot({path:resolve(out,'fabrication.png')});
   const download=async format=>{
     const waiting=page.waitForEvent('download');

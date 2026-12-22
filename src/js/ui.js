@@ -6,7 +6,7 @@
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabKey}`));
       document.getElementById("sidebar").classList.remove("collapsed");
       if (tabKey === "map") setTimeout(() => { initMapPicker(); if (pickerMap) { pickerMap.invalidateSize(); syncMapPicker(); } }, 80);
-      if (tabKey === "io"){updateExportStats();describeModel();}
+      if (tabKey === "io"){updateExportStats();}
       renderScene();
     }
     document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
@@ -26,11 +26,6 @@
     document.getElementById("btn-hdr-png").addEventListener("click", exportPNG);
     document.getElementById("sel-png-scale").addEventListener("change", e => { state.pngScale = +e.target.value || 2; });
 
-    function describeModel(){
-      const mm=96*getMetersPerSlab()*1000/+document.getElementById("laser-scale").value;
-      document.getElementById("laser-size").textContent=mm.toFixed(1)+" mm "+(state.siteClipShape==="circle"?"diameter":"square")+" · 1 unit = 1 mm";
-    }
-    document.getElementById("laser-scale").addEventListener("change",describeModel);
     document.querySelectorAll("[data-cad]").forEach(btn=>btn.addEventListener("click",async()=>{
       btn.disabled=true;
       try{await exportCadFile(btn.dataset.cad,btn.dataset.format);}

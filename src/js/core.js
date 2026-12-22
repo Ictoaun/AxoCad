@@ -142,6 +142,7 @@
       windSpeedMs: 6,
       windRoseBins: null,
       showWalkRings: false,
+      fabrication:null,
       showSection: false,
       sectionAngle: 0,
       sectionOffset: 0,

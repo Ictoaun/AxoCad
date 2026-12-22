@@ -567,6 +567,24 @@
     #fab-card .primary { width:100%; }
     #fab-card :is(.small-note,#fab-notes) { white-space:pre-line; overflow-wrap:anywhere; margin:7px 0; }
     #fab-view svg { width:100%; max-height:275px; display:block; background:#f5f5ef; margin:8px 0; border-radius:6px; }
+
+    #fab-card details { border-top:1px solid var(--border); padding:8px 0; }
+    #fab-card summary { cursor:pointer; font-weight:600; }
+    #fab-card details summary { font-size:12px; padding:3px 0; }
+    #fab-card label.col { display:flex; flex-direction:column; gap:5px; font-size:11px; }
+    #fab-card input[type=text] { width:100%; box-sizing:border-box; height:30px; background:var(--bg); border:1px solid var(--border); color:inherit; padding:4px 6px; border-radius:5px; }
+    #fab-card .grid-2 { align-items:end; }
+    #fab-card :is(input,select,button,.col) { min-width:0; max-width:100%; }
+    #fab-card .wide { grid-column:1/-1; }
+    #fab-card .chk-row { font-size:11px; align-self:center; }
+    #fab-card #fab-status:not(:empty) { padding:9px; border-radius:5px; background:var(--bg); font-variant-numeric:tabular-nums; }
+    #fab-card #fab-notes { max-height:260px; overflow:auto; }
+    #fab-card #fab-issues { overflow-wrap:anywhere; }
+    #fab-card #fab-view svg { background:#f8f8f4; }
+    #fab-dialog { border:1px solid var(--border); border-radius:12px; width:min(90vw,1200px); max-height:92vh; background:#f8f8f4; }
+    #fab-dialog form { text-align:right; }
+    #fab-dialog svg { display:block; margin:auto; width:100%; height:76vh; }
+    #fab-dialog::backdrop { background:#14233588; }
 </style>
 </head>
 <body>
@@ -1276,77 +1294,44 @@
             <p class="small-note" id="sheet-note" aria-live="polite"></p>
             <button type="button" id="save-sheet" class="primary">Export sheet</button>
           </div>
-          <details class="card model-options">
-            <summary>Laser-cut model</summary>
-            <div class="grid-2">
-              <label class="col">Model scale
-                <select id="laser-scale"><option value="50">1:50</option><option value="100">1:100</option><option value="250">1:250</option><option value="1250">1:1250</option><option value="2500">1:2500</option><option value="200">1:200</option><option value="500">1:500</option><option value="1000" selected>1:1000</option><option value="2000">1:2000</option><option value="5000">1:5000</option></select>
-              </label>
-              <label class="col">Buildings
-                <select id="laser-buildings"><option value="engrave">Engrave</option><option value="cut">Cut sockets</option><option value="omit">Omit</option></select>
-              </label>
-              <label class="chk-row"><input id="laser-site" type="checkbox" checked />Site outlines</label>
-              <label class="chk-row"><input id="laser-contours" type="checkbox" />Contours</label>
-            </div>
-            <p class="small-note" id="laser-size"></p>
-            <p class="small-note">Cut in red, Engrave in blue. Visible layers only. Edge buildings engrave. Check units, material and kerf before cutting.</p>
-            <div class="grid-2">
-              <button type="button" data-cad="laser" data-format="dxf">Laser DXF</button>
-              <button type="button" data-cad="laser" data-format="dwg">Laser DWG</button>
-            </div>
-          </details>
           <details class="card model-options" id="fab-card">
-            <summary>Layered terrain model</summary>
-            <p class="small-note">Load elevation data in Analysis. Uses the visible map layers and loaded grid, independent of camera and relief settings.</p>
-            <div id="fab-settings">
-              <div class="grid-2">
-                <label class="col">Scale 1 : <input type="number" id="fab-scale" min="1" step="any" value="500" list="fab-scales"></label>
-                <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option></datalist>
-                <label class="col">Model span · mm<input id="fab-span" type="number" min=".1" step="any"></label>
-                <label class="col">Ply · mm<input type="number" id="fab-stock" min=".01" step="any" value="3" list="fab-stocks"></label>
-                <datalist id="fab-stocks"><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
-                <label class="col">Base · mm (0 off)<input type="number" min="0" step="any" id="fab-base" value="3"></label>
-                <label class="col">Water<select id="fab-treatment"><option value="engrave">Engrave</option><option value="recess">Recess</option><option value="insert">Recess + insert</option></select></label>
-                <label class="col">Recess · mm<input id="fab-depth" type="number" min=".01" value="3" step="any"></label>
-                <label class="col">Buildings<select id="fab-buildings"><option value="engrave">Engrave</option><option value="score">Score</option><option value="parts">Cut parts + trace</option><option value="omit">Omit</option></select></label>
-                <label class="chk-row"><input id="fab-engrave" type="checkbox" checked>Site outlines</label>
-              </div>
-              <p class="small-note" id="fab-estimate"></p>
-              <details>
-                <summary>Stock, alignment &amp; operations</summary>
-                <div class="grid-2">
-                  <label class="col">Sheet W · mm<input id="fab-width" type="number" min=".1" value="600"></label>
-                  <label class="col">Sheet L · mm<input id="fab-length" type="number" min=".1" value="400"></label>
-                  <label class="col">Base datum · m<input id="fab-datum" type="number" step="any" placeholder="Site minimum"></label>
-                  <label class="col">Vertical exaggeration<input id="fab-vertical" type="number" step=".1" min=".01" value="1"></label>
-                  <label class="col">Min. detail · mm<input id="fab-tolerance" type="number" min=".01" step=".05" value=".3"></label>
-                  <label class="col">Line weight · mm<select id="fab-weight"><option value="5">0.05</option><option value="9">0.09</option><option value="13">0.13</option><option value="18">0.18</option><option value="25">0.25</option></select></label>
-                  <label class="col">Pilot Ø · mm (0 off)<input id="fab-pin" type="number" min="0" step=".1" value="0"></label>
-                  <label class="chk-row"><input id="fab-bridges" type="checkbox">Bridge profiles</label>
-                  <label class="chk-row"><input id="fab-registration" type="checkbox">Placement traces</label>
-                  <label class="chk-row"><input id="fab-annotations" type="checkbox">Layout marks</label>
-                  <label class="chk-row"><input id="fab-waterLine" type="checkbox" checked>Trace water</label>
-                  <label class="chk-row"><input id="fab-cutBase" type="checkbox">Cut base at water</label>
-                </div>
-                <div id="fab-pens" class="grid-2"></div>
-              </details>
+            <summary>Fabrication suite</summary>
+            <p class="small-note">Laser cutting · north up · visible map layers. All physical dimensions in mm unless marked.</p>
+            <div class="grid-2">
+              <label class="col">Starting point<select id="fab-preset">
+                <option value="minimal">Minimal urban</option><option value="urban">Urban relief</option><option value="river">Riverfront</option>
+                <option value="terrain">Terrain</option><option value="exhibition">Exhibition</option><option value="custom">Custom</option>
+              </select></label>
+              <button type="button" id="fab-reset">Reset</button>
             </div>
-            <button type="button" id="fab-build" class="primary">Calculate &amp; check layers</button>
+            <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option><option>5000</option></datalist>
+            <datalist id="fab-stocks"><option>0.5</option><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
+            <datalist id="fab-materials"></datalist>
+            <div id="fab-settings"></div>
+            <p id="fab-estimate" class="small-note"></p>
+            <div class="grid-2"><button id="fab-load">Load settings</button><button id="fab-save">Save settings</button></div>
+            <input hidden type="file" id="fab-file" accept=".json">
+            <button type="button" class="primary" id="fab-build">Calculate &amp; check</button>
             <p class="small-note" role="status" id="fab-status"></p>
             <div id="fab-result" hidden>
-              <select id="fab-select" aria-label="Preview material layer"></select>
+              <select id="fab-select" aria-label="Preview or export"></select>
               <div id="fab-view"></div>
+              <div class="grid-2"><button id="fab-large">Enlarge preview</button><button id="fab-edit">Plate settings</button></div>
+              <div id="fab-edit-area" hidden></div>
+              <details><summary>Preview options</summary><div id="fab-options" class="grid-2"></div>
+                <label class="col">Section position · south to north<input type="range" id="fab-section" min="-49" max="49" value="0"></label>
+              </details>
               <p id="fab-caption" class="small-note"></p>
               <details><summary id="fab-issues"></summary><p class="small-note" id="fab-notes"></p></details>
+              <label class="chk-row" id="fab-review"><input type="checkbox" id="fab-accept">I’ve reviewed the warnings</label>
               <div class="grid-2">
-                <button type="button" data-fab="dxf">DXF</button>
-                <button type="button" data-fab="dwg">DWG</button>
-                <button type="button" data-fab="svg">Layer SVG</button>
-                <button type="button" data-fab="json">Check report</button>
+                <button type="button" data-fab="dxf">DXF</button><button type="button" data-fab="dwg">DWG</button>
+                <button type="button" data-fab="svg">SVG</button><button type="button" data-fab="json">Check report</button>
               </div>
               <button type="button" class="primary" data-fab="zip">Manufacturing package · ZIP</button>
-              <p class="small-note">Use one drawing set at 100% in mm. Review flags and test fit. No kerf compensation.</p>
+              <p class="small-note">Choose a plate, tile or sheet above for individual files. Check a test cut before production.</p>
             </div>
+            <dialog id="fab-dialog"><form method="dialog"><button>Close</button></form><div></div></dialog>
           </details>
           <div class="card">
             <div class="card-title">
@@ -1769,6 +1754,7 @@ Address all questions regarding this license to:
       windSpeedMs: 6,
       windRoseBins: null,
       showWalkRings: false,
+      fabrication:null,
       showSection: false,
       sectionAngle: 0,
       sectionOffset: 0,
@@ -6421,8 +6407,14 @@ const earTriangles=earTrianglesFactory();
       return cfg.factor===1000?cfg:{unitName:"meter",meterVal:1,factor:1,label:"1:1 m"};
     }
     function cadPlan(laser=false,master=masterSite()){
-      const field=id=>document.getElementById(id),size=+field("laser-scale").value;
-      const cfg=laser?{unitName:"millimeter",factor:1000/size}:masterUnits();
+      // Backward-compatible entry point for scripts using the original
+      // flat laser drawing. The plate comes from the shared physical job.
+      if(laser){
+        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},reserve:0,treatment:"engrave"},master);
+        if(job.report.errors.length)throw Error(job.report.errors.join(", "));
+        return job.terrain[0];
+      }
+      const cfg=masterUnits();
       const scale=getMetersPerSlab()*cfg.factor,plate=master.plate;
       const paths=[],layers=new Map(),edges=new Set();
       const key=p=>p.join(",");
@@ -6436,55 +6428,30 @@ const earTriangles=earTrianglesFactory();
         if(clean.length>2&&key(clean[0])===key(clean.at(-1))){clean.pop();closed=true;}
         if(clean.length<(closed?3:2))return;
         const emit=(points,closed)=>{if(points.length>=2)paths.push({layer,points,closed});};
-        if(!laser){
-          const id=layer+":"+clean.slice(0,closed?clean.length:-1).map((p,i)=>cadEdge(p,clean[(i+1)%clean.length])).sort().join(";");
-          if(!edges.has(id)){layers.set(layer,7);emit(clean,closed);edges.add(id);}
-          return;
-        }
-        // Never run a second pass along a shared edge, including opposite windings.
-        let run=[],split=false;
-        for(let i=0;i<clean.length-(closed?0:1);i++){
-          const a=clean[i],b=clean[(i+1)%clean.length],id=[key(a),key(b)].sort().join("/");
-          const onFrame=layer==="Engrave"&&state.siteClipShape!=="circle"&&[0,1].some(k=>a[k]===b[k]&&Math.abs(Math.abs(a[k])-48*scale)<1e-6);
-          if(edges.has(id)||onFrame){emit(run,false);run=[];split=true;continue;}
-          edges.add(id);if(!run.length)run.push(a);run.push(b);
-        }
-        if(closed&&!split)run.pop();
-        emit(run,closed&&!split);
+        const id=layer+":"+clean.slice(0,closed?clean.length:-1).map((p,i)=>cadEdge(p,clean[(i+1)%clean.length])).sort().join(";");
+        if(!edges.has(id)){layers.set(layer,7);emit(clean,closed);edges.add(id);}
       };
-      if(laser){
-        layers.set("Cut",1);layers.set("Engrave",5);
-        append("Cut",state.siteClipShape==="circle"?canopyRing(0,0,48,360):plate,true);
-      }
       const visible=master.layers;
-      if(!laser)for(const name of Object.values(cadKinds))layers.set(name,7);
-      let edgeBuildings=0;
+      for(const name of Object.values(cadKinds))layers.set(name,7);
+
       for(const l of [...visible].sort((a,b)=>Number(b.kind==="building")-Number(a.kind==="building"))){
-        const building=l.kind==="building",transport=l.kind==="road"||l.kind==="footpath";
-        if(laser&&(building?field("laser-buildings").value==="omit":!field("laser-site").checked))continue;
-        const name=laser?"Engrave":cadKinds[l.kind]||cadLayerName(l.name);
+        const transport=l.kind==="road"||l.kind==="footpath";
+        const name=cadKinds[l.kind]||cadLayerName(l.name);
         let areas=l.primitives.filter(p=>p.type==="poly"&&p.points?.length>=3);
-        if((laser&&!transport)||l.kind==="water")areas=mergedFootprints(areas,laser&&building);
-        for(const p of areas){
-          let target=name;
-          if(laser&&building&&field("laser-buildings").value==="cut"){
-            if(p.points.some(q=>projectToBoundary(q,plate).distance<1e-5||(state.siteClipShape==="circle"?Math.hypot(...q):Math.max(...q.map(Math.abs)))>=48-1e-6))edgeBuildings++;
-            else target="Cut";
-          }
-          for(const ring of [p.points,...(p.holes||[])])append(target,ring,true);
-        }
+        if(l.kind==="water")areas=mergedFootprints(areas);
+        for(const p of areas)for(const ring of cadFace(p))append(name,ring,true);
         if(!transport)for(const p of l.primitives){
           if(p.type==="polyline")append(name,p.points);
           if(p.type==="line")append(name,[[p.x1,p.y1],[p.x2,p.y2]]);
         }
       }
-      if(field(laser?"laser-contours":"ex-contours").checked&&state.terrain.heightsM){
+      if(document.getElementById("ex-contours").checked&&state.terrain.heightsM){
         for(const seg of cachedContours){
           const clipped=clipSegment(seg.x1,seg.y1,seg.x2,seg.y2,48,state.siteClipShape);
-          if(clipped)append(laser?"Engrave":seg.major?"C-TOPO-CONT-MAJ":"C-TOPO-CONT-MIN",[clipped.slice(0,2),clipped.slice(2)]);
+          if(clipped)append(seg.major?"C-TOPO-CONT-MAJ":"C-TOPO-CONT-MIN",[clipped.slice(0,2),clipped.slice(2)]);
         }
       }
-      return {paths,layers:[...layers],lines:[],faces:[],edgeBuildings,credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
+      return {paths,layers:[...layers],lines:[],faces:[],credits:master.credits,notes:master.notes,reference:master.reference,span:master.span,sourceCounts:master.sourceCounts,units:cfg.unitName==="meter"?6:4};
     }
 
     function planDXF(data){
@@ -6567,7 +6534,7 @@ const earTriangles=earTrianglesFactory();
 
     async function exportCadFile(mode,format){
       try{
-        const data=mode==="3d"?cadModel():cadPlan(mode==="laser");
+        const data=mode==="3d"?cadModel():cadPlan();
         if(!data.paths.length&&!data.faces.length&&!data.lines.length)throw Error("No visible geometry");
         const check=checkCAD(data);
         if(check.errors.length)throw Error(check.errors.join(", "));
@@ -6576,10 +6543,10 @@ const earTriangles=earTrianglesFactory();
           document.getElementById("cad-report").textContent+=document.getElementById("dwg-compat").checked?
             " · Long DWG outlines are connected chains. DXF keeps each ring closed.":" · Some readers skip large objects. Check long outlines.";
         }
-        const stem=sanitizeFilenameBase()+"_"+mode+(mode==="laser"?"_1-"+document.getElementById("laser-scale").value:"");
+        const stem=sanitizeFilenameBase()+"_"+mode;
         const file=stem+"."+format,body=format==="dwg"?await encodeDWG(data):planDXF(data);
         downloadBlob(body,file,"application/"+format);
-        showToast(data.edgeBuildings?data.edgeBuildings+" edge footprints moved to Engrave":"Exported "+file);
+        showToast("Exported "+file);
       }catch(error){showToast("CAD export failed · "+error.message,true);}
     }
 
@@ -7741,27 +7708,14 @@ const earTriangles=earTrianglesFactory();
         const lines=s.paths.filter(p=>p.layer===layer).map(plotPath).join("");
         return lines?'<g id="'+layer+'" stroke="'+plotColours[c]+'" stroke-width="'+w/100+'"><path d="'+lines+'"/></g>':"";
       });
-      return '<svg xmlns="http://www.w3.org/2000/svg" width="'+span+'mm" height="'+span+'mm" viewBox="'+[-span/2,-span/2,span,span].join(" ")+'" fill="none"><title>'+s.id+'</title><desc>'+escapeXml(s.credits.join(" | "))+'</desc>'+groups.join("")+'</svg>';
-    }
-
-    function stockLayouts(job){
-      const {sheets,span,o}=job,layouts=[],step=span+4;
-      const cols=Math.max(1,Math.floor((o.width+4)/step)),rows=Math.max(1,Math.floor((o.length+4)/step));
-      for(const t of [...new Set(sheets.map(s=>s.thickness))]){
-        let page;
-        sheets.filter(s=>s.thickness===t).forEach((s,i)=>{
-          const k=i%(cols*rows);
-          if(!k){page={...s,id:"Stock_"+(layouts.length+1),paths:[],items:[]};layouts.push(page);}
-          const dx=span/2+k%cols*step,dy=span/2+Math.floor(k/cols)*step;
-          page.items.push({id:s.id,centreMm:[dx,dy]});
-          for(const p of s.paths)page.paths.push({...p,points:p.points.map(([x,y])=>[cadRound(x+dx),cadRound(y+dy)])});
-        });
-      }
-      return layouts;
+      const [a,b,c,d]=drawingBounds(s).flatMap(q=>q.slice(0,2));
+      const w=Math.max(span,2*Math.abs(a),2*Math.abs(c)),h=Math.max(span,2*Math.abs(b),2*Math.abs(d));
+      const [x,y,width,height]=s.view||[-w/2,-h/2,w,h];
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'mm" height="'+height+'mm" viewBox="'+[x,y,width,height].join(" ")+'" fill="none"><title>'+escapeXml(s.id)+'</title><desc>'+escapeXml(s.credits.join(" | "))+'</desc><g transform="translate(0,'+(s.view?height:0)+')">'+groups.join("")+'</g></svg>';
     }
 
     function combinedDrawing(job){
-      const {sheets,span,o}=job;
+      const {sheets,o}=job,span=Math.max(job.span,...job.report.framedMm,...sheets.map(s=>Math.max(...drawingBounds(s).flat().map(Math.abs))*2));
       const data={...sheets[0],id:"All",paths:[]},gap=Math.max(10,span*.06);
       const cols=Math.ceil(Math.sqrt(sheets.length));
       sheets.forEach((s,i)=>{
@@ -7781,7 +7735,7 @@ const earTriangles=earTrianglesFactory();
     // Small vector PDF writer for dimensioned assembly diagrams. Coordinates
     // are PDF points. Each page uses base-14 fonts and ASCII content.
     function guidePDF(job,name){
-      const {sheets,report:r,o,span}=job;
+      const {sheets,report:r,o}=job,span=Math.max(job.span,...r.framedMm);
       const pages=[];let body="";
       const ascii=s=>String(s).replaceAll("©","(c)").replaceAll("·","-").replace(/[^ -~]/g," ");
       const line=(x,y,size,s,bold=false)=>{body+="BT /"+(bold?"B":"F")+" "+size+" Tf "+x+" "+y+" Td ("+ascii(s).replace(/[()\\]/g,"\\$&")+") Tj ET\n";};
@@ -7795,7 +7749,7 @@ const earTriangles=earTrianglesFactory();
       const end=()=>pages.push(body);
       start(name.replaceAll("_"," ")+"   /   Assembly guide");
       line(40,712,12,r.modelMm.map(v=>+v.toFixed(3)).join(" x ")+" mm    /    "+r.terrainLayers+" terrain plies    /    "+o.stock+" mm stock",true);
-      line(40,691,10,"Datum "+r.datumM.toFixed(3)+" m    /    Interval "+r.intervalM.toFixed(3)+" m    /    Vertical factor "+o.vertical+"    /    Foundation "+o.base+" mm");
+      line(40,691,10,"Datum "+r.datumM.toFixed(3)+" m    /    Interval "+(r.intervalM??0).toFixed(3)+" m    /    "+o.mode+"    /    "+o.baseCount+" base setting(s)");
       line(40,673,10,"Water   "+o.treatment+"    /    Requested pocket "+r.recessPlies+" plies, limited locally by the terrain stack.");
       line(40,655,10,"Water recesses are fabrication settings. Riverbed depths are unknown.");
       let y=616;
@@ -7814,7 +7768,7 @@ const earTriangles=earTrianglesFactory();
         "Confirm mm with a known dimension. Keep the common site centre and north orientation.",
         "Red or other assigned colours are layer identifiers. Check each operation in your software.",
         "Check material, clearance, minimum widths and kerf on a test piece before using stock.",
-        "Stock estimates use rectangular frames with 4 mm between frames. Check bed margins."]);
+        "Check Placement.csv for sheet rotation. Check stock tolerance, margin and kerf before cutting."]);
       section("02    Build from the bottom up",[
         "Keep the cut profiles, including islands. Match loose parts to the diagrams on the following pages.",
         "Use Registration as an optional placement trace on the lower ply. Disable Assembly for production.",
@@ -7825,9 +7779,9 @@ const earTriangles=earTrianglesFactory();
       end();
       start("Material and alignment");
       y=708;
-      section("Stock estimate",[
-        "Sheet size "+o.width+" x "+o.length+" mm. Allow additional space for your machine and material.",
-        ...r.material.map(m=>m.thicknessMm+" mm stock    /    "+m.blanks+" profile blanks    /    "+(m.sheets?m.sheets+" sheets":"frame exceeds stock"))]);
+      section("Stock by material",[
+        "Use one set only. Stock packing uses nominal outlines with margins. Check all loose pieces.",
+        ...r.material.map(m=>m.material+" "+m.thicknessMm+" mm  ("+m.width+" x "+m.length+")    /    "+m.blanks+" profile blanks    /    "+(m.sheets?m.sheets+" sheets":"frame exceeds stock"))]);
       section("Location and vertical reference",[
         "Site centre   "+r.reference.latitude+", "+r.reference.longitude+"    /    Local X east, Y north",
         "Elevation range "+r.rangeM.map(v=>v.toFixed(3)).join(" to ")+" m    /    Grid spacing "+r.gridSpacingM.toFixed(2)+" m",
@@ -7836,17 +7790,18 @@ const earTriangles=earTrianglesFactory();
         "DXF and SVG contain the same profiles. Placement.csv lists centres for the optional stock layouts.",
         "Registration traces show the next level on its support. Surface and alignment files repeat",
         "operations from the individual drawings. Do not run these twice.",
-        "Numbers in Materials.csv match the profile diagrams. The orientation stays fixed on every sheet."]);
+        "Numbers in Materials.csv match the profile diagrams. Stock layouts may be rotated."]);
       section("Sources",r.credits);end();
       for(let i=0;i<sheets.length;i+=6){
         start("Profiles   /   "+(i+1)+" to "+Math.min(i+6,sheets.length));
-        line(40,721,10,"Read left to right. Shading shows material to keep. White indicates an opening or offcut.");
+        line(40,721,10,"Read left to right. Shading shows material to keep. Views fitted individually. See Materials.csv for locations.");
         sheets.slice(i,i+6).forEach((s,j)=>{
           const x=40+j%2*265,y=679-Math.floor(j/2)*211;
-          line(x,y,11,(i+j+1)+"    "+s.id.replaceAll("_"," "),true);
-          line(x,y-16,9,s.thickness+" mm    /    "+s.shape.length+(s.shape.length===1?" piece":" pieces")+(s.z==null?"":"    /    "+s.z.toFixed(3)+" m"));
+          line(x,y,11,(i+j+1)+"    "+s.id.replaceAll("_"," ").slice(0,30),true);
+          line(x,y-16,9,(s.material+" "+s.thickness+" mm    /    bottom "+s.bottom+" mm"+(s.z==null?"":"    /    "+s.z.toFixed(2)+" m")).slice(0,51));
           body+="q .3 w .25 .38 .37 RG "+(s.id.startsWith("Water")?".60 .80 .87":".72 .81 .76")+" rg\n";
-          const xy=([a,b])=>(x+116+150*a/span).toFixed(3)+" "+(y-105+150*b/span).toFixed(3);
+          const [a,b,c,d]=stockBounds(s.nominal),zoom=144/Math.max(c-a,d-b);
+          const xy=([u,v])=>(x+116+zoom*(u-(a+c)/2)).toFixed(3)+" "+(y-105+zoom*(v-(b+d)/2)).toFixed(3);
           body+=".85 .88 .87 RG "+(x+41)+" "+(y-180)+" 150 150 re S .25 .38 .37 RG\n";
           for(const p of s.paths)if(p.layer==="Cut")body+=p.points.map((q,k)=>xy(q)+(k?" l":" m")).join("\n")+" h\n";
           body+="B* Q\n";
@@ -7864,7 +7819,10 @@ const earTriangles=earTrianglesFactory();
     function fabPackage(job,name){
       if(job.report.errors.length)throw Error("Resolve errors before generating files.");
       const files={},put=(file,s)=>{files[file]=AxoZip.strToU8(s);};
-      const csv=rows=>rows.map(r=>r.join(",")).join("\r\n")+"\r\n";
+      const csv=rows=>rows.map(r=>r.map(v=>{
+        let t=String(v??"");if(typeof v==="string"&&/^[=+@\-\t]/.test(t))t="'"+t;
+        return '"'+t.replaceAll('"','""')+'"';
+      }).join(",")).join("\r\n")+"\r\n";
       for(const s of job.sheets){
         const base=name+"_"+s.id;
         put("DXF/"+base+".dxf",planDXF(s));put("SVG/"+base+".svg",profileSVG(s,job.span));
@@ -7873,106 +7831,353 @@ const earTriangles=earTrianglesFactory();
           if(paths.length)put("Reference/"+base+"_"+label+".dxf",planDXF({...s,paths}));
         }
       }
-      const stock=[];
-      if(job.report.material.every(m=>m.sheets))for(const s of stockLayouts(job)){
-        put("Layouts/"+s.id+".dxf",planDXF(s));
-        for(const item of s.items)stock.push([s.id,s.thickness,item.id,...item.centreMm]);
+      for(const tile of job.tiles){
+        put("Tiles/"+tile.id+".dxf",planDXF(tile));
+        put("Tiles/"+tile.id+".svg",profileSVG(tile,job.span));
       }
-      if(stock.length)put("Layouts/Placement.csv",csv([["sheet","stock_mm","profile","centre_x_mm","centre_y_mm"],...stock]));
+      const stock=[];
+      for(const s of job.layouts){
+        put("Layouts/"+s.id+".dxf",planDXF(s));put("Layouts/"+s.id+".svg",profileSVG(s,job.span));
+        for(const item of s.items)stock.push([s.id,s.material,s.thickness,s.width,s.length,item.id,...item.centreMm,item.angle]);
+      }
+      put("Layouts/Placement.csv",csv([["sheet","material","stock_mm","width","length","profile","centre_x_mm","centre_y_mm","rotation_ccw"],...stock]));
+      put("Layouts/Utilisation.csv",csv([["sheet","material","stock_mm2","used_mm2","waste_mm2","largest_edge","strip_mm2"],...job.layouts.map(s=>[s.id,s.material,s.width*s.length,s.area,s.width*s.length-s.area,s.offcut.side,s.offcut.area])]));
       put(name+"_All.dxf",planDXF(combinedDrawing(job)));
       put(name+"_Assembly_Guide.pdf",guidePDF(job,name));
       put("Validation.json",JSON.stringify(job.report,null,2));
-      put("Materials.csv",csv([["order","profile","stock_mm","threshold_m","components","area_mm2"],...job.report.checks.map((c,i)=>[i+1,c.id,c.thicknessMm,c.levelM,c.components,c.areaMm2])]));
-      if(job.schedule.length)put("Buildings.csv",csv([["id","first_x_mm","first_y_mm","height_m","basis","nominal_plies","seat_range_m"],...job.schedule]));
-      put("Readme.txt",["AxoCad v1.4.1 | Use one output set only. Reference separates operations already in DXF.",
-        "All.dxf = overview, left to right. Layouts = optional stock grids. No kerf or margins applied.",
-        "DXF and SVG are at final size in mm. Use the page bounds for SVG alignment. North is up.",
-        "Review the guide, validation and material schedule. Digital checks do not establish manufacturability.",
-        "Registration traces belong on covered surfaces. Assembly markers are for reference only.",
+      put("Fabrication.json",JSON.stringify(job.o,null,2));
+      put("Materials.csv",csv([["order","profile","name","role","material","stock_mm","bottom_mm","threshold_m","components","area_mm2","kerf_mm",...fabOps.map(k=>k+"_mm")],
+        ...job.sheets.map(s=>[s.number,s.id,s.name,s.role,s.material,s.thickness,s.bottom,s.z,s.shape.length,fabArea(s.nominal),s.kerf,
+          ...fabOps.map(k=>s.paths.filter(p=>p.layer===k).reduce((a,p)=>a+pathMM(p),0))])]));
+      if(job.schedule.length)put("Buildings.csv",csv([["id","first_x_mm","first_y_mm","height_m","basis","plies","seat_range_mm","bottom_mm","assembled_mm"],...job.schedule]));
+      if(job.bridges.length)put("Bridges.csv",csv([["id","x0_mm","y0_mm","x1_mm","y1_mm","span_mm","mean_width_mm","low_mm","high_mm","preset"],...job.bridges]));
+      for(const id of ["plan","explode","section"])put("Reference/"+id+".svg",fabricationPreview(job,id));
+      put("Readme.txt",["AxoCad v1.4.1 | Use one output set. Operation references repeat existing marks.",
+        "DXF and SVG are alternatives. Cut at 100% in mm. North is up except on packed stock.",
+        "All.dxf is an overview of the unsplit plates. Tile files retain the common site origin.",
+        "Review Validation.json before use. Check Placement.csv and material assignments.",
+        "Kerf values are full widths. Do not compensate twice. Test material fit independently.",
+        "Loose bridge side profiles are local elevation drawings. Seat them using Bridges.csv.",
         ...job.report.credits].join("\r\n"));
       return AxoZip.zipSync(files,{level:5});
     }
 
-    function fabricationPreview(job,id){
-      const {span,sheets,stack,inserts,parts}=job;
-      const single=sheets.find(s=>s.id===id),explode=id==="explode";
-      const order=single?[single]:[...stack,...inserts,...parts];
-      const depth=explode?.17*span:0;
-      const content=order.map((s,i)=>{
-        const fill=s.id.startsWith("Water")?"#89bed6":s.id==="Buildings"?"#fafaf7":s.id==="Base_Plate"?"#c6bda9":"hsl(95 19% "+(69+i*19/order.length)+"%)";
-        const d=op=>s.paths.filter(p=>p.layer===op).map(plotPath).join("");
-        const transform=explode?"translate(0,"+((order.length-1)/2-i)*depth+") scale(.88 .42) rotate(-35)":"";
-        return '<g transform="'+transform+'" stroke-width="'+span/620+'"><path d="'+d("Cut")+'" fill="'+fill+'" fill-rule="evenodd" stroke="#455557"/><path d="'+d("Engrave")+d("Score")+'" fill="none" stroke="#4a615b"/><path d="'+d("Registration")+'" fill="none" stroke="#a34679"/></g>';
-      });
-      const w=span*(explode?1.34:1.05),h=explode?span*.69+(order.length-1)*depth:w;
-      return '<svg viewBox="'+[-w/2,-h/2,w,h].join(" ")+'" role="img" aria-label="Material profiles">'+content.join("")+'</svg>';
+    function fabricationPreview(job,id,hidden=new Set(),section=0){
+      const {sheets,tiles,layouts,span,report:r}=job;
+      const single=[...sheets,...tiles,...layouts].find(s=>s.id===id);
+      const explode=id==="explode",cut=id==="section"||id==="water";
+      const size=Math.max(...r.framedMm,span),gap=explode?size*.105:0;
+      const rows=single?[single]:sheets.filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
+      const body=[];
+      const line=(p,close=true)=>"M"+p.map(q=>q.map(k=>+k.toFixed(4)).join(",")).join("L")+(close?"Z":"");
+      const colour=s=>/^#[a-f0-9]{6}$/i.test(s.colour)?s.colour:"#d9d3c6";
+      const style=s=>' fill="'+colour(s)+'" fill-rule="evenodd" stroke="#344344"'+(s.role==="Insert"&&job.o.transparent?' fill-opacity=".42"':"");
+      let view,stroke=size/1200;
+      if(single){
+        const [a,b,c,d]=single.items?[0,0,single.width,single.length]:stockBounds(single.nominal);
+        const k=Math.max(c-a,d-b),pad=.04*k;stroke=k/950;
+        view=[a-pad,-d-pad,c-a+pad*2,d-b+pad*2];
+        if(single.items)body.push('<rect width="'+c+'" height="'+d+'" y="'+(-d)+'" fill="#fff" stroke="#94a3b8"/>');
+        body.push('<path d="'+single.paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(single)+'/>');
+        for(const [op,ink] of [["Engrave","#435352"],["Score","#ae6038"],["Registration","#a54487"]])
+          body.push('<path fill="none" d="'+single.paths.filter(p=>p.layer===op).map(plotPath).join("")+'" stroke="'+ink+'"/>');
+      }else if(cut){
+        // Intersect every ring at the same model ordinate. Pair crossings by
+        // parity so openings, islands and voids remain visible.
+        let y=section*span/100;
+        if(id==="water"&&job.inserts.length&&section===0){
+          const [,lo,,hi]=stockBounds(job.inserts[0].nominal);y=(lo+hi)/2;
+        }
+        const high=r.assembledHeightMm;
+        view=[-size*.53,-high-size*.025,size*1.06,high+size*.05];
+        stroke=Math.min(.05,job.o.stock*.08);
+        for(const s of rows)for(const poly of s.nominal){
+          const xs=[];
+          for(const ring of poly)ring.forEach(([x,v],i)=>{
+            const [u,w]=ring[(i+1)%ring.length];
+            if((v>y)!==(w>y))xs.push(x+(u-x)*(y-v)/(w-v));
+          });
+          xs.sort((a,b)=>a-b);
+          for(let i=1;i<xs.length;i+=2)body.push('<rect x="'+xs[i-1]+'" width="'+(xs[i]-xs[i-1])+'" y="'+(-s.bottom-s.thickness)+'" height="'+s.thickness+'"'+style(s)+'/>' );
+        }
+      }else{
+        const zLevels=[...new Set(rows.map(s=>s.bottom))],rise=r.assembledHeightMm+gap*Math.max(0,zLevels.length-1);
+        const zScale=Math.sqrt(.75);
+        view=[-size*.75,-size*.41-rise*zScale,size*1.5,size*.82+rise*zScale];
+        for(const s of rows){
+          const z=s.bottom+gap*zLevels.indexOf(s.bottom),top=z+s.thickness;
+          const project=([x,y],h)=>[(x+y)*Math.SQRT1_2,(x-y)*Math.SQRT1_2*.5-h*zScale];
+          const sides=[],caps=[];
+          for(const poly of s.nominal)for(const ring of poly){
+            caps.push(line(ring.map(q=>project(q,top))));
+            const orientation=Math.sign(signedPolyArea(ring))*(ring===poly[0]?1:-1);
+            ring.forEach((a,i)=>{
+              const b=ring[(i+1)%ring.length];
+              if(orientation*(b[0]+b[1]-a[0]-a[1])<=0)return;
+              sides.push(line([project(a,z),project(b,z),project(b,top),project(a,top)]));
+            });
+          }
+          body.push('<path d="'+sides.join("")+'" fill="'+colour(s)+'" stroke="#526261" stroke-width="'+stroke*.36+'"/><path d="'+caps.join("")+'"'+style(s)+'/>' );
+          const marks=s.paths.filter(p=>["Score","Engrave"].includes(p.layer)).map(p=>line(p.points.map(q=>project(q,top)),false));
+          if(marks.length)body.push('<path d="'+marks.join("")+'" fill="none" stroke="#596865" stroke-width="'+stroke*.65+'"/>');
+        }
+      }
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+view.join(" ")+'" role="img" aria-label="Fabrication preview" stroke-linejoin="round" stroke-width="'+stroke+'"><desc>'+escapeXml(r.credits.join(" | "))+'</desc>'+body.join("")+'</svg>';
     }
-
+    const fabricationPresets={
+      minimal:{mode:"flat",scale:1000,stock:1,base:0},
+      urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,parking:-1},bridges:true},
+      river:{mode:"flat",scale:2500,stock:1,base:3,depth:4,bed:3,bank:"both",treatment:"insert",insertStock:1,
+        relief:{road:-1,footpath:-1},bridges:true,width:800,length:600},
+      terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"},
+      exhibition:{mode:"count",count:6,stock:2,base:3,frame:"site",scale:2500,tile:"grid",registration:true}
+    };
+    const bankPresets={
+      natural:["both",2,2,1,1,3],steep:["above",2,1,.5,.5,0],shallow:["both",3,3,2,2,4],
+      canal:["none",1,1,0,0,0],wall:["none",1,1,0,0,0],lake:["below",1,2,1,2,3],
+      coast:["both",2,3,1,2,4],beach:["both",3,3,3,3,4]
+    };
     function setupWorkshop(){
       const el=id=>document.getElementById("fab-"+id),card=el("card"),result=el("result"),status=el("status");
-      let job=null,signature="";
+      const session=fabricationSession(),container=el("settings");
+      let job=null,signature="",draft,busy=false,serial=0;
       const key=()=>JSON.stringify([state.geoLat,state.geoLon,state.siteRadiusM,state.docName,state.siteClipShape,
-        state.terrain.heightsM,state.terrain.sourceLabel,state.dataSources,presentationLayers().map(l=>[l.kind,l.visible,l.primitives])]);
+        state.terrain.heightsM,state.terrain.sourceLabel,state.dataSources,cachedContours,presentationLayers().map(l=>[l.kind,l.visible,l.primitives])]);
+      const controls=[],sections=[];
+      function group(title,note="",open=false){
+        const block=document.createElement("details"),grid=document.createElement("div");
+        block.open=open;
+        if(title){
+          const summary=document.createElement("summary");summary.textContent=title;block.append(summary);
+          container.append(block);sections.push(block);
+        }
+        grid.className="grid-2";(title?block:container).append(grid);
+        if(note){const p=document.createElement("p");p.className="small-note";p.textContent=note;block.append(p);}
+        return grid;
+      }
+      function field(grid,k,label,options=null,show=null,wide=false){
+        const wrap=document.createElement("label"),node=document.createElement(options?"select":"input");
+        const value=fabDefaults[k],check=typeof value==="boolean";
+        wrap.className=(check?"chk-row":"col")+(wide?" wide":"");
+        node.id="fab-"+k;
+        if(options)for(const [v,t] of Object.entries(options))node.add(new Option(t,v));
+        else if(check)node.type="checkbox";
+        else if(typeof value==="string")node.type="text";
+        else {node.type="number";node.step="any";if(["stock","base","scale","deck","buildingStock","frameStock","insertStock"].includes(k))node.setAttribute("list","fab-"+(k==="scale"?"scales":"stocks"));}
+        if(check)wrap.append(node,label);else wrap.append(label,node);
+        grid.append(wrap);controls.push({wrap,node,k,show,check,number:!check&&typeof value!=="string"&&!k.startsWith("pen")});
+        return node;
+      }
+      const fields=(g,rows,show)=>{for(const [k,label] of Object.entries(rows))field(g,k,label,null,show);};
+      let g=group();
+      field(g,"mode","Terrain",{flat:"Flat · no DEM",auto:"Stock · true scale",count:"Choose layer count",interval:"Contour interval",levels:"Select elevations",custom:"Custom ply stack"},null,true);
+      fields(g,{scale:"Scale 1 : ",span:"Model span",stock:"Default ply",base:"Base · 0 off"});
+      fields(g,{baseCount:"Base plates"},d=>d.base>0);
+      fields(g,{reserve:"Extra depth"},d=>d.mode==="flat");
+      field(g,"count","Terrain layers",null,d=>d.mode==="count");
+      field(g,"interval","Interval · m",null,d=>d.mode==="interval");
+      field(g,"levels","Levels · metres, ascending",null,d=>d.mode==="levels",true).placeholder="0, 2, 5, 8";
+      field(g,"plies","Thicknesses · bottom to top",null,d=>d.mode==="custom",true).placeholder="1, 2, 1";
+      field(g,"datum","Datum · m",null,d=>d.mode!=="flat").placeholder="Site minimum";
+      field(g,"vertical","Vertical factor",null,d=>["auto","custom"].includes(d.mode));
+      g=group("Surfaces & engraving","Signed offsets in mm. Negative values recess the surface. A physical step replaces a coincident engraving. Unclassified ground stays at zero.");
+      fields(g,{engrave:"Site outlines",contours:"DEM contours"});
+      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach"})){
+        field(g,"offset-"+k,title);
+        const c=field(g,"trace-"+k,"Trace",null,d=>!d.relief[k]&&d.engrave);
+        c.type="checkbox";c.parentElement.className="chk-row";c.parentElement.prepend(c);
+      }
+      g=group("Water & bank profile","Depths are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
+      const pocket=d=>["insert","recess"].includes(d.treatment);
+      field(g,"treatment","Water",{engrave:"Engrave",flush:"Flush",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
+      field(g,"depth","Surface drop",null,pocket);
+      field(g,"bankPreset","Bank preset",{custom:"Custom",natural:"Natural river",steep:"Steep bank",shallow:"Shallow",canal:"Canal",wall:"Retaining wall",lake:"Lake / pond",coast:"Coast",beach:"Beach"},pocket);
+      field(g,"bank","Steps",{none:"Vertical",above:"Above water",below:"Below water",both:"Both"},pocket);
+      fields(g,{upper:"Upper steps",upperWidth:"Run per step"},d=>pocket(d)&&["both","above"].includes(d.bank));
+      fields(g,{lower:"Lower steps",lowerWidth:"Run per step"},d=>pocket(d)&&["both","below"].includes(d.bank));
+      fields(g,{bed:"Extra bed depth",bankLines:"Trace contours"},pocket);
+      fields(g,{insertStock:"Insert · 0 = ply",transparent:"Clear insert"},d=>d.treatment==="insert");
+      fields(g,{waterLine:"Water outline"},d=>d.treatment!=="flush");
+      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0,true);
+      g=group("Buildings & bridges","Bridge designs represent the mapped span. Dry fit supports and trim to bearing height. Block mode schedules full-height blanks.");
+      field(g,"buildings","Buildings",{engrave:"Engrave",score:"Score",cut:"Cut sockets",parts:"One ply",blocks:"Block blanks",stacked:"Stacked massing",omit:"Omit"});
+      fields(g,{buildingStock:"Building ply"},d=>["stacked","parts"].includes(d.buildings));
+      field(g,"buildingGuide","Trace seats",null,d=>["parts","blocks","stacked"].includes(d.buildings));
+      field(g,"bridges","Bridge parts");
+      const bridge=d=>d.bridges;
+      field(g,"bridgeStyle","Detail",{deck:"Flat deck",beam:"Beam",arch:"Arch",truss:"Truss",parapet:"Parapets",piers:"Piers / abutments"},bridge);
+      fields(g,{deck:"Deck ply"},bridge);
+      field(g,"rail","Side height",null,d=>bridge(d)&&!["deck","piers"].includes(d.bridgeStyle));
+      field(g,"pier","Pier stock",null,d=>bridge(d)&&d.bridgeStyle==="piers");
+      g=group("Tiles & framing","Seams divide the site at the original scale. Shifts are in mm east and north. An external frame adds to the finished size.");
+      field(g,"tile","Subdivision",{off:"Single site",auto:"Fit stock",grid:"Rows / columns",size:"Tile size"});
+      const tiled=d=>d.tile!=="off";
+      fields(g,{tileWidth:"Width",tileLength:"Length"},d=>d.tile==="size");
+      fields(g,{rows:"Rows",cols:"Columns"},d=>d.tile==="grid");
+      fields(g,{seamX:"Shift east",seamY:"Shift north",stagger:"Stagger"},tiled);
+      field(g,"joint","Seams",{straight:"Straight",tabs:"Tab & slot",lock:"Dovetail"},tiled);
+      field(g,"tab","Tab depth",null,d=>tiled(d)&&d.joint!=="straight");
+      field(g,"frame","Perimeter",{off:"No frame",site:"Site frame",tiles:"Tile frames"});
+      fields(g,{border:"Border width",frameStock:"Frame ply",frameCount:"Frame layers",gap:"Inside gap"},d=>d.frame!=="off");
+      g=group("Stock & nesting","Sheet sizes are per material. Kerf is the measured full cut width. Use zero when your cutter compensates. Plate settings appear after calculation.");
+      fields(g,{width:"Sheet width",length:"Sheet length",spacing:"Part spacing",margin:"Edge margin",kerf:"Kerf",tolerance:"Min. detail",toleranceStock:"Ply variation ±"});
+      field(g,"rotation","Grain / rotation",{0:"Lock",90:"Quarter turns",180:"Half turns"});
+      field(g,"nest","Priority",{waste:"Sheet count",offcut:"Save offcut",travel:"Short travel",assembly:"Assembly order",grid:"Unoptimised"});
+      field(g,"reuse","Use cutouts",null,d=>d.nest!=="grid");
+      g=group("Registration & pens","Pilots are concealed under the next layer. Registration traces and assembly markers use separate operations.");
+      fields(g,{pin:"Pilot Ø · 0 off",pinGap:"Hole clearance",registration:"Placement",annotations:"Layout marks"});
       fabOps.forEach((op,i)=>{
-        const label=document.createElement("label"),select=document.createElement("select");
-        label.className="col";label.textContent=op;select.id="fab-colour"+i;
-        ["Red","Yellow","Green","Cyan","Blue","Magenta","Black"].forEach((c,j)=>select.add(new Option(c,j+1)));
-        select.value=fabDefaults.colours[i];label.append(select);el("pens").append(label);
+        field(g,"pen"+i,op,{1:"Red",2:"Yellow",3:"Green",4:"Cyan",5:"Blue",6:"Magenta",7:"Black"});
+        field(g,"weight"+i,"Weight · mm",{5:".05",9:".09",13:".13",18:".18",25:".25"});
       });
-      function settings(){
-        const o={};
-        for(const [name,v] of Object.entries(fabDefaults)){
-          const input=el(name);
-          if(input)o[name]=typeof v==="boolean"?input.checked:typeof v==="string"?input.value:name==="datum"&&!input.value?null:+input.value;
+      const read=()=>{
+        for(const {k,node,check,number} of controls){
+          if(k==="span")continue;
+          if(k.startsWith("offset-"))draft.relief[k.slice(7)]=+node.value;
+          else if(k.startsWith("trace-"))draft.marks[k.slice(6)]=node.checked;
+          else if(k.startsWith("pen"))draft.colours[+k.at(-1)]=+node.value;
+          else if(k.startsWith("weight"))draft.weights[+k.at(-1)]=+node.value;
+          else if(k==="bankPreset")continue;
+          else draft[k]=check?node.checked:number?(k==="datum"&&!node.value?null:+node.value):node.value;
         }
-        o.colours=fabOps.map((_,i)=>+el("colour"+i).value);
-        return o;
-      }
-      const refresh=e=>{
-        if(e?.target===el("span")){
-          if(+el("span").value>0)el("scale").value=96000*getMetersPerSlab()/+el("span").value;
-          else el("scale").value="";
-        }
-        const o=settings(),mm=96000*getMetersPerSlab()/o.scale;
-        if(e?.target!==el("span"))el("span").value=Number.isFinite(mm)?+mm.toFixed(5):"";
-        el("depth").disabled=o.treatment==="engrave";
-        el("estimate").textContent="Each ply represents "+ +(o.scale*o.stock/1000/o.vertical).toFixed(4)+" m. Recesses round up to whole plies and stop at the base. Depth is a design setting.";
-        result.hidden=true;job=null;status.textContent="";
       };
-      card.addEventListener("toggle",()=>{if(card.open)refresh();});
-      el("settings").addEventListener("input",refresh);
-      function preview(){
-        const id=el("select").value,s=job.sheets.find(s=>s.id===id);
-        el("view").innerHTML=fabricationPreview(job,id);
-        el("caption").textContent=s?s.thickness+" mm stock · "+s.shape.length+(s.shape.length===1?" piece":" pieces")+(s.z==null?"":" · "+s.z.toFixed(3)+" m"):
-          "Schematic preview · DXF and DWG include all profiles side by side.";
-        for(const b of card.querySelectorAll("[data-fab]"))b.disabled=b.dataset.fab!=="json"&&(!!job.report.errors.length||(!s&&b.dataset.fab==="svg"));
+      function synchronise(target){
+        const o=draft;
+        for(const {wrap,show} of controls)wrap.hidden=!!show&&!show(o);
+        const span=96000*getMetersPerSlab()/o.scale;
+        if(target!==el("span"))el("span").value=Number.isFinite(span)?+span.toFixed(5):"";
+        const t=state.terrain,dem=t.heightsM?.length;
+        const info=o.mode==="flat"?"Flat ground · relief and water stay independent.":!dem?"Load terrain in Analysis or select Flat.":
+          "DEM "+t.minM.toFixed(2)+" to "+t.maxM.toFixed(2)+" m. "+(o.mode==="count"?"About "+((t.maxM-(o.datum??t.minM))/o.count).toFixed(2)+" m per level.":o.mode==="auto"?(o.stock*o.scale/1000/o.vertical).toFixed(3)+" m per default ply.":"Review vertical scale after calculation.");
+        el("estimate").textContent=info+(o.mode!=="flat"&&o.treatment==="insert"?" Terrain insert tops sit one insert thickness above the cut floor.":"");
+        state.fabrication=structuredClone(o);
       }
-      el("select").onchange=preview;
-      el("build").onclick=async()=>{
-        status.textContent="Sectioning elevation grid…";el("build").disabled=true;result.hidden=true;
+      function stop(){
+        serial++;if(busy)session.close();busy=false;job=null;
+        el("build").textContent="Calculate & check";result.hidden=true;status.textContent="";el("edit-area").hidden=true;
+      }
+      function set(o,preset="custom"){
+        stop();draft=structuredClone({...fabDefaults,...o});
+        try{draft.library={...JSON.parse(localStorage.getItem("axo-materials")||"{}"),...draft.library};}catch{}
+        for(const {k,node,check} of controls){
+          if(k==="span")continue;
+          if(k.startsWith("offset-"))node.value=draft.relief[k.slice(7)]||0;
+          else if(k.startsWith("trace-"))node.checked=draft.marks[k.slice(6)]!==false;
+          else if(k.startsWith("pen"))node.value=draft.colours[+k.at(-1)];
+          else if(k.startsWith("weight"))node.value=draft.weights[+k.at(-1)]||draft.weight;
+          else if(check)node.checked=draft[k];else node.value=draft[k]??(k==="bankPreset"?"custom":"");
+        }
+        el("preset").value=preset;
+        synchronise();
+      }
+      container.oninput=e=>{
+        stop();el("preset").value="custom";
+        if(e.target===el("span"))el("scale").value=96000*getMetersPerSlab()/+el("span").value;
+        if(e.target===el("bankPreset")){
+          const arr=bankPresets[e.target.value];
+          if(arr)["bank","upper","lower","upperWidth","lowerWidth","bed"].forEach((k,i)=>el(k).value=arr[i]);
+        }else el("bankPreset").value="custom";
+        read();synchronise(e.target);
+      };
+      el("reset").onclick=()=>set(fabricationPresets.minimal,"minimal");
+      el("preset").onchange=e=>{if(e.target.value!=="custom")set(fabricationPresets[e.target.value],e.target.value);};
+      el("save").onclick=()=>downloadBlob(JSON.stringify(draft,null,2),sanitizeFilenameBase()+"_Fabrication.json","application/json");
+      el("load").onclick=()=>el("file").click();
+      function restore(value){
         try{
-          await new Promise(r=>setTimeout(r,30));
-          signature=key();job=fabricate(settings());
-          const r=job.report;
-          status.textContent=r.modelMm.map(v=>+v.toFixed(2)).join(" × ")+" mm · "+r.terrainLayers+" terrain plies + "+job.inserts.length+" inserts\n"+
-            r.material.map(m=>m.blanks+" blanks at "+m.thicknessMm+" mm · "+(m.sheets?m.sheets+" sheets":"check stock")).join("\n");
-          el("issues").textContent=r.errors.length+" errors · "+r.warnings.length+" warnings";
-          el("notes").textContent=[...r.errors,...r.warnings,r.paths+" paths checked. Review physical tolerances and support."].join("\n");
-          const select=el("select");select.replaceChildren(new Option("Assembled plan","plan"),new Option("Exploded profiles","explode"));
-          for(const s of job.sheets)select.add(new Option(s.id.replaceAll("_"," "),s.id));
-          preview();result.hidden=false;
-        }catch(e){status.textContent=e.message;job=null;}finally{el("build").disabled=false;}
+          if(!value)return set(fabricationPresets.minimal,"minimal");
+          const d={...fabDefaults,...value};
+          checkFabricationInput(d);
+          for(const k of ["marks","materials","overrides","adjust","library","relief"])if(!d[k]||typeof d[k]!=="object")throw Error();
+          if(!Array.isArray(d.colours)||!Array.isArray(d.weights))throw Error();
+          set(d);
+        }catch{set(fabricationPresets.minimal,"minimal");status.textContent="Invalid fabrication settings. Defaults restored.";}
+      }
+      el("file").onchange=async e=>{
+        try{restore(JSON.parse(await e.target.files[0].text()));}catch{status.textContent="Cannot read configuration.";}
+        e.target.value="";
       };
+      document.addEventListener("site-project-loaded",()=>restore(state.fabrication));
+      card.addEventListener("toggle",()=>{if(card.open){if(job&&signature!==key())stop();synchronise();}});
+      restore(state.fabrication);
+      const selection=()=>job&&[...job.sheets,...job.tiles,...job.layouts].find(s=>s.id===el("select").value);
+      const hidden=new Set();
+      for(const k of Object.keys(fabMaterials)){
+        const label=document.createElement("label"),c=document.createElement("input");
+        c.type="checkbox";c.checked=true;label.className="chk-row";label.append(c,k);el("options").append(label);
+        c.onchange=()=>{if(c.checked)hidden.delete(k);else hidden.add(k);preview();};
+      }
+      function gate(){
+        const s=selection(),block=job.report.errors.length||job.report.warnings.length&&!el("accept").checked;
+        for(const b of card.querySelectorAll("[data-fab]"))b.disabled=b.dataset.fab!=="json"&&(block||(!s&&b.dataset.fab==="svg"));
+      }
+      function preview(){
+        if(!job)return;
+        const id=el("select").value,s=selection();
+        el("edit-area").hidden=true;
+        el("view").innerHTML=fabricationPreview(job,id,hidden,+el("section").value);
+        el("edit").disabled=!s;
+        el("edit").textContent=s?.items?"Adjust parts":"Plate settings";
+        el("caption").textContent=s?(s.name||s.id)+" · "+s.material+" · "+s.thickness+" mm · "+s.width+" × "+s.length+" stock"+(s.items?" · "+(s.area*100/s.width/s.length).toFixed(1)+"% used":" · z "+s.bottom+" mm"+(s.z!=null?" · "+s.z.toFixed(2)+" m DEM":"")):
+          "Preview only · DXF and DWG contain the complete layout. Choose a numbered item for one drawing.";
+        gate();
+      }
+      el("section").oninput=preview;
+      el("accept").onchange=gate;
+      el("select").onchange=preview;
+      el("large").onclick=()=>{el("dialog").querySelector("div").innerHTML=el("view").innerHTML;el("dialog").showModal();};
+      el("edit").onclick=()=>{
+        const box=el("edit-area"),s=selection();
+        if(!box.hidden){box.hidden=true;return;}
+        box.hidden=false;
+        editPlate(box,s.tile?job.sheets.find(p=>p.id===s.parent):s,draft,()=>{synchronise();build(s.id);});
+      };
+      const build=async(reselect="plan")=>{
+        if(busy){stop();status.textContent="Calculation cancelled. Settings kept.";return;}
+        stop();const run=serial;
+        busy=true;el("build").textContent="Cancel calculation";
+        try{
+          signature=key();const output=await session.run(draft,signature,t=>status.textContent=t);
+          if(run!==serial)return;
+          if(key()!==signature)throw Error("Site changed. Recalculate.");
+          job=output;
+          const r=job.report,p=r.packing;
+          const text=[r.modelMm.join(" × ")+" mm site · "+r.terrainLayers+" terrain plies",
+            "Overall "+r.framedMm.map(v=>+v.toFixed(2)).join(" × ")+" × "+ +r.assembledHeightMm.toFixed(2)+" mm",
+            r.tileCount+" tile profiles · "+p.sheets+" sheets · "+p.utilisation.toFixed(1)+"% used"+(!p.complete?" (partial)":""),
+            "Baseline "+p.baseline+" sheets · "+(p.wasteMm2/1e6).toFixed(3)+" m² waste"];
+          if(r.verticalFactors.length)text.push("Vertical factor "+r.verticalFactors.slice(0,4).map(v=>+v.toFixed(3)).join(" / ")+(r.verticalFactors.length>4?" …":""));
+          for(const d of r.depths)text.push(d.key+" "+d.requested+" → "+d.min+(d.max!==d.min?" to "+d.max:"")+" mm");
+          status.textContent=text.join("\n");
+          el("issues").textContent=r.errors.length+" errors · "+r.warnings.length+" warnings";
+          el("notes").textContent=[...r.errors,...r.warnings,...r.material.map(m=>m.material+" "+m.thicknessMm+" mm · "+m.sheets+" sheets"),r.paths+" paths checked. Validate material and fit separately."].join("\n");
+          el("accept").checked=false;el("review").hidden=!r.warnings.length;
+          const select=el("select");select.replaceChildren(new Option("Assembled model","plan"),new Option("Exploded assembly","explode"),new Option("Section · physical depth","section"),new Option("Water section","water"));
+          for(const [title,group] of [["Plates & parts",job.sheets],["Tiles",job.tiles],["Cutting sheets",job.layouts]]){
+            if(!group.length)continue;
+            const opts=document.createElement("optgroup");opts.label=title;
+            for(const s of group)opts.append(new Option((s.number?s.number+" · ":"")+(s.tile?s.id:s.name||s.id)+" · "+s.thickness+" mm",s.id));
+            select.append(opts);
+          }
+          select.value=reselect;if(!select.value)select.value="plan";
+          preview();result.hidden=false;
+        }catch(e){if(run===serial)status.textContent=e.message;}
+        finally{if(run===serial){busy=false;el("build").textContent="Calculate & check";}}
+      };
+      el("build").onclick=()=>build();
       for(const btn of card.querySelectorAll("[data-fab]"))btn.onclick=async()=>{
         try{
-          if(!job||key()!==signature){refresh();throw Error("Site changed. Recalculate material layers.");}
+          if(!job||key()!==signature){stop();throw Error("Site changed. Recalculate material layers.");}
           const format=btn.dataset.fab,base=sanitizeFilenameBase(),file=base+"_1-"+job.o.scale;
-          const selection=job.sheets.find(s=>s.id===el("select").value);
           if(format==="json")return downloadBlob(JSON.stringify(job.report,null,2),file+"_Checks.json","application/json");
-          if(job.report.errors.length)throw Error("Resolve geometry errors first.");
-          if(format==="zip")return downloadBlob(fabPackage(job,base),file+"_Fabrication.zip","application/zip");
-          const data=selection||combinedDrawing(job);
+          if(job.report.errors.length||job.report.warnings.length&&!el("accept").checked)throw Error("Review the geometry checks first.");
+          if(format==="zip"){
+            btn.disabled=true;btn.textContent="Preparing package…";
+            try{await new Promise(r=>setTimeout(r,25));downloadBlob(fabPackage(job,base),file+"_Fabrication.zip","application/zip");}
+            finally{btn.textContent="Manufacturing package · ZIP";if(job)gate();}
+            return;
+          }
+          const data=selection()||combinedDrawing(job);
           downloadBlob(format==="dwg"?await encodeDWG(data):format==="svg"?profileSVG(data,job.span):planDXF(data),file+"_"+data.id+"."+format);
         }catch(e){status.textContent=e.message;}
       };
@@ -7986,6 +8191,67 @@ const earTriangles=earTrianglesFactory();
           downloadBlob(JSON.stringify(report,null,2),sanitizeFilenameBase()+"_CAD.json","application/json");
         }catch(e){cadReport.textContent=e.message;}
       };
+    }
+
+    function editPlate(box,s,o,apply){
+      box.replaceChildren();box.className="grid-2";
+      const entries={};
+      function control(k,title,v,opts=null){
+        const label=document.createElement("label"),input=document.createElement(opts?"select":"input");
+        label.className=typeof v==="boolean"?"chk-row":"col";
+        if(opts)for(const [key,t] of Object.entries(opts))input.add(new Option(t,key));
+        else input.type=typeof v==="boolean"?"checkbox":typeof v==="number"?"number":k==="colour"?"color":"text";
+        if(input.type==="number")input.step="any";
+        if(input.type==="checkbox"){input.checked=v;label.append(input,title);}
+        else{input.value=v;label.append(title,input);}
+        entries[k]=input;box.append(label);return input;
+      }
+      function button(label,fn){
+        const b=document.createElement("button");b.textContent=label;b.onclick=fn;box.append(b);
+      }
+      if(s.items){
+        const id=control("part","Part",s.items[0].id,Object.fromEntries(s.items.map(p=>[p.id,p.id])));
+        const x=control("x","Move east",0),y=control("y","Move north",0);
+        id.onchange=()=>{[x.value,y.value]=o.adjust[id.value]||[0,0];};id.onchange();
+        button("Apply & check",()=>{o.adjust[id.value]=[+x.value,+y.value];apply();});return;
+      }
+      const name=control("name","Plate "+s.number,s.name);
+      const material=control("material","Material",s.material);
+      const list=document.getElementById("fab-materials");
+      list.replaceChildren(...[...new Set([...Object.values(fabMaterials).map(v=>v[0]),...Object.keys(o.library)])].map(v=>new Option(v,v)));
+      material.setAttribute("list",list.id);
+      for(const [k,t] of Object.entries({thickness:"Thickness",colour:"Colour",width:"Sheet width",length:"Sheet length",kerf:"Kerf",
+        engrave:"Engrave",register:"Register",tiled:"Tile this plate"}))control(k,t,s[k]);
+      control("rotation","Rotation",s.rotation,{0:"Locked",90:"Quarter turns",180:"Half turns"});
+      if(s.role==="Terrain"&&o.mode==="custom")entries.thickness.disabled=true;
+      material.onchange=()=>{
+        const record=o.library[material.value];
+        if(record)for(const [key,value] of Object.entries(record))if(entries[key])entries[key].value=value;
+      };
+      const collect=()=>{
+        const result={};
+        for(const [k,c] of Object.entries(entries))result[k]=c.type==="checkbox"?c.checked:c.type==="number"||k==="rotation"?+c.value:c.value.trim();
+        return result;
+      };
+      const note=document.createElement("p");note.className="small-note wide";
+      note.textContent="Changing a tile updates its parent. Bulk changes preserve plate overrides. Edit custom ply thicknesses in the stack list.";box.append(note);
+      const update=kind=>{
+        const data=collect();
+        if(!data.material||!data.name||![data.thickness,data.width,data.length].every(v=>v>0)||data.kerf<0){note.textContent="Check the name, stock and kerf.";return;}
+        if(kind==="one")o.overrides[s.id]=data;
+        else if(kind==="library"){
+          const {colour,width,length,kerf,rotation,thickness}=data;
+          o.library[data.material]={colour,width,length,kerf,rotation,thickness};
+          try{localStorage.setItem("axo-materials",JSON.stringify(o.library));}catch{}
+          note.textContent="Saved in this configuration. Choose the material by name to reuse it.";return;
+        }else if(kind==="bulk"){
+          const {material,colour,width,length,kerf,rotation,thickness}=data;
+          o.materials[s.role]={material,colour,width,length,kerf,rotation,thickness};
+        }else delete o.overrides[s.id];
+        apply();
+      };
+      button("Apply to plate",()=>update("one"));button("All · "+s.role,()=>update("bulk"));
+      button("Save material",()=>update("library"));button("Clear override",()=>update("reset"));
     }
     // =========================================================================
     // 7. UNIFIED 3D EXPORT ENGINE (SEAMLESS ROADS + COPLANAR N-GON DAE/OBJ!)
@@ -10296,6 +10562,7 @@ const earTriangles=earTrianglesFactory();
         if (state.siteClipShape !== "circle" && state.siteClipShape !== "square") state.siteClipShape = "square";
         replaceSceneLayers(savedLayers, state.docName || filename.toUpperCase(),{panX:rest.panX,panY:rest.panY});
         recomputeContours(); recomputeSlopeAspect(); recomputeHydrology(); recomputeFloodRisk(); renderScene();
+        document.dispatchEvent(new Event("site-project-loaded"));
         showToast("Project JSON loaded"); return;
       }
       if (data && Array.isArray(data.elements)) {
@@ -10920,7 +11187,7 @@ const earTriangles=earTrianglesFactory();
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabKey}`));
       document.getElementById("sidebar").classList.remove("collapsed");
       if (tabKey === "map") setTimeout(() => { initMapPicker(); if (pickerMap) { pickerMap.invalidateSize(); syncMapPicker(); } }, 80);
-      if (tabKey === "io"){updateExportStats();describeModel();}
+      if (tabKey === "io"){updateExportStats();}
       renderScene();
     }
     document.querySelectorAll(".tab-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
@@ -10940,11 +11207,6 @@ const earTriangles=earTrianglesFactory();
     document.getElementById("btn-hdr-png").addEventListener("click", exportPNG);
     document.getElementById("sel-png-scale").addEventListener("change", e => { state.pngScale = +e.target.value || 2; });
 
-    function describeModel(){
-      const mm=96*getMetersPerSlab()*1000/+document.getElementById("laser-scale").value;
-      document.getElementById("laser-size").textContent=mm.toFixed(1)+" mm "+(state.siteClipShape==="circle"?"diameter":"square")+" · 1 unit = 1 mm";
-    }
-    document.getElementById("laser-scale").addEventListener("change",describeModel);
     document.querySelectorAll("[data-cad]").forEach(btn=>btn.addEventListener("click",async()=>{
       btn.disabled=true;
       try{await exportCadFile(btn.dataset.cad,btn.dataset.format);}
