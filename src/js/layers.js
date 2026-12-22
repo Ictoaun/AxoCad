@@ -6,8 +6,8 @@
       tolerance:.3,pin:0,pinGap:0,bridges:false,bridgeStyle:"deck",deck:1,rail:2,pier:2,
       registration:false,annotations:false,colours:[1,5,3,6,4],weight:5,weights:[],
       overrides:{},materials:{},library:{},tile:"off",tileWidth:200,tileLength:200,cols:2,rows:2,
-      seamX:0,seamY:0,stagger:false,joint:"straight",tab:4,frame:"off",border:8,frameStock:3,frameCount:1,
-      gap:.2,margin:3,spacing:2,kerf:0,rotation:90,nest:"waste",reuse:false,toleranceStock:0,adjust:{}};
+      seamX:0,seamY:0,stagger:false,joint:"straight",tab:4,jointGap:0,avoidSeams:false,frame:"off",border:8,frameStock:3,frameCount:1,
+      gap:.2,margin:3,spacing:2,kerf:0,rotation:90,nest:"waste",reuse:false,toleranceStock:0,includeDWG:false,adjust:{}};
     const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
     const fabMaterials={Foundation:["MDF","#b5a38a"],Terrain:["Mountboard","#e4dfce"],Insert:["Acrylic","#79bed6"],
       Building:["Balsa","#f6edda"],Bridge:["Plywood","#b58960"],Frame:["MDF","#b5a38a"]};
@@ -32,12 +32,16 @@
         if(!Number.isFinite(o[k])||o[k]<=0)throw Error("Enter a positive value for "+k);
       for(const k of ["count","upper","lower","rows","cols","baseCount","frameCount"])
         if(!Number.isSafeInteger(o[k])||o[k]<1)throw Error("Enter a positive whole number for "+k);
-      for(const k of ["base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","toleranceStock"])
+      for(const k of ["base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","jointGap","toleranceStock"])
         if(!(Number.isFinite(o[k])&&o[k]>=0))throw Error("Check "+k);
+      if(!["straight","tabs","lock"].includes(o.joint)||!["off","auto","grid","size"].includes(o.tile)||!["off","site","tiles"].includes(o.frame)||
+        !["insert","open","engrave","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
+        !["beam","arch","piers","parapet","truss","deck"].includes(o.bridgeStyle))throw Error("Unsupported fabrication option.");
+      if(o.colours.length!==5||o.colours.some(k=>!Number.isInteger(k)||k<1||k>7)||o.weights.some(v=>![5,9,13,18,25].includes(v))||![5,9,13,18,25].includes(o.weight))
+        throw Error("Check operation colours and line weights");
       if(o.datum!==null&&!Number.isFinite(o.datum))throw Error("Check elevation datum");
       if(!["flat","auto","count","interval","levels","custom"].includes(o.mode))throw Error("Choose a slicing method");
       if(!Object.values(o.relief).every(Number.isFinite))throw Error("Invalid relief");
-      if(o.treatment==="open"&&o.bank!=="none")throw Error("Open water has no bed. Use recess or turn off banks.");
     }
 
     // Cache a bounded set of real elevation sections across recalculations.
@@ -71,7 +75,7 @@
       const plate=[[master.plate]],rows=[],raw=[],heights=[],depths=[];
       let height=0,hits=0,points=0;
       const pocket=!["engrave","flush","open"].includes(o.treatment);
-      const bed=Math.max(o.bed,o.treatment==="insert"?(o.insertStock||o.stock):0);
+      const bed=Math.max(o.bed,o.treatment==="insert"?plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness:0);
       const reserve=Math.max(o.reserve,...Object.values(o.relief).map(v=>-v),flat&&pocket?o.depth+bed:0);
       const spec=()=>plateSpec(o,"Terrain_"+fabNumber(rows.length),"Terrain",o.stock);
       function add(row,shape,z){
@@ -115,7 +119,9 @@
       for(let i=padding+1;i<gradeCount;i++)factors.push(cadRound(rows[i-1].thickness*o.scale/1000/(rows[i].z-rows[i-1].z)));
       const factorsOut=[...new Set(factors)];
       if(factorsOut.some(x=>Math.abs(x-1)>.0001))warnings.push("Contour spacing changes the physical vertical scale. Check the achieved factors.");
+      if(o.mode==="custom"&&z<mesh.max)warnings.push("Custom stack stops below the highest terrain. Additional heights share the final step.");
       if(!flat&&t.mode!=="real")warnings.push("Custom or demonstration elevations. Confirm source and datum.");
+      if(!flat&&datum>mesh.min)warnings.push("The datum excludes lower terrain. A complete base may be exposed.");
       if(!flat&&levels[0]>mesh.min)warnings.push("Selected contours omit lower terrain.");
       // Least layer whose top reaches a specified elevation. All masks use
       // this same quantisation, including shelves across a stepped hillside.

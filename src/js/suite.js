@@ -83,12 +83,14 @@
       fields(g,{deck:"Deck ply"},bridge);
       field(g,"rail","Side height",null,d=>bridge(d)&&!["deck","piers"].includes(d.bridgeStyle));
       field(g,"pier","Pier stock",null,d=>bridge(d)&&d.bridgeStyle==="piers");
-      g=group("Tiles & framing","Seams divide the site at the original scale. Shifts are in mm east and north. An external frame adds to the finished size.");
+      g=group("Tiles & framing","Seams divide the site at the original scale. Shifts move the grid east and north and can create partial tiles. Auto shift checks buildings and decks on unshifted axes. An external frame adds to the finished size.");
       field(g,"tile","Subdivision",{off:"Single site",auto:"Fit stock",grid:"Rows / columns",size:"Tile size"});
       const tiled=d=>d.tile!=="off";
       fields(g,{tileWidth:"Width",tileLength:"Length"},d=>d.tile==="size");
       fields(g,{rows:"Rows",cols:"Columns"},d=>d.tile==="grid");
       fields(g,{seamX:"Shift east",seamY:"Shift north",stagger:"Stagger"},tiled);
+      field(g,"avoidSeams","Avoid splits · auto shift",null,d=>d.tile==="grid",true);
+      field(g,"jointGap","Joint gap",null,tiled);
       field(g,"joint","Seams",{straight:"Straight",tabs:"Tab & slot",lock:"Dovetail"},tiled);
       field(g,"tab","Tab depth",null,d=>tiled(d)&&d.joint!=="straight");
       field(g,"frame","Perimeter",{off:"No frame",site:"Site frame",tiles:"Tile frames"});
@@ -104,6 +106,7 @@
         field(g,"pen"+i,op,{1:"Red",2:"Yellow",3:"Green",4:"Cyan",5:"Blue",6:"Magenta",7:"Black"});
         field(g,"weight"+i,"Weight · mm",{5:".05",9:".09",13:".13",18:".18",25:".25"});
       });
+      field(g,"includeDWG","Add compatible sheet DWGs to ZIP",null,null,true);
       const read=()=>{
         for(const {k,node,check,number} of controls){
           if(k==="span")continue;
@@ -193,7 +196,7 @@
         el("edit").disabled=!s;
         el("edit").textContent=s?.items?"Adjust parts":"Plate settings";
         el("caption").textContent=s?(s.name||s.id)+" · "+s.material+" · "+s.thickness+" mm · "+s.width+" × "+s.length+" stock"+(s.items?" · "+(s.area*100/s.width/s.length).toFixed(1)+"% used":" · z "+s.bottom+" mm"+(s.z!=null?" · "+s.z.toFixed(2)+" m DEM":"")):
-          "Preview only · DXF and DWG contain the complete layout. Choose a numbered item for one drawing.";
+          (id==="water"?"Detail at a water crossing · move the section under Preview options. ":id==="section"?"Physical depth at true proportions. ":"")+"DXF and DWG contain the complete layout. Choose a numbered item for one drawing.";
         gate();
       }
       el("section").oninput=preview;
@@ -204,7 +207,8 @@
         const box=el("edit-area"),s=selection();
         if(!box.hidden){box.hidden=true;return;}
         box.hidden=false;
-        editPlate(box,s.tile?job.sheets.find(p=>p.id===s.parent):s,draft,()=>{synchronise();build(s.id);});
+        const plate=s.tile?job.sheets.find(p=>p.id===s.parent):s;
+        editPlate(box,plate.original?job.sheets.find(p=>p.id===plate.original):plate,draft,()=>{synchronise();build(s.id);});
       };
       const build=async(reselect="plan")=>{
         if(busy){stop();status.textContent="Calculation cancelled. Settings kept.";return;}
@@ -222,6 +226,7 @@
             "Baseline "+p.baseline+" sheets · "+(p.wasteMm2/1e6).toFixed(3)+" m² waste"];
           if(r.verticalFactors.length)text.push("Vertical factor "+r.verticalFactors.slice(0,4).map(v=>+v.toFixed(3)).join(" / ")+(r.verticalFactors.length>4?" …":""));
           for(const d of r.depths)text.push(d.key+" "+d.requested+" → "+d.min+(d.max!==d.min?" to "+d.max:"")+" mm");
+          if(draft.avoidSeams&&draft.tile==="grid")text.push("Seam shift E / N "+r.seamShiftMm.map(v=>+v.toFixed(2)).join(" / ")+" mm");
           status.textContent=text.join("\n");
           el("issues").textContent=r.errors.length+" errors · "+r.warnings.length+" warnings";
           el("notes").textContent=[...r.errors,...r.warnings,...r.material.map(m=>m.material+" "+m.thicknessMm+" mm · "+m.sheets+" sheets"),r.paths+" paths checked. Validate material and fit separately."].join("\n");
@@ -247,8 +252,29 @@
           if(job.report.errors.length||job.report.warnings.length&&!el("accept").checked)throw Error("Review the geometry checks first.");
           if(format==="zip"){
             btn.disabled=true;btn.textContent="Preparing package…";
-            try{await new Promise(r=>setTimeout(r,25));downloadBlob(fabPackage(job,base),file+"_Fabrication.zip","application/zip");}
-            finally{btn.textContent="Manufacturing package · ZIP";if(job)gate();}
+            busy=true;const run=serial,caption=status.textContent;
+            el("build").textContent="Cancel package";
+            try{
+              const extra={},skipped=[];
+              if(job.o.includeDWG){
+                for(const s of job.layouts){
+                  if(run!==serial)return;
+                  status.textContent="Writing "+s.id+" DWG…";
+                  if(s.paths.some(p=>p.points.length>1800)){skipped.push(s.id+" long profile. Use DXF.");continue;}
+                  try{extra["Layouts/"+s.id+".dwg"]=await encodeDWG(s);}
+                  catch(e){skipped.push(s.id+" "+e.message);}
+                }
+                if(skipped.length)extra["DWG_Exceptions.txt"]=AxoZip.strToU8(skipped.join("\n"));
+              }
+              if(run!==serial)return;
+              const bytes=await session.pack(base,extra,t=>status.textContent=t);
+              if(run!==serial)return;
+              status.textContent=caption+(skipped.length?"\n"+skipped.length+" DWGs omitted. See DWG_Exceptions.txt.":"");
+              downloadBlob(bytes,file+"_Fabrication.zip","application/zip");
+            }finally{
+              btn.textContent="Manufacturing package · ZIP";
+              if(run===serial){busy=false;el("build").textContent="Calculate & check";if(job)gate();}
+            }
             return;
           }
           const data=selection()||combinedDrawing(job);
@@ -289,7 +315,7 @@
         id.onchange=()=>{[x.value,y.value]=o.adjust[id.value]||[0,0];};id.onchange();
         button("Apply & check",()=>{o.adjust[id.value]=[+x.value,+y.value];apply();});return;
       }
-      const name=control("name","Plate "+s.number,s.name);
+      control("name","Plate "+s.number,s.split?s.name.replace(/ · 1\/\d+$/,""):s.name);
       const material=control("material","Material",s.material);
       const list=document.getElementById("fab-materials");
       list.replaceChildren(...[...new Set([...Object.values(fabMaterials).map(v=>v[0]),...Object.keys(o.library)])].map(v=>new Option(v,v)));
@@ -297,9 +323,13 @@
       for(const [k,t] of Object.entries({thickness:"Thickness",colour:"Colour",width:"Sheet width",length:"Sheet length",kerf:"Kerf",
         engrave:"Engrave",register:"Register",tiled:"Tile this plate"}))control(k,t,s[k]);
       control("rotation","Rotation",s.rotation,{0:"Locked",90:"Quarter turns",180:"Half turns"});
+      if(["Terrain","Foundation"].includes(s.role)){
+        control("split","Equal plies",s.split||1);
+        entries.thickness.value=s.fullThickness||s.thickness;
+      }
       if(s.role==="Terrain"&&o.mode==="custom")entries.thickness.disabled=true;
       material.onchange=()=>{
-        const record=o.library[material.value];
+        const record=Object.hasOwn(o.library,material.value)?o.library[material.value]:null;
         if(record)for(const [key,value] of Object.entries(record))if(entries[key])entries[key].value=value;
       };
       const collect=()=>{
@@ -308,10 +338,10 @@
         return result;
       };
       const note=document.createElement("p");note.className="small-note wide";
-      note.textContent="Changing a tile updates its parent. Bulk changes preserve plate overrides. Edit custom ply thicknesses in the stack list.";box.append(note);
+      note.textContent="Equal plies divide total thickness. Set 1 to recombine. Tile edits affect the parent plate. Bulk changes preserve overrides.";box.append(note);
       const update=kind=>{
         const data=collect();
-        if(!data.material||!data.name||![data.thickness,data.width,data.length].every(v=>v>0)||data.kerf<0){note.textContent="Check the name, stock and kerf.";return;}
+        if((data.split!==undefined&&(!Number.isSafeInteger(data.split)||data.split<1))||!data.material||!data.name||![data.thickness,data.width,data.length].every(v=>v>0)||data.kerf<0){note.textContent="Check the name, stock and kerf.";return;}
         if(kind==="one")o.overrides[s.id]=data;
         else if(kind==="library"){
           const {colour,width,length,kerf,rotation,thickness}=data;

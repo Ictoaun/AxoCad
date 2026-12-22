@@ -1,3 +1,4 @@
+    /*serial-start*/
     // Stacked model serializers. SVG uses the exact stock coordinates with
     // only the SVG Y reversal. No printer or viewport transform is involved.
     const plotColours=["#222","#ff0000","#ffff00","#00a000","#00c5d4","#0000ff","#ff00ff","#16191b"];
@@ -48,8 +49,8 @@
       const end=()=>pages.push(body);
       start(name.replaceAll("_"," ")+"   /   Assembly guide");
       line(40,712,12,r.modelMm.map(v=>+v.toFixed(3)).join(" x ")+" mm    /    "+r.terrainLayers+" terrain plies    /    "+o.stock+" mm stock",true);
-      line(40,691,10,"Datum "+r.datumM.toFixed(3)+" m    /    Interval "+(r.intervalM??0).toFixed(3)+" m    /    "+o.mode+"    /    "+o.baseCount+" base setting(s)");
-      line(40,673,10,"Water   "+o.treatment+"    /    Requested pocket "+r.recessPlies+" plies, limited locally by the terrain stack.");
+      line(40,691,10,(o.mode==="flat"?"Flat site, designed relief":"Datum "+r.datumM.toFixed(3)+" m   /   "+o.mode+" contours")+"    /    "+(o.base?o.baseCount:0)+" foundation plates    /    Overall "+r.framedMm.join(" x ")+" mm");
+      line(40,673,10,"Water   "+o.treatment+"    /    "+(r.recessPlies?"Requested drop "+o.depth+" mm, extra bed "+o.bed+" mm":"No design depth")+"    /    Overall height "+r.assembledHeightMm+" mm");
       line(40,655,10,"Water recesses are fabrication settings. Riverbed depths are unknown.");
       let y=616;
       const section=(title,rows)=>{
@@ -74,7 +75,8 @@
         "Engrave or score before cutting. Cut internal openings before the outer perimeter.",
         "Dry-fit the base and numbered levels. Fit water pieces at their listed levels. Check building seats.",
         "Dimensions include the foundation and terrain. Building pieces are separate."]);
-      section("03    Review before fabrication",r.warnings.length?r.warnings:["Inspect the design and make a test fit."]);
+      if(r.depths.length)section("03    Requested and achieved offsets",r.depths.map(d=>d.key+"    "+d.requested+" mm requested    /    "+d.min+" to "+d.max+" mm achievable on this stack"));
+      section("04    Review before fabrication",r.warnings.length?r.warnings:["Inspect the design and make a test fit."]);
       end();
       start("Material and alignment");
       y=708;
@@ -90,6 +92,7 @@
         "Registration traces show the next level on its support. Surface and alignment files repeat",
         "operations from the individual drawings. Do not run these twice.",
         "Numbers in Materials.csv match the profile diagrams. Stock layouts may be rotated."]);
+      if(job.bridges.length)section("Bridge assembly",["Locate each numbered deck on the plan. Attach L and R to the corresponding long edges. Verify span and trim pier stock to the bearing heights. Refer to Bridges.csv for axes."]);
       section("Sources",r.credits);end();
       for(let i=0;i<sheets.length;i+=6){
         start("Profiles   /   "+(i+1)+" to "+Math.min(i+6,sheets.length));
@@ -115,9 +118,9 @@
       return pdf+xref+"trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+pdf.length+"\n%%EOF\n";
     }
 
-    function fabPackage(job,name){
+    function fabPackage(job,name,extra={}){
       if(job.report.errors.length)throw Error("Resolve errors before generating files.");
-      const files={},put=(file,s)=>{files[file]=AxoZip.strToU8(s);};
+      const files={...extra},put=(file,s)=>{files[file]=AxoZip.strToU8(s);};
       const csv=rows=>rows.map(r=>r.map(v=>{
         let t=String(v??"");if(typeof v==="string"&&/^[=+@\-\t]/.test(t))t="'"+t;
         return '"'+t.replaceAll('"','""')+'"';
@@ -150,7 +153,7 @@
           ...fabOps.map(k=>s.paths.filter(p=>p.layer===k).reduce((a,p)=>a+pathMM(p),0))])]));
       if(job.schedule.length)put("Buildings.csv",csv([["id","first_x_mm","first_y_mm","height_m","basis","plies","seat_range_mm","bottom_mm","assembled_mm"],...job.schedule]));
       if(job.bridges.length)put("Bridges.csv",csv([["id","x0_mm","y0_mm","x1_mm","y1_mm","span_mm","mean_width_mm","low_mm","high_mm","preset"],...job.bridges]));
-      for(const id of ["plan","explode","section"])put("Reference/"+id+".svg",fabricationPreview(job,id));
+      for(const id of ["plan","explode","section","water"])put("Reference/"+id+".svg",fabricationPreview(job,id));
       put("Readme.txt",["AxoCad v__AXO_VERSION__ | Use one output set. Operation references repeat existing marks.",
         "DXF and SVG are alternatives. Cut at 100% in mm. North is up except on packed stock.",
         "All.dxf is an overview of the unsplit plates. Tile files retain the common site origin.",
@@ -167,6 +170,7 @@
       const explode=id==="explode",cut=id==="section"||id==="water";
       const size=Math.max(...r.framedMm,span),gap=explode?size*.105:0;
       const rows=single?[single]:sheets.filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
+      const baseLevel=s=>s.role==="Insert"?s.bottom+.00001:s.bottom;
       const body=[];
       const line=(p,close=true)=>"M"+p.map(q=>q.map(k=>+k.toFixed(4)).join(",")).join("L")+(close?"Z":"");
       const colour=s=>/^#[a-f0-9]{6}$/i.test(s.colour)?s.colour:"#d9d3c6";
@@ -189,6 +193,17 @@
         }
         const high=r.assembledHeightMm;
         view=[-size*.53,-high-size*.025,size*1.06,high+size*.05];
+        if(id==="water"){
+          const target=job.inserts[0]?.nominal||job.shoreline;
+          const crosses=[];
+          for(const ring of fabRings(target||[]))ring.forEach(([x,v],i)=>{
+            const [u,w]=ring[(i+1)%ring.length];if((v>y)!==(w>y))crosses.push(x+(u-x)*(y-v)/(w-v));
+          });
+          if(crosses.length){
+            const x=crosses.sort((a,b)=>Math.abs(a)-Math.abs(b))[0],w=Math.min(size,Math.max(35,high*5));
+            view=[x-w/2,-high-w*.05,w,high+w*.10];
+          }
+        }
         stroke=Math.min(.05,job.o.stock*.08);
         for(const s of rows)for(const poly of s.nominal){
           const xs=[];
@@ -200,11 +215,11 @@
           for(let i=1;i<xs.length;i+=2)body.push('<rect x="'+xs[i-1]+'" width="'+(xs[i]-xs[i-1])+'" y="'+(-s.bottom-s.thickness)+'" height="'+s.thickness+'"'+style(s)+'/>' );
         }
       }else{
-        const zLevels=[...new Set(rows.map(s=>s.bottom))],rise=r.assembledHeightMm+gap*Math.max(0,zLevels.length-1);
+        const zLevels=[...new Set(rows.map(baseLevel).sort((a,b)=>a-b))],rise=r.assembledHeightMm+gap*Math.max(0,zLevels.length-1);
         const zScale=Math.sqrt(.75);
         view=[-size*.75,-size*.41-rise*zScale,size*1.5,size*.82+rise*zScale];
         for(const s of rows){
-          const z=s.bottom+gap*zLevels.indexOf(s.bottom),top=z+s.thickness;
+          const z=s.bottom+gap*zLevels.indexOf(baseLevel(s)),top=z+s.thickness;
           const project=([x,y],h)=>[(x+y)*Math.SQRT1_2,(x-y)*Math.SQRT1_2*.5-h*zScale];
           const sides=[],caps=[];
           for(const poly of s.nominal)for(const ring of poly){
@@ -223,3 +238,4 @@
       }
       return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+view.join(" ")+'" role="img" aria-label="Fabrication preview" stroke-linejoin="round" stroke-width="'+stroke+'"><desc>'+escapeXml(r.credits.join(" | "))+'</desc>'+body.join("")+'</svg>';
     }
+    /*serial-end*/

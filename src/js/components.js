@@ -21,6 +21,7 @@
             const part=sheet(id+(copies>1?"_"+fabNumber(k):""),[poly],o.buildings==="blocks"?Math.max(target,.01):t,null,"Building",z);
             part.building=id;z+=part.thickness;parts.push(part);
           }
+          if(Math.abs((z-max)-target)>o.tolerance&&o.buildings==="blocks")warnings.push("Check component overrides against the building height schedule.");
           schedule.push([id,...point(p.points[0]),h,p.estimatedHeight?"estimated":"source or unspecified",copies,cadRound(max-min),max,cadRound(z-max)]);
         });
         if(uneven)warnings.push(uneven+" building footprints cross levels. Check seats and add shims before assembly.");
@@ -31,11 +32,16 @@
       warnings.push("Bridge details are representative. Check measured bearings, span, assembly clearance and strength.");
       for(const [i,poly] of deckShape.entries()){
         const id="Bridge_"+fabNumber(i),ring=poly[0];
-        let a=ring[0],b=a,len=0;
-        for(const u of ring)for(const v of ring){
-          const d=Math.hypot(u[0]-v[0],u[1]-v[1]);
-          if(d>len){len=d;a=u;b=v;}
-        }
+        // Project the actual tagged deck onto its principal direction.
+        // A bounding diagonal would systematically overstate short spans.
+        const cx=ring.reduce((s,p)=>s+p[0],0)/ring.length,cy=ring.reduce((s,p)=>s+p[1],0)/ring.length;
+        let xx=0,xy=0,yy=0;
+        for(const [x,y] of ring){xx+=(x-cx)**2;xy+=(x-cx)*(y-cy);yy+=(y-cy)**2;}
+        const angle=Math.atan2(2*xy,xx-yy)/2,dx=Math.cos(angle),dy=Math.sin(angle);
+        const along=ring.map(([x,y])=>(x-cx)*dx+(y-cy)*dy);
+        const end=t=>[cx+t*dx,cy+t*dy];
+        const a=end(Math.min(...along)),b=end(Math.max(...along));
+        const len=Math.max(...along)-Math.min(...along);
         const L=len*mm,H=o.rail,[min,max]=seat(poly);
         const deck=sheet(id+"_Deck",[poly],o.deck,null,"Bridge",max);
         const width=fabArea([poly])*mm/len;

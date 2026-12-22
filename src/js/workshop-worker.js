@@ -9,17 +9,25 @@
         'let state,cachedContours,master,job;',
         'const presentationLayers=()=>state.layers,sourceCredits=()=>state.credits.slice();',
         'const getUnifiedRoadSurfaces=()=>{throw Error("Transport union failed. Check the source geometry.")};',
-        ...[clamp,signedPolyArea,ensureCCW,pointInPoly,projectToBoundary,canopyRing,makeSiteIndex,masterSite,
+        ...[planDXF,drawingBounds,escapeXml,clamp,signedPolyArea,ensureCCW,pointInPoly,projectToBoundary,canopyRing,makeSiteIndex,masterSite,
           cadTransport,checkCAD,getMetersPerSlab,siteTerrainMesh,sampleTerrainM,clipPolyToTerrainGrid,
           clipPolygonToConvex,buildClipPolygon,repairSiteRing,polygonParts,isSimpleRing].map(f=>f.toString()),
         ...Object.entries({cadRound,cadKey,cadEdge,cadSitePlate,cadFace,faceBounds}).map(([k,f])=>"const "+k+"="+f+";"),
         between("/*fab-start*/","/*fab-end*/"),
+        between("/*zip-start*/","/*zip-end*/"),
+        between("/*serial-"+"start*/","/*serial-"+"end*/"),
         'self.onmessage='+workshopMessage.toString()+';'
       ].join("\n");
     }
     function workshopMessage({data}){
       const progress=message=>self.postMessage({message});
       try{
+        if(data.packageName){
+          if(!job)throw Error("Recalculate before exporting.");
+          progress("Encoding profiles and assembly guide");
+          const bytes=fabPackage(job,data.packageName,data.extra);
+          self.postMessage({bytes},[bytes.buffer]);return;
+        }
         if(data.site){
           state=data.site;cachedContours=data.site.contours;master=null;
           progress("Preparing mapped boundaries");master=masterSite();
@@ -35,7 +43,7 @@
         worker?.terminate();worker=null;signature=null;
         abort?.(new Error("Calculation cancelled."));abort=null;
       };
-      function run(o,key,progress){
+      function run(o,key,progress,packageName=null,extra={}){
         if(abort)close();
         return new Promise((resolve,reject)=>{
           if(!worker){
@@ -48,13 +56,13 @@
             if(data.message)return progress(data.message);
             abort=null;
             if(data.error){signature=null;reject(Error(data.error));}
-            else{signature=key;resolve(data.job);}
+            else{signature=key;resolve(data.bytes||data.job);}
           };
           const {siteRadiusM,siteClipShape,geoLat,geoLon,terrain}=state;
           const site=key===signature?null:{siteRadiusM,siteClipShape,geoLat,geoLon,terrain,
             layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
-          worker.postMessage({site,o});
+          worker.postMessage({site,o,packageName,extra});
         });
       }
-      return {run,close};
+      return {run,close,pack:(name,extra,progress)=>run(null,signature,progress,name,extra)};
     }

@@ -10,7 +10,7 @@ const files=["src/js/core.js", "src/js/polygon-vendor.js", "src/js/geometry.js",
 const worker=buildSync({absWorkingDir:fileURLToPath(new URL('../',import.meta.url)),define:{AXO_VERSION:JSON.stringify(version)},entryPoints:['src/dwg-worker.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',keepNames:true,minify:true,write:false});
 const packed=Buffer.from(gzipSync(worker.outputFiles[0].contents,{mtime:0})).toString('base64');
 const zip=buildSync({stdin:{contents:'export {zipSync,strToU8} from "fflate"',resolveDir:fileURLToPath(new URL('../',import.meta.url))},bundle:true,format:'iife',globalName:'AxoZip',write:false,minify:true}).outputFiles[0].text;
-const codec='/* fflate\n'+read('node_modules/fflate/LICENSE')+' */\n'+zip+'/* @node-projects/acad-ts 3.10.0\n'+read('node_modules/@node-projects/acad-ts/LICENSE')+' */\nconst DWG_WORKER="'+packed+'";\n';
+const codec='/* fflate\n'+read('node_modules/fflate/LICENSE')+' */\n/*zip-start*/'+zip+'/*zip-end*//* @node-projects/acad-ts 3.10.0\n'+read('node_modules/@node-projects/acad-ts/LICENSE')+' */\nconst DWG_WORKER="'+packed+'";\n';
 const clip=buildSync({entryPoints:['node_modules/clipper-lib/clipper.js'],bundle:true,platform:'browser',format:'iife',globalName:'ClipperLib',write:false,minify:true}).outputFiles[0].text;
 const library='/*\n'+read('src/clipper-notice.txt').replaceAll('*/','* /')+' */\n/*clip-start*/'+clip+'/*clip-end*/\n';
 const html=read('src/template.html').replace('<!-- AXOCAD_CSS -->',()=>read('src/style.css')).replace('<!-- AXOCAD_JS -->',()=>codec+library+files.map(read).join('')).replaceAll('__AXO_VERSION__',version).replaceAll('__AXO_SUFFIX__',version.replaceAll('.','_'));

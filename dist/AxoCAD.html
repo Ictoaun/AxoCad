@@ -585,6 +585,9 @@
     #fab-dialog form { text-align:right; }
     #fab-dialog svg { display:block; margin:auto; width:100%; height:76vh; }
     #fab-dialog::backdrop { background:#14233588; }
+    #fab-card label[hidden], #fab-card [hidden].grid-2 { display:none; }
+    #fab-card label.col { align-items:stretch; text-align:left; }
+    #fab-card input[type=color] { width:100%; height:30px; border:1px solid var(--border); background:var(--bg); padding:2px; border-radius:5px; }
 </style>
 </head>
 <body>
@@ -1515,8 +1518,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE. */
-var AxoZip=(()=>{var ar=Object.defineProperty;var qr=Object.getOwnPropertyDescriptor;var Lr=Object.getOwnPropertyNames;var Pr=Object.prototype.hasOwnProperty;var $r=(r,n)=>{for(var t in n)ar(r,t,{get:n[t],enumerable:!0})},Hr=(r,n,t,e)=>{if(n&&typeof n=="object"||typeof n=="function")for(let i of Lr(n))!Pr.call(r,i)&&i!==t&&ar(r,i,{get:()=>n[i],enumerable:!(e=qr(n,i))||e.enumerable});return r};var Nr=r=>Hr(ar({},"__esModule",{value:!0}),r);var rn={};$r(rn,{strToU8:()=>_,zipSync:()=>Gr});var S=Uint8Array,Z=Uint16Array,lr=Int32Array,vr=new S([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),cr=new S([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),mr=new S([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),Ur=function(r,n){for(var t=new Z(31),e=0;e<31;++e)t[e]=n+=1<<r[e-1];for(var i=new lr(t[30]),e=1;e<30;++e)for(var a=t[e];a<t[e+1];++a)i[a]=a-t[e]<<5|e;return{b:t,r:i}},Fr=Ur(vr,2),Rr=Fr.b,sr=Fr.r;Rr[28]=258,sr[258]=28;var Tr=Ur(cr,0),tn=Tr.b,xr=Tr.r,fr=new Z(32768);for(c=0;c<32768;++c)N=(c&43690)>>1|(c&21845)<<1,N=(N&52428)>>2|(N&13107)<<2,N=(N&61680)>>4|(N&3855)<<4,fr[c]=((N&65280)>>8|(N&255)<<8)>>1;var N,c,d=(function(r,n,t){for(var e=r.length,i=0,a=new Z(n);i<e;++i)r[i]&&++a[r[i]-1];var s=new Z(n);for(i=1;i<n;++i)s[i]=s[i-1]+a[i-1]<<1;var f;if(t){f=new Z(1<<n);var v=15-n;for(i=0;i<e;++i)if(r[i])for(var h=i<<4|r[i],o=n-r[i],u=s[r[i]-1]++<<o,g=u|(1<<o)-1;u<=g;++u)f[fr[u]>>v]=h}else for(f=new Z(e),i=0;i<e;++i)r[i]&&(f[i]=fr[s[r[i]-1]++]>>15-r[i]);return f}),W=new S(288);for(c=0;c<144;++c)W[c]=8;var c;for(c=144;c<256;++c)W[c]=9;var c;for(c=256;c<280;++c)W[c]=7;var c;for(c=280;c<288;++c)W[c]=8;var c,b=new S(32);for(c=0;c<32;++c)b[c]=5;var c,kr=d(W,9,0);var Wr=d(b,5,0);var Dr=function(r){return(r+7)/8|0},Cr=function(r,n,t){return(n==null||n<0)&&(n=0),(t==null||t>r.length)&&(t=r.length),new S(r.subarray(n,t))};var Yr=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],rr=function(r,n,t){var e=new Error(n||Yr[r]);if(e.code=r,Error.captureStackTrace&&Error.captureStackTrace(e,rr),!t)throw e;return e};var R=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8},V=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8,r[e+2]|=t>>16},or=function(r,n){for(var t=[],e=0;e<r.length;++e)r[e]&&t.push({s:e,f:r[e]});var i=t.length,a=t.slice();if(!i)return{t:Zr,l:0};if(i==1){var s=new S(t[0].s+1);return s[t[0].s]=1,{t:s,l:1}}t.sort(function(T,D){return T.f-D.f}),t.push({s:-1,f:25001});var f=t[0],v=t[1],h=0,o=1,u=2;for(t[0]={s:-1,f:f.f+v.f,l:f,r:v};o!=i-1;)f=t[t[h].f<t[u].f?h++:u++],v=t[h!=o&&t[h].f<t[u].f?h++:u++],t[o++]={s:-1,f:f.f+v.f,l:f,r:v};for(var g=a[0].s,e=1;e<i;++e)a[e].s>g&&(g=a[e].s);var y=new Z(g+1),m=hr(t[o-1],y,0);if(m>n){var e=0,w=0,F=m-n,q=1<<F;for(a.sort(function(D,x){return y[x.s]-y[D.s]||D.f-x.f});e<i;++e){var B=a[e].s;if(y[B]>n)w+=q-(1<<m-y[B]),y[B]=n;else break}for(w>>=F;w>0;){var L=a[e].s;y[L]<n?w-=1<<n-y[L]++-1:++e}for(;e>=0&&w;--e){var z=a[e].s;y[z]==n&&(--y[z],++w)}m=n}return{t:new S(y),l:m}},hr=function(r,n,t){return r.s==-1?Math.max(hr(r.l,n,t+1),hr(r.r,n,t+1)):n[r.s]=t},zr=function(r){for(var n=r.length;n&&!r[--n];);for(var t=new Z(++n),e=0,i=r[0],a=1,s=function(v){t[e++]=v},f=1;f<=n;++f)if(r[f]==i&&f!=n)++a;else{if(!i&&a>2){for(;a>138;a-=138)s(32754);a>2&&(s(a>10?a-11<<5|28690:a-3<<5|12305),a=0)}else if(a>3){for(s(i),--a;a>6;a-=6)s(8304);a>2&&(s(a-3<<5|8208),a=0)}for(;a--;)s(i);a=1,i=r[f]}return{c:t.subarray(0,e),n}},X=function(r,n){for(var t=0,e=0;e<n.length;++e)t+=r[e]*n[e];return t},Ir=function(r,n,t){var e=t.length,i=Dr(n+2);r[i]=e&255,r[i+1]=e>>8,r[i+2]=r[i]^255,r[i+3]=r[i+1]^255;for(var a=0;a<e;++a)r[i+a+4]=t[a];return(i+4+e)*8},Ar=function(r,n,t,e,i,a,s,f,v,h,o){R(n,o++,t),++i[256];for(var u=or(i,15),g=u.t,y=u.l,m=or(a,15),w=m.t,F=m.l,q=zr(g),B=q.c,L=q.n,z=zr(w),T=z.c,D=z.n,x=new Z(19),p=0;p<B.length;++p)++x[B[p]&31];for(var p=0;p<T.length;++p)++x[T[p]&31];for(var l=or(x,7),C=l.t,Y=l.l,I=19;I>4&&!C[mr[I-1]];--I);var j=h+5<<3,E=X(i,W)+X(a,b)+s,G=X(i,g)+X(a,w)+s+14+3*I+X(x,C)+2*x[16]+3*x[17]+7*x[18];if(v>=0&&j<=E&&j<=G)return Ir(n,o,r.subarray(v,v+h));var P,A,O,k;if(R(n,o,1+(G<E)),o+=2,G<E){P=d(g,y,0),A=g,O=d(w,F,0),k=w;var nr=d(C,Y,0);R(n,o,L-257),R(n,o+5,D-1),R(n,o+10,I-4),o+=14;for(var p=0;p<I;++p)R(n,o+3*p,C[mr[p]]);o+=3*I;for(var $=[B,T],Q=0;Q<2;++Q)for(var J=$[Q],p=0;p<J.length;++p){var H=J[p]&31;R(n,o,nr[H]),o+=C[H],H>15&&(R(n,o,J[p]>>5&127),o+=J[p]>>12)}}else P=kr,A=W,O=Wr,k=b;for(var p=0;p<f;++p){var U=e[p];if(U>255){var H=U>>18&31;V(n,o,P[H+257]),o+=A[H+257],H>7&&(R(n,o,U>>23&31),o+=vr[H]);var K=U&31;V(n,o,O[K]),o+=k[K],K>3&&(V(n,o,U>>5&8191),o+=cr[K])}else V(n,o,P[U]),o+=A[U]}return V(n,o,P[256]),o+A[256]},jr=new lr([65540,131080,131088,131104,262176,1048704,1048832,2114560,2117632]),Zr=new S(0),Jr=function(r,n,t,e,i,a){var s=a.z||r.length,f=new S(e+s+5*(1+Math.ceil(s/7e3))+i),v=f.subarray(e,f.length-i),h=a.l,o=(a.r||0)&7;if(n){o&&(v[0]=a.r>>3);for(var u=jr[n-1],g=u>>13,y=u&8191,m=(1<<t)-1,w=a.p||new Z(32768),F=a.h||new Z(m+1),q=Math.ceil(t/3),B=2*q,L=function(ir){return(r[ir]^r[ir+1]<<q^r[ir+2]<<B)&m},z=new lr(25e3),T=new Z(288),D=new Z(32),x=0,p=0,l=a.i||0,C=0,Y=a.w||0,I=0;l+2<s;++l){var j=L(l),E=l&32767,G=F[j];if(w[E]=G,F[j]=E,Y<=l){var P=s-l;if((x>7e3||C>24576)&&(P>423||!h)){o=Ar(r,v,0,z,T,D,p,C,I,l-I,o),C=x=p=0,I=l;for(var A=0;A<286;++A)T[A]=0;for(var A=0;A<30;++A)D[A]=0}var O=2,k=0,nr=y,$=E-G&32767;if(P>2&&j==L(l-$))for(var Q=Math.min(g,P)-1,J=Math.min(32767,l),H=Math.min(258,P);$<=J&&--nr&&E!=G;){if(r[l+O]==r[l+O-$]){for(var U=0;U<H&&r[l+U]==r[l+U-$];++U);if(U>O){if(O=U,k=$,U>Q)break;for(var K=Math.min($,U-2),pr=0,A=0;A<K;++A){var tr=l-$+A&32767,Or=w[tr],gr=tr-Or&32767;gr>pr&&(pr=gr,G=tr)}}}E=G,G=w[E],$+=E-G&32767}if(k){z[C++]=268435456|sr[O]<<18|xr[k];var yr=sr[O]&31,wr=xr[k]&31;p+=vr[yr]+cr[wr],++T[257+yr],++D[wr],Y=l+O,++x}else z[C++]=r[l],++T[r[l]]}}for(l=Math.max(l,Y);l<s;++l)z[C++]=r[l],++T[r[l]];o=Ar(r,v,h,z,T,D,p,C,I,l-I,o),h||(a.r=o&7|v[o/8|0]<<3,o-=7,a.h=F,a.p=w,a.i=l,a.w=Y)}else{for(var l=a.w||0;l<s+h;l+=65535){var er=l+65535;er>=s&&(v[o/8|0]=h,er=s),o=Ir(v,o+1,r.subarray(l,er))}a.i=s}return Cr(f,0,e+Dr(o)+i)},Kr=(function(){for(var r=new Int32Array(256),n=0;n<256;++n){for(var t=n,e=9;--e;)t=(t&1&&-306674912)^t>>>1;r[n]=t}return r})(),Qr=function(){var r=-1;return{p:function(n){for(var t=r,e=0;e<n.length;++e)t=Kr[t&255^n[e]]^t>>>8;r=t},d:function(){return~r}}};var Vr=function(r,n,t,e,i){if(!i&&(i={l:1},n.dictionary)){var a=n.dictionary.subarray(-32768),s=new S(a.length+r.length);s.set(a),s.set(r,a.length),r=s,i.w=a.length}return Jr(r,n.level==null?6:n.level,n.mem==null?i.l?Math.ceil(Math.max(8,Math.min(13,Math.log(r.length)))*1.5):20:12+n.mem,t,e,i)},Br=function(r,n){var t={};for(var e in r)t[e]=r[e];for(var e in n)t[e]=n[e];return t};var M=function(r,n,t){for(;t;++n)r[n]=t,t>>>=8};function Xr(r,n){return Vr(r,n||{},0,0)}var Er=function(r,n,t,e){for(var i in r){var a=r[i],s=n+i,f=e;Array.isArray(a)&&(f=Br(e,a[1]),a=a[0]),a instanceof S?t[s]=[a,f]:(t[s+="/"]=[new S(0),f],Er(a,s,t,e))}},Mr=typeof TextEncoder<"u"&&new TextEncoder,dr=typeof TextDecoder<"u"&&new TextDecoder,br=0;try{dr.decode(Zr,{stream:!0}),br=1}catch{}function _(r,n){if(n){for(var t=new S(r.length),e=0;e<r.length;++e)t[e]=r.charCodeAt(e);return t}if(Mr)return Mr.encode(r);for(var i=r.length,a=new S(r.length+(r.length>>1)),s=0,f=function(o){a[s++]=o},e=0;e<i;++e){if(s+5>a.length){var v=new S(s+8+(i-e<<1));v.set(a),a=v}var h=r.charCodeAt(e);h<128||n?f(h):h<2048?(f(192|h>>6),f(128|h&63)):h>55295&&h<57344?(h=65536+(h&1047552)|r.charCodeAt(++e)&1023,f(240|h>>18),f(128|h>>12&63),f(128|h>>6&63),f(128|h&63)):(f(224|h>>12),f(128|h>>6&63),f(128|h&63))}return Cr(a,0,s)}var ur=function(r){var n=0;if(r)for(var t in r){var e=r[t].length;e>65535&&rr(9),n+=e+4}return n},Sr=function(r,n,t,e,i,a,s,f){var v=e.length,h=t.extra,o=f&&f.length,u=ur(h);M(r,n,s!=null?33639248:67324752),n+=4,s!=null&&(r[n++]=20,r[n++]=t.os),r[n]=20,n+=2,r[n++]=t.flag<<1|(a<0&&8),r[n++]=i&&8,r[n++]=t.compression&255,r[n++]=t.compression>>8;var g=new Date(t.mtime==null?Date.now():t.mtime),y=g.getFullYear()-1980;if((y<0||y>119)&&rr(10),M(r,n,y<<25|g.getMonth()+1<<21|g.getDate()<<16|g.getHours()<<11|g.getMinutes()<<5|g.getSeconds()>>1),n+=4,a!=-1&&(M(r,n,t.crc),M(r,n+4,a<0?-a-2:a),M(r,n+8,t.size)),M(r,n+12,v),M(r,n+14,u),n+=16,s!=null&&(M(r,n,o),M(r,n+6,t.attrs),M(r,n+10,s),n+=14),r.set(e,n),n+=v,u)for(var m in h){var w=h[m],F=w.length;M(r,n,+m),M(r,n+2,F),r.set(w,n+4),n+=4+F}return o&&(r.set(f,n),n+=o),n},_r=function(r,n,t,e,i){M(r,n,101010256),M(r,n+8,t),M(r,n+10,t),M(r,n+12,e),M(r,n+16,i)};function Gr(r,n){n||(n={});var t={},e=[];Er(r,"",t,n);var i=0,a=0;for(var s in t){var f=t[s],v=f[0],h=f[1],o=h.level==0?0:8,u=_(s),g=u.length,y=h.comment,m=y&&_(y),w=m&&m.length,F=ur(h.extra);g>65535&&rr(11);var q=o?Xr(v,h):v,B=q.length,L=Qr();L.p(v),e.push(Br(h,{size:v.length,crc:L.d(),c:q,f:u,m,u:g!=s.length||m&&y.length!=w,o:i,compression:o})),i+=30+g+F+B,a+=76+2*(g+F)+(w||0)+B}for(var z=new S(a+22),T=i,D=a-i,x=0;x<e.length;++x){var u=e[x];Sr(z,u.o,u,u.f,u.u,u.c.length);var p=30+u.f.length+ur(u.extra);z.set(u.c,u.o+p),Sr(z,i,u,u.f,u.u,u.c.length,u.o,u.m),i+=16+p+(u.m?u.m.length:0)}return _r(z,i,e.length,D,T),z}return Nr(rn);})();
-/* @node-projects/acad-ts 3.10.0
+/*zip-start*/var AxoZip=(()=>{var ar=Object.defineProperty;var qr=Object.getOwnPropertyDescriptor;var Lr=Object.getOwnPropertyNames;var Pr=Object.prototype.hasOwnProperty;var $r=(r,n)=>{for(var t in n)ar(r,t,{get:n[t],enumerable:!0})},Hr=(r,n,t,e)=>{if(n&&typeof n=="object"||typeof n=="function")for(let i of Lr(n))!Pr.call(r,i)&&i!==t&&ar(r,i,{get:()=>n[i],enumerable:!(e=qr(n,i))||e.enumerable});return r};var Nr=r=>Hr(ar({},"__esModule",{value:!0}),r);var rn={};$r(rn,{strToU8:()=>_,zipSync:()=>Gr});var S=Uint8Array,Z=Uint16Array,lr=Int32Array,vr=new S([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),cr=new S([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),mr=new S([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),Ur=function(r,n){for(var t=new Z(31),e=0;e<31;++e)t[e]=n+=1<<r[e-1];for(var i=new lr(t[30]),e=1;e<30;++e)for(var a=t[e];a<t[e+1];++a)i[a]=a-t[e]<<5|e;return{b:t,r:i}},Fr=Ur(vr,2),Rr=Fr.b,sr=Fr.r;Rr[28]=258,sr[258]=28;var Tr=Ur(cr,0),tn=Tr.b,xr=Tr.r,fr=new Z(32768);for(c=0;c<32768;++c)N=(c&43690)>>1|(c&21845)<<1,N=(N&52428)>>2|(N&13107)<<2,N=(N&61680)>>4|(N&3855)<<4,fr[c]=((N&65280)>>8|(N&255)<<8)>>1;var N,c,d=(function(r,n,t){for(var e=r.length,i=0,a=new Z(n);i<e;++i)r[i]&&++a[r[i]-1];var s=new Z(n);for(i=1;i<n;++i)s[i]=s[i-1]+a[i-1]<<1;var f;if(t){f=new Z(1<<n);var v=15-n;for(i=0;i<e;++i)if(r[i])for(var h=i<<4|r[i],o=n-r[i],u=s[r[i]-1]++<<o,g=u|(1<<o)-1;u<=g;++u)f[fr[u]>>v]=h}else for(f=new Z(e),i=0;i<e;++i)r[i]&&(f[i]=fr[s[r[i]-1]++]>>15-r[i]);return f}),W=new S(288);for(c=0;c<144;++c)W[c]=8;var c;for(c=144;c<256;++c)W[c]=9;var c;for(c=256;c<280;++c)W[c]=7;var c;for(c=280;c<288;++c)W[c]=8;var c,b=new S(32);for(c=0;c<32;++c)b[c]=5;var c,kr=d(W,9,0);var Wr=d(b,5,0);var Dr=function(r){return(r+7)/8|0},Cr=function(r,n,t){return(n==null||n<0)&&(n=0),(t==null||t>r.length)&&(t=r.length),new S(r.subarray(n,t))};var Yr=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],rr=function(r,n,t){var e=new Error(n||Yr[r]);if(e.code=r,Error.captureStackTrace&&Error.captureStackTrace(e,rr),!t)throw e;return e};var R=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8},V=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8,r[e+2]|=t>>16},or=function(r,n){for(var t=[],e=0;e<r.length;++e)r[e]&&t.push({s:e,f:r[e]});var i=t.length,a=t.slice();if(!i)return{t:Zr,l:0};if(i==1){var s=new S(t[0].s+1);return s[t[0].s]=1,{t:s,l:1}}t.sort(function(T,D){return T.f-D.f}),t.push({s:-1,f:25001});var f=t[0],v=t[1],h=0,o=1,u=2;for(t[0]={s:-1,f:f.f+v.f,l:f,r:v};o!=i-1;)f=t[t[h].f<t[u].f?h++:u++],v=t[h!=o&&t[h].f<t[u].f?h++:u++],t[o++]={s:-1,f:f.f+v.f,l:f,r:v};for(var g=a[0].s,e=1;e<i;++e)a[e].s>g&&(g=a[e].s);var y=new Z(g+1),m=hr(t[o-1],y,0);if(m>n){var e=0,w=0,F=m-n,q=1<<F;for(a.sort(function(D,x){return y[x.s]-y[D.s]||D.f-x.f});e<i;++e){var B=a[e].s;if(y[B]>n)w+=q-(1<<m-y[B]),y[B]=n;else break}for(w>>=F;w>0;){var L=a[e].s;y[L]<n?w-=1<<n-y[L]++-1:++e}for(;e>=0&&w;--e){var z=a[e].s;y[z]==n&&(--y[z],++w)}m=n}return{t:new S(y),l:m}},hr=function(r,n,t){return r.s==-1?Math.max(hr(r.l,n,t+1),hr(r.r,n,t+1)):n[r.s]=t},zr=function(r){for(var n=r.length;n&&!r[--n];);for(var t=new Z(++n),e=0,i=r[0],a=1,s=function(v){t[e++]=v},f=1;f<=n;++f)if(r[f]==i&&f!=n)++a;else{if(!i&&a>2){for(;a>138;a-=138)s(32754);a>2&&(s(a>10?a-11<<5|28690:a-3<<5|12305),a=0)}else if(a>3){for(s(i),--a;a>6;a-=6)s(8304);a>2&&(s(a-3<<5|8208),a=0)}for(;a--;)s(i);a=1,i=r[f]}return{c:t.subarray(0,e),n}},X=function(r,n){for(var t=0,e=0;e<n.length;++e)t+=r[e]*n[e];return t},Ir=function(r,n,t){var e=t.length,i=Dr(n+2);r[i]=e&255,r[i+1]=e>>8,r[i+2]=r[i]^255,r[i+3]=r[i+1]^255;for(var a=0;a<e;++a)r[i+a+4]=t[a];return(i+4+e)*8},Ar=function(r,n,t,e,i,a,s,f,v,h,o){R(n,o++,t),++i[256];for(var u=or(i,15),g=u.t,y=u.l,m=or(a,15),w=m.t,F=m.l,q=zr(g),B=q.c,L=q.n,z=zr(w),T=z.c,D=z.n,x=new Z(19),p=0;p<B.length;++p)++x[B[p]&31];for(var p=0;p<T.length;++p)++x[T[p]&31];for(var l=or(x,7),C=l.t,Y=l.l,I=19;I>4&&!C[mr[I-1]];--I);var j=h+5<<3,E=X(i,W)+X(a,b)+s,G=X(i,g)+X(a,w)+s+14+3*I+X(x,C)+2*x[16]+3*x[17]+7*x[18];if(v>=0&&j<=E&&j<=G)return Ir(n,o,r.subarray(v,v+h));var P,A,O,k;if(R(n,o,1+(G<E)),o+=2,G<E){P=d(g,y,0),A=g,O=d(w,F,0),k=w;var nr=d(C,Y,0);R(n,o,L-257),R(n,o+5,D-1),R(n,o+10,I-4),o+=14;for(var p=0;p<I;++p)R(n,o+3*p,C[mr[p]]);o+=3*I;for(var $=[B,T],Q=0;Q<2;++Q)for(var J=$[Q],p=0;p<J.length;++p){var H=J[p]&31;R(n,o,nr[H]),o+=C[H],H>15&&(R(n,o,J[p]>>5&127),o+=J[p]>>12)}}else P=kr,A=W,O=Wr,k=b;for(var p=0;p<f;++p){var U=e[p];if(U>255){var H=U>>18&31;V(n,o,P[H+257]),o+=A[H+257],H>7&&(R(n,o,U>>23&31),o+=vr[H]);var K=U&31;V(n,o,O[K]),o+=k[K],K>3&&(V(n,o,U>>5&8191),o+=cr[K])}else V(n,o,P[U]),o+=A[U]}return V(n,o,P[256]),o+A[256]},jr=new lr([65540,131080,131088,131104,262176,1048704,1048832,2114560,2117632]),Zr=new S(0),Jr=function(r,n,t,e,i,a){var s=a.z||r.length,f=new S(e+s+5*(1+Math.ceil(s/7e3))+i),v=f.subarray(e,f.length-i),h=a.l,o=(a.r||0)&7;if(n){o&&(v[0]=a.r>>3);for(var u=jr[n-1],g=u>>13,y=u&8191,m=(1<<t)-1,w=a.p||new Z(32768),F=a.h||new Z(m+1),q=Math.ceil(t/3),B=2*q,L=function(ir){return(r[ir]^r[ir+1]<<q^r[ir+2]<<B)&m},z=new lr(25e3),T=new Z(288),D=new Z(32),x=0,p=0,l=a.i||0,C=0,Y=a.w||0,I=0;l+2<s;++l){var j=L(l),E=l&32767,G=F[j];if(w[E]=G,F[j]=E,Y<=l){var P=s-l;if((x>7e3||C>24576)&&(P>423||!h)){o=Ar(r,v,0,z,T,D,p,C,I,l-I,o),C=x=p=0,I=l;for(var A=0;A<286;++A)T[A]=0;for(var A=0;A<30;++A)D[A]=0}var O=2,k=0,nr=y,$=E-G&32767;if(P>2&&j==L(l-$))for(var Q=Math.min(g,P)-1,J=Math.min(32767,l),H=Math.min(258,P);$<=J&&--nr&&E!=G;){if(r[l+O]==r[l+O-$]){for(var U=0;U<H&&r[l+U]==r[l+U-$];++U);if(U>O){if(O=U,k=$,U>Q)break;for(var K=Math.min($,U-2),pr=0,A=0;A<K;++A){var tr=l-$+A&32767,Or=w[tr],gr=tr-Or&32767;gr>pr&&(pr=gr,G=tr)}}}E=G,G=w[E],$+=E-G&32767}if(k){z[C++]=268435456|sr[O]<<18|xr[k];var yr=sr[O]&31,wr=xr[k]&31;p+=vr[yr]+cr[wr],++T[257+yr],++D[wr],Y=l+O,++x}else z[C++]=r[l],++T[r[l]]}}for(l=Math.max(l,Y);l<s;++l)z[C++]=r[l],++T[r[l]];o=Ar(r,v,h,z,T,D,p,C,I,l-I,o),h||(a.r=o&7|v[o/8|0]<<3,o-=7,a.h=F,a.p=w,a.i=l,a.w=Y)}else{for(var l=a.w||0;l<s+h;l+=65535){var er=l+65535;er>=s&&(v[o/8|0]=h,er=s),o=Ir(v,o+1,r.subarray(l,er))}a.i=s}return Cr(f,0,e+Dr(o)+i)},Kr=(function(){for(var r=new Int32Array(256),n=0;n<256;++n){for(var t=n,e=9;--e;)t=(t&1&&-306674912)^t>>>1;r[n]=t}return r})(),Qr=function(){var r=-1;return{p:function(n){for(var t=r,e=0;e<n.length;++e)t=Kr[t&255^n[e]]^t>>>8;r=t},d:function(){return~r}}};var Vr=function(r,n,t,e,i){if(!i&&(i={l:1},n.dictionary)){var a=n.dictionary.subarray(-32768),s=new S(a.length+r.length);s.set(a),s.set(r,a.length),r=s,i.w=a.length}return Jr(r,n.level==null?6:n.level,n.mem==null?i.l?Math.ceil(Math.max(8,Math.min(13,Math.log(r.length)))*1.5):20:12+n.mem,t,e,i)},Br=function(r,n){var t={};for(var e in r)t[e]=r[e];for(var e in n)t[e]=n[e];return t};var M=function(r,n,t){for(;t;++n)r[n]=t,t>>>=8};function Xr(r,n){return Vr(r,n||{},0,0)}var Er=function(r,n,t,e){for(var i in r){var a=r[i],s=n+i,f=e;Array.isArray(a)&&(f=Br(e,a[1]),a=a[0]),a instanceof S?t[s]=[a,f]:(t[s+="/"]=[new S(0),f],Er(a,s,t,e))}},Mr=typeof TextEncoder<"u"&&new TextEncoder,dr=typeof TextDecoder<"u"&&new TextDecoder,br=0;try{dr.decode(Zr,{stream:!0}),br=1}catch{}function _(r,n){if(n){for(var t=new S(r.length),e=0;e<r.length;++e)t[e]=r.charCodeAt(e);return t}if(Mr)return Mr.encode(r);for(var i=r.length,a=new S(r.length+(r.length>>1)),s=0,f=function(o){a[s++]=o},e=0;e<i;++e){if(s+5>a.length){var v=new S(s+8+(i-e<<1));v.set(a),a=v}var h=r.charCodeAt(e);h<128||n?f(h):h<2048?(f(192|h>>6),f(128|h&63)):h>55295&&h<57344?(h=65536+(h&1047552)|r.charCodeAt(++e)&1023,f(240|h>>18),f(128|h>>12&63),f(128|h>>6&63),f(128|h&63)):(f(224|h>>12),f(128|h>>6&63),f(128|h&63))}return Cr(a,0,s)}var ur=function(r){var n=0;if(r)for(var t in r){var e=r[t].length;e>65535&&rr(9),n+=e+4}return n},Sr=function(r,n,t,e,i,a,s,f){var v=e.length,h=t.extra,o=f&&f.length,u=ur(h);M(r,n,s!=null?33639248:67324752),n+=4,s!=null&&(r[n++]=20,r[n++]=t.os),r[n]=20,n+=2,r[n++]=t.flag<<1|(a<0&&8),r[n++]=i&&8,r[n++]=t.compression&255,r[n++]=t.compression>>8;var g=new Date(t.mtime==null?Date.now():t.mtime),y=g.getFullYear()-1980;if((y<0||y>119)&&rr(10),M(r,n,y<<25|g.getMonth()+1<<21|g.getDate()<<16|g.getHours()<<11|g.getMinutes()<<5|g.getSeconds()>>1),n+=4,a!=-1&&(M(r,n,t.crc),M(r,n+4,a<0?-a-2:a),M(r,n+8,t.size)),M(r,n+12,v),M(r,n+14,u),n+=16,s!=null&&(M(r,n,o),M(r,n+6,t.attrs),M(r,n+10,s),n+=14),r.set(e,n),n+=v,u)for(var m in h){var w=h[m],F=w.length;M(r,n,+m),M(r,n+2,F),r.set(w,n+4),n+=4+F}return o&&(r.set(f,n),n+=o),n},_r=function(r,n,t,e,i){M(r,n,101010256),M(r,n+8,t),M(r,n+10,t),M(r,n+12,e),M(r,n+16,i)};function Gr(r,n){n||(n={});var t={},e=[];Er(r,"",t,n);var i=0,a=0;for(var s in t){var f=t[s],v=f[0],h=f[1],o=h.level==0?0:8,u=_(s),g=u.length,y=h.comment,m=y&&_(y),w=m&&m.length,F=ur(h.extra);g>65535&&rr(11);var q=o?Xr(v,h):v,B=q.length,L=Qr();L.p(v),e.push(Br(h,{size:v.length,crc:L.d(),c:q,f:u,m,u:g!=s.length||m&&y.length!=w,o:i,compression:o})),i+=30+g+F+B,a+=76+2*(g+F)+(w||0)+B}for(var z=new S(a+22),T=i,D=a-i,x=0;x<e.length;++x){var u=e[x];Sr(z,u.o,u,u.f,u.u,u.c.length);var p=30+u.f.length+ur(u.extra);z.set(u.c,u.o+p),Sr(z,i,u,u.f,u.u,u.c.length,u.o,u.m),i+=16+p+(u.m?u.m.length:0)}return _r(z,i,e.length,D,T),z}return Nr(rn);})();
+/*zip-end*//* @node-projects/acad-ts 3.10.0
 MIT License
 
 Copyright (c) 2026 Jochen Kühner
@@ -6784,8 +6787,8 @@ const earTriangles=earTrianglesFactory();
       tolerance:.3,pin:0,pinGap:0,bridges:false,bridgeStyle:"deck",deck:1,rail:2,pier:2,
       registration:false,annotations:false,colours:[1,5,3,6,4],weight:5,weights:[],
       overrides:{},materials:{},library:{},tile:"off",tileWidth:200,tileLength:200,cols:2,rows:2,
-      seamX:0,seamY:0,stagger:false,joint:"straight",tab:4,frame:"off",border:8,frameStock:3,frameCount:1,
-      gap:.2,margin:3,spacing:2,kerf:0,rotation:90,nest:"waste",reuse:false,toleranceStock:0,adjust:{}};
+      seamX:0,seamY:0,stagger:false,joint:"straight",tab:4,jointGap:0,avoidSeams:false,frame:"off",border:8,frameStock:3,frameCount:1,
+      gap:.2,margin:3,spacing:2,kerf:0,rotation:90,nest:"waste",reuse:false,toleranceStock:0,includeDWG:false,adjust:{}};
     const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
     const fabMaterials={Foundation:["MDF","#b5a38a"],Terrain:["Mountboard","#e4dfce"],Insert:["Acrylic","#79bed6"],
       Building:["Balsa","#f6edda"],Bridge:["Plywood","#b58960"],Frame:["MDF","#b5a38a"]};
@@ -6810,12 +6813,16 @@ const earTriangles=earTrianglesFactory();
         if(!Number.isFinite(o[k])||o[k]<=0)throw Error("Enter a positive value for "+k);
       for(const k of ["count","upper","lower","rows","cols","baseCount","frameCount"])
         if(!Number.isSafeInteger(o[k])||o[k]<1)throw Error("Enter a positive whole number for "+k);
-      for(const k of ["base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","toleranceStock"])
+      for(const k of ["base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","jointGap","toleranceStock"])
         if(!(Number.isFinite(o[k])&&o[k]>=0))throw Error("Check "+k);
+      if(!["straight","tabs","lock"].includes(o.joint)||!["off","auto","grid","size"].includes(o.tile)||!["off","site","tiles"].includes(o.frame)||
+        !["insert","open","engrave","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
+        !["beam","arch","piers","parapet","truss","deck"].includes(o.bridgeStyle))throw Error("Unsupported fabrication option.");
+      if(o.colours.length!==5||o.colours.some(k=>!Number.isInteger(k)||k<1||k>7)||o.weights.some(v=>![5,9,13,18,25].includes(v))||![5,9,13,18,25].includes(o.weight))
+        throw Error("Check operation colours and line weights");
       if(o.datum!==null&&!Number.isFinite(o.datum))throw Error("Check elevation datum");
       if(!["flat","auto","count","interval","levels","custom"].includes(o.mode))throw Error("Choose a slicing method");
       if(!Object.values(o.relief).every(Number.isFinite))throw Error("Invalid relief");
-      if(o.treatment==="open"&&o.bank!=="none")throw Error("Open water has no bed. Use recess or turn off banks.");
     }
 
     // Cache a bounded set of real elevation sections across recalculations.
@@ -6849,7 +6856,7 @@ const earTriangles=earTrianglesFactory();
       const plate=[[master.plate]],rows=[],raw=[],heights=[],depths=[];
       let height=0,hits=0,points=0;
       const pocket=!["engrave","flush","open"].includes(o.treatment);
-      const bed=Math.max(o.bed,o.treatment==="insert"?(o.insertStock||o.stock):0);
+      const bed=Math.max(o.bed,o.treatment==="insert"?plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness:0);
       const reserve=Math.max(o.reserve,...Object.values(o.relief).map(v=>-v),flat&&pocket?o.depth+bed:0);
       const spec=()=>plateSpec(o,"Terrain_"+fabNumber(rows.length),"Terrain",o.stock);
       function add(row,shape,z){
@@ -6893,7 +6900,9 @@ const earTriangles=earTrianglesFactory();
       for(let i=padding+1;i<gradeCount;i++)factors.push(cadRound(rows[i-1].thickness*o.scale/1000/(rows[i].z-rows[i-1].z)));
       const factorsOut=[...new Set(factors)];
       if(factorsOut.some(x=>Math.abs(x-1)>.0001))warnings.push("Contour spacing changes the physical vertical scale. Check the achieved factors.");
+      if(o.mode==="custom"&&z<mesh.max)warnings.push("Custom stack stops below the highest terrain. Additional heights share the final step.");
       if(!flat&&t.mode!=="real")warnings.push("Custom or demonstration elevations. Confirm source and datum.");
+      if(!flat&&datum>mesh.min)warnings.push("The datum excludes lower terrain. A complete base may be exposed.");
       if(!flat&&levels[0]>mesh.min)warnings.push("Selected contours omit lower terrain.");
       // Least layer whose top reaches a specified elevation. All masks use
       // this same quantisation, including shelves across a stepped hillside.
@@ -6941,6 +6950,7 @@ const earTriangles=earTrianglesFactory();
             const part=sheet(id+(copies>1?"_"+fabNumber(k):""),[poly],o.buildings==="blocks"?Math.max(target,.01):t,null,"Building",z);
             part.building=id;z+=part.thickness;parts.push(part);
           }
+          if(Math.abs((z-max)-target)>o.tolerance&&o.buildings==="blocks")warnings.push("Check component overrides against the building height schedule.");
           schedule.push([id,...point(p.points[0]),h,p.estimatedHeight?"estimated":"source or unspecified",copies,cadRound(max-min),max,cadRound(z-max)]);
         });
         if(uneven)warnings.push(uneven+" building footprints cross levels. Check seats and add shims before assembly.");
@@ -6951,11 +6961,16 @@ const earTriangles=earTrianglesFactory();
       warnings.push("Bridge details are representative. Check measured bearings, span, assembly clearance and strength.");
       for(const [i,poly] of deckShape.entries()){
         const id="Bridge_"+fabNumber(i),ring=poly[0];
-        let a=ring[0],b=a,len=0;
-        for(const u of ring)for(const v of ring){
-          const d=Math.hypot(u[0]-v[0],u[1]-v[1]);
-          if(d>len){len=d;a=u;b=v;}
-        }
+        // Project the actual tagged deck onto its principal direction.
+        // A bounding diagonal would systematically overstate short spans.
+        const cx=ring.reduce((s,p)=>s+p[0],0)/ring.length,cy=ring.reduce((s,p)=>s+p[1],0)/ring.length;
+        let xx=0,xy=0,yy=0;
+        for(const [x,y] of ring){xx+=(x-cx)**2;xy+=(x-cx)*(y-cy);yy+=(y-cy)**2;}
+        const angle=Math.atan2(2*xy,xx-yy)/2,dx=Math.cos(angle),dy=Math.sin(angle);
+        const along=ring.map(([x,y])=>(x-cx)*dx+(y-cy)*dy);
+        const end=t=>[cx+t*dx,cy+t*dy];
+        const a=end(Math.min(...along)),b=end(Math.max(...along));
+        const len=Math.max(...along)-Math.min(...along);
         const L=len*mm,H=o.rail,[min,max]=seat(poly);
         const deck=sheet(id+"_Deck",[poly],o.deck,null,"Bridge",max);
         const width=fabArea([poly])*mm/len;
@@ -7000,16 +7015,30 @@ const earTriangles=earTrianglesFactory();
     function tileGrid(job,s,index){
       const {o,span}=job,h=span/2;
       const stagger=o.stagger&&index%2&&o.frame!=="tiles";
-      function axis(stock,size,n,delta){
+      function axis(stock,size,n,delta,k){
         let d=o.tile==="auto"?stock-2*o.margin-s.kerf-(o.joint==="straight"?0:2*o.tab):o.tile==="grid"?span/n:size;
         if(d<=0||!Number.isFinite(d+delta)||span/d>1e5)throw Error("Tile interval incompatible with stock or margin.");
+        if(o.avoidSeams&&o.tile==="grid"&&n>1&&!delta&&job.seamBoxes.length){
+          // Keep a regular pitch and the site extent. Vary only the phase
+          // within a quarter tile, accepting a change only for fewer cuts.
+          const score=shift=>job.seamBoxes.reduce((sum,b)=>{
+            const next=-h+shift+d*(1+Math.floor((b[k]+h-shift)/d));
+            return sum+(next<b[k+2]?1:0);
+          },0);
+          let best=score(0);
+          for(let j=1;j<=6;j++)for(const sign of [-1,1]){
+            const test=d*sign*j/24,r=score(test);
+            if(r<best){best=r;delta=test;}
+          }
+          job.report.seamShiftMm[k]=delta;
+        }
         const edges=[-h];
         let a=-h+((d+delta+(stagger?d/2:0))%d+d)%d;
         if(a< -h+1e-6)a+=d;
         for(;a<h-1e-6;a+=d)edges.push(cadRound(a));
         return [...edges,h];
       }
-      const xs=axis(s.width,o.tileWidth,o.cols,o.seamX),ys=axis(s.length,o.tileLength,o.rows,-o.seamY);
+      const xs=axis(s.width,o.tileWidth,o.cols,o.seamX,0),ys=axis(s.length,o.tileLength,o.rows,o.seamY,1);
       const cells=[];
       if(xs.length*ys.length*job.sheets.length*1600>256*1024**2)throw Error("Tile working set exceeds 256 MB. Increase tile size or reduce the number of plates.");
       for(let j=ys.length-2;j>=0;j--)for(let i=0;i<xs.length-1;i++){
@@ -7027,7 +7056,17 @@ const earTriangles=earTrianglesFactory();
           if(i<xs.length-2)region=polygonEngine.union(region,tab(u,true));
           if(j<ys.length-2)region=polygonEngine.union(region,tab(v,false));
         }
-        cells.push({region,id});
+        const full=region;
+        if(o.jointGap){
+          // Extend only the exterior edges before insetting. All outer site
+          // dimensions are preserved, clearance applies only along seams.
+          const d=o.jointGap/2;
+          const expanded=mapProfile(region,([x,y])=>[Math.abs(Math.abs(x)-h)<1e-6?x+Math.sign(x)*d:x,
+            Math.abs(Math.abs(y)-h)<1e-6?y+Math.sign(y)*d:y]);
+          region=offsetProfile(expanded,-d,1e5);
+          if(!region.length||region.length!==full.length)throw Error("Tile clearance collapses an edge. Reduce joint clearance.");
+        }
+        cells.push({region,full,id});
       }
       return cells;
     }
@@ -7062,7 +7101,9 @@ const earTriangles=earTrianglesFactory();
       const pieces=[],tiles=[],stock=new Map();
       const error=s=>r.errors.push(s),note=s=>r.warnings.push(s);
       progress("Subdividing plates and checking joints");
+      r.seamShiftMm=[o.seamX,o.seamY];r.intentionalSeamAreaMm2=0;
       addFrames(job);
+      sheets.sort((a,b)=>a.bottom-b.bottom);
       if(o.stagger&&o.joint!=="straight")note("Dry fit each interlocking layer before bonding.");
       if(o.toleranceStock>0)note("Worst-case stack variation ±"+cadRound(o.toleranceStock*job.stack.length)+" mm. Check actual stock.");
       const cuts=(s,shape)=>{
@@ -7093,8 +7134,12 @@ const earTriangles=earTrianglesFactory();
         if(o.tile==="off"||!s.tiled||!["Terrain","Foundation","Insert"].includes(s.role)){register(s);continue;}
         let area=0;
         const cells=tileGrid(job,s,i);
-        for(const {region,id} of cells){
+        for(const {region,full,id} of cells){
           const nominal=fabMeet(s.nominal,region);
+          if(o.jointGap){
+            const loss=fabArea(fabMeet(s.nominal,full))-fabArea(nominal);
+            r.intentionalSeamAreaMm2+=loss;area+=loss;
+          }
           if(!nominal.length)continue;
           area+=fabArea(nominal);
           const tile={...s,id:s.id+"_"+id,tile:id,parent:s.id,nominal,shape:mapProfile(nominal,([x,y])=>[x/mm,-y/mm]),paths:cutProfiles(cuts(s,nominal))};
@@ -7117,6 +7162,8 @@ const earTriangles=earTrianglesFactory();
           }
         }
       }
+      delete job.seamBoxes;
+      if(r.intentionalSeamAreaMm2>0)note("Joint gaps deliberately remove "+r.intentionalSeamAreaMm2.toFixed(2)+" mm² across the stack. Use a jig to hold the original dimensions.");
       if(splitFeatures)note("Some parts span seams. Join the underlying tiles before placing buildings and bridges.");
       if(o.tile!=="off")note("Check seam bearings, edge fragments and registration after tiling.");
       job.tiles=tiles;job.layouts=[];
@@ -7124,6 +7171,10 @@ const earTriangles=earTrianglesFactory();
       for(const s of pieces)for(const p of s.paths)lengths[p.layer]+=pathMM(p);
       r.lengthsMm=lengths;
       r.tileCount=tiles.length;
+      r.physicalPaths=pieces.reduce((a,s)=>a+s.paths.length,0);
+      r.profileCount=sheets.length;
+      r.physicalPlates=sheets.map(s=>({id:s.id,position:s.number,material:s.material,thicknessMm:s.thickness,bottomMm:s.bottom,kerfMm:s.kerf}));
+      r.tileProfiles=tiles.map(t=>({id:t.id,plate:t.parent,areaMm2:fabArea(t.nominal),boundsMm:stockBounds(t.nominal)}));
       r.assembledHeightMm=sheets.reduce((h,s)=>Math.max(h,s.bottom+s.thickness),0);
       let baseline=0,area=0,used=0,offcut=0;
       for(const group of stock.values()){
@@ -7212,7 +7263,7 @@ const earTriangles=earTrianglesFactory();
         if(!best)return [];
         const {move,j,...item}=best;
         if(shelf){cursor=item.box[2]+space;rowHeight=Math.max(rowHeight,item.box[3]-item.box[1]);}
-        const page=pages[j]??={id:"",kerf:s.kerf,material:s.material,thickness:s.thickness,width,length,layers:s.layers,
+        const page=pages[j]??={id:"",colour:s.colour,kerf:s.kerf,material:s.material,thickness:s.thickness,width,length,layers:s.layers,
           units:4,credits:s.credits,items:[],paths:[],lines:[],faces:[],area:0,view:[0,0,width,length]};
         item.shape??=mapProfile(s.nominal,move);
         item.pathStart=page.paths.length;
@@ -7244,6 +7295,28 @@ const earTriangles=earTrianglesFactory();
       const right=Math.max(0,width-mx)*length,top=Math.max(0,length-my)*width;
       page.offcut={side:right>top?"right":"top",area:Math.max(right,top)};
       for(const it of items)delete it.buffer;
+    }
+
+    // A lamination split is reversible. Keep all face marks on the exposed
+    // copy, preserve overall thickness and never merge unrelated contours.
+    function splitLaminations(job){
+      const slices=new Map();
+      for(const s of job.stack){
+        const n=job.o.overrides[s.id]?.split||1;
+        if(n===1)continue;
+        if(!Number.isSafeInteger(n)||n<1||s.thickness/n<.001||n*(s.paths.length+20)>2000000)
+          throw Error("Check lamination count, available thickness and path memory for "+s.id);
+        const pieces=Array.from({length:n},(_,i)=>({...s,original:s.id,split:n,fullThickness:s.thickness,
+          id:i?s.id+"_Ply_"+fabNumber(i):s.id,name:s.name+" · "+(i+1)+"/"+n,
+          bottom:cadRound(s.bottom+i*s.thickness/n),thickness:s.thickness/n,
+          paths:i===n-1?s.paths:s.paths.filter(p=>p.layer==="Cut")}));
+        pieces[0].original=null;
+        slices.set(s,pieces);
+      }
+      if(!slices.size)return;
+      for(const name of ["stack","terrain","sheets"])job[name]=job[name].flatMap(s=>slices.get(s)||[s]);
+      job.report.terrainLayers=job.terrain.length;
+      job.report.warnings.push("Equal laminations repeat cut outlines. Only the exposed ply receives marks.");
     }
     // Material arithmetic stays in the same local XY frame as the DEM until
     // the one conversion to millimetres. MultiPolygons include negative rings.
@@ -7380,6 +7453,10 @@ const earTriangles=earTrianglesFactory();
 
     function fabricate(settings={},master=masterSite(),progress=()=>{}){
       const start=performance.now(),o={...fabDefaults,...settings};
+      // Preserve the user's inactive controls in their project. Hidden depth
+      // and bank controls must never change a flush surface or an open cut.
+      if(!["insert","recess"].includes(o.treatment))Object.assign(o,{bank:"none",bed:0,bankLines:false});
+      if(o.mode!=="flat")o.reserve=0;
       checkFabricationInput(o);
       const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weights[i]||o.weight]);
       const plan=stackPlan(o,master,warnings,progress);
@@ -7454,7 +7531,13 @@ const earTriangles=earTrianglesFactory();
           };
           if(upper)for(let j=1;j<=o.upper;j++)shelf(o.upperWidth*j,o.depth*(o.upper-j+1)/(o.upper+1));
           if(o.bed&&lower)for(let j=1;j<=o.lower;j++)shelf(-o.lowerWidth*j,o.depth+o.bed*j/o.lower);
-          else if(o.bed)bankCuts.push([water,o.depth+o.bed]);
+          else if(o.bed){
+            if(inset&&o.mode==="flat"&&o.bed>insertT){
+              const ledge=Math.max(o.tolerance*2,insertT);
+              shelf(-ledge,o.depth+o.bed);
+              warnings.push("A "+ledge+" mm internal bearing ledge supports the insert above the deeper bed.");
+            }else bankCuts.push([water,o.depth+o.bed]);
+          }
           if(lower&&!o.bed)warnings.push("Set a positive bed depth for submerged steps.");
           if(inset&&o.bed)warnings.push("Check insert bearing on the submerged shoulder. Opaque inserts hide lower shelves.");
           if(o.mode==="flat"&&inset)bankCuts.push([water,o.depth+insertT]);
@@ -7499,7 +7582,7 @@ const earTriangles=earTrianglesFactory();
             const min=s.level?at(heights[s.level-1]+o.depth):raw[0];
             piece=fabMeet(water,fabMinus(min,max));
           }else{
-            piece=fabMinus(remaining,s.shape);
+            piece=o.mode==="flat"?water:fabMinus(remaining,s.shape);
             if(under&&o.mode!=="flat")piece=fabMeet(piece,under.shape);
           }
           if(!piece.length)continue;
@@ -7508,12 +7591,14 @@ const earTriangles=earTrianglesFactory();
           part.seat=under?.id||stack.filter(s=>s.role==="Foundation").at(-1)?.id;
           if(o.mode!=="flat"&&part.thickness>s.thickness+1e-6)warnings.push(id+" stands above its pocket ply.");
           inserts.push(part);remaining=fabMinus(remaining,piece);
+          if(o.mode==="flat")break;
         }
         if(remaining.length&&fabArea(remaining)*mm*mm>.0001)warnings.push("Not all water could receive a supported insert.");
       }
       const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
       makeComponents(ctx);
       const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
+      if(pins.length&&o.tile!=="off")warnings.push("Inspect pilot proximity to tile seams before cutting.");
       const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,(o.pin+o.pinGap)/(2*mm),48)]);
       if(pins.length){
         for(const s of stack.slice(0,2)){
@@ -7577,11 +7662,14 @@ const earTriangles=earTrianglesFactory();
       }
       for(const part of inserts){
         const support=stack.find(s=>s.id===part.seat);
-        if(!support||fabArea(fabMinus(part.shape,support.shape))*mm*mm>1e-5)unsupported++;
+        const supported=support?fabArea(fabMeet(part.shape,support.shape)):0;
+        part.bearing=cadRound(100*supported/fabArea(part.shape));
+        if(!supported)errors.push(part.id+" has no bearing. Add a supporting foundation or change depth.");
+        else if(part.bearing<99.999)unsupported++;
       }
       if(misaligned)errors.push(misaligned+" layers extend beyond their support.");
       if(loose)warnings.push(loose+" additional loose terrain components. Register and bond individually.");
-      if(unsupported)warnings.push(unsupported+" inserts without complete support.");
+      if(unsupported)warnings.push(unsupported+" partial insert bearings. Check clear spans before cutting.");
       if(smallMarks)warnings.push(smallMarks+" short engraving or guide segments. Inspect at material scale.");
       const checks=[];
       let totalArea=0,paths=0;
@@ -7627,12 +7715,15 @@ const earTriangles=earTrianglesFactory();
       const height=Math.max(...stack.map(s=>s.bottom+s.thickness));
       const report={version:"1.4.1",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(height)],
         heightBasis:"Site stack including foundations, excluding separate components.",settings:o,datumM:datum,intervalM:interval,
-        verticalFactors:plan.factors,depths:plan.depths,cachedSections:plan.hits,padding:plan.padding,
+        insertBearingPercent:inserts.map(p=>[p.id,p.bearing]),verticalFactors:plan.factors,depths:plan.depths,cachedSections:plan.hits,padding:plan.padding,
         terrainLayers:terrain.length,grid:o.mode==="flat"?0:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
         rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material:[],paths,loose,misaligned,unsupported,
         engravingSamplesOutside:outside,engravingSamplesHidden:hidden,smallMarks,checks,reference:master.reference,
         sourceCounts:master.sourceCounts,credits:master.credits,warnings,errors};
-      const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm};
+      const shoreline=mapProfile(water,point);
+      const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm,shoreline};
+      job.seamBoxes=o.avoidSeams?[...buildings.map(p=>p.points),...deckShape.map(p=>p[0])].map(r=>faceBounds({points:r.map(point)})):[];
+      splitLaminations(job);
       prepareStock(job,progress);
       report.warnings=[...new Set(warnings)];report.errors=[...new Set(errors)];
       report.durationMs=Math.round(performance.now()-start);
@@ -7650,17 +7741,25 @@ const earTriangles=earTrianglesFactory();
         'let state,cachedContours,master,job;',
         'const presentationLayers=()=>state.layers,sourceCredits=()=>state.credits.slice();',
         'const getUnifiedRoadSurfaces=()=>{throw Error("Transport union failed. Check the source geometry.")};',
-        ...[clamp,signedPolyArea,ensureCCW,pointInPoly,projectToBoundary,canopyRing,makeSiteIndex,masterSite,
+        ...[planDXF,drawingBounds,escapeXml,clamp,signedPolyArea,ensureCCW,pointInPoly,projectToBoundary,canopyRing,makeSiteIndex,masterSite,
           cadTransport,checkCAD,getMetersPerSlab,siteTerrainMesh,sampleTerrainM,clipPolyToTerrainGrid,
           clipPolygonToConvex,buildClipPolygon,repairSiteRing,polygonParts,isSimpleRing].map(f=>f.toString()),
         ...Object.entries({cadRound,cadKey,cadEdge,cadSitePlate,cadFace,faceBounds}).map(([k,f])=>"const "+k+"="+f+";"),
         between("/*fab-start*/","/*fab-end*/"),
+        between("/*zip-start*/","/*zip-end*/"),
+        between("/*serial-"+"start*/","/*serial-"+"end*/"),
         'self.onmessage='+workshopMessage.toString()+';'
       ].join("\n");
     }
     function workshopMessage({data}){
       const progress=message=>self.postMessage({message});
       try{
+        if(data.packageName){
+          if(!job)throw Error("Recalculate before exporting.");
+          progress("Encoding profiles and assembly guide");
+          const bytes=fabPackage(job,data.packageName,data.extra);
+          self.postMessage({bytes},[bytes.buffer]);return;
+        }
         if(data.site){
           state=data.site;cachedContours=data.site.contours;master=null;
           progress("Preparing mapped boundaries");master=masterSite();
@@ -7676,7 +7775,7 @@ const earTriangles=earTrianglesFactory();
         worker?.terminate();worker=null;signature=null;
         abort?.(new Error("Calculation cancelled."));abort=null;
       };
-      function run(o,key,progress){
+      function run(o,key,progress,packageName=null,extra={}){
         if(abort)close();
         return new Promise((resolve,reject)=>{
           if(!worker){
@@ -7689,16 +7788,17 @@ const earTriangles=earTrianglesFactory();
             if(data.message)return progress(data.message);
             abort=null;
             if(data.error){signature=null;reject(Error(data.error));}
-            else{signature=key;resolve(data.job);}
+            else{signature=key;resolve(data.bytes||data.job);}
           };
           const {siteRadiusM,siteClipShape,geoLat,geoLon,terrain}=state;
           const site=key===signature?null:{siteRadiusM,siteClipShape,geoLat,geoLon,terrain,
             layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
-          worker.postMessage({site,o});
+          worker.postMessage({site,o,packageName,extra});
         });
       }
-      return {run,close};
+      return {run,close,pack:(name,extra,progress)=>run(null,signature,progress,name,extra)};
     }
+    /*serial-start*/
     // Stacked model serializers. SVG uses the exact stock coordinates with
     // only the SVG Y reversal. No printer or viewport transform is involved.
     const plotColours=["#222","#ff0000","#ffff00","#00a000","#00c5d4","#0000ff","#ff00ff","#16191b"];
@@ -7749,8 +7849,8 @@ const earTriangles=earTrianglesFactory();
       const end=()=>pages.push(body);
       start(name.replaceAll("_"," ")+"   /   Assembly guide");
       line(40,712,12,r.modelMm.map(v=>+v.toFixed(3)).join(" x ")+" mm    /    "+r.terrainLayers+" terrain plies    /    "+o.stock+" mm stock",true);
-      line(40,691,10,"Datum "+r.datumM.toFixed(3)+" m    /    Interval "+(r.intervalM??0).toFixed(3)+" m    /    "+o.mode+"    /    "+o.baseCount+" base setting(s)");
-      line(40,673,10,"Water   "+o.treatment+"    /    Requested pocket "+r.recessPlies+" plies, limited locally by the terrain stack.");
+      line(40,691,10,(o.mode==="flat"?"Flat site, designed relief":"Datum "+r.datumM.toFixed(3)+" m   /   "+o.mode+" contours")+"    /    "+(o.base?o.baseCount:0)+" foundation plates    /    Overall "+r.framedMm.join(" x ")+" mm");
+      line(40,673,10,"Water   "+o.treatment+"    /    "+(r.recessPlies?"Requested drop "+o.depth+" mm, extra bed "+o.bed+" mm":"No design depth")+"    /    Overall height "+r.assembledHeightMm+" mm");
       line(40,655,10,"Water recesses are fabrication settings. Riverbed depths are unknown.");
       let y=616;
       const section=(title,rows)=>{
@@ -7775,7 +7875,8 @@ const earTriangles=earTrianglesFactory();
         "Engrave or score before cutting. Cut internal openings before the outer perimeter.",
         "Dry-fit the base and numbered levels. Fit water pieces at their listed levels. Check building seats.",
         "Dimensions include the foundation and terrain. Building pieces are separate."]);
-      section("03    Review before fabrication",r.warnings.length?r.warnings:["Inspect the design and make a test fit."]);
+      if(r.depths.length)section("03    Requested and achieved offsets",r.depths.map(d=>d.key+"    "+d.requested+" mm requested    /    "+d.min+" to "+d.max+" mm achievable on this stack"));
+      section("04    Review before fabrication",r.warnings.length?r.warnings:["Inspect the design and make a test fit."]);
       end();
       start("Material and alignment");
       y=708;
@@ -7791,6 +7892,7 @@ const earTriangles=earTrianglesFactory();
         "Registration traces show the next level on its support. Surface and alignment files repeat",
         "operations from the individual drawings. Do not run these twice.",
         "Numbers in Materials.csv match the profile diagrams. Stock layouts may be rotated."]);
+      if(job.bridges.length)section("Bridge assembly",["Locate each numbered deck on the plan. Attach L and R to the corresponding long edges. Verify span and trim pier stock to the bearing heights. Refer to Bridges.csv for axes."]);
       section("Sources",r.credits);end();
       for(let i=0;i<sheets.length;i+=6){
         start("Profiles   /   "+(i+1)+" to "+Math.min(i+6,sheets.length));
@@ -7816,9 +7918,9 @@ const earTriangles=earTrianglesFactory();
       return pdf+xref+"trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+pdf.length+"\n%%EOF\n";
     }
 
-    function fabPackage(job,name){
+    function fabPackage(job,name,extra={}){
       if(job.report.errors.length)throw Error("Resolve errors before generating files.");
-      const files={},put=(file,s)=>{files[file]=AxoZip.strToU8(s);};
+      const files={...extra},put=(file,s)=>{files[file]=AxoZip.strToU8(s);};
       const csv=rows=>rows.map(r=>r.map(v=>{
         let t=String(v??"");if(typeof v==="string"&&/^[=+@\-\t]/.test(t))t="'"+t;
         return '"'+t.replaceAll('"','""')+'"';
@@ -7851,7 +7953,7 @@ const earTriangles=earTrianglesFactory();
           ...fabOps.map(k=>s.paths.filter(p=>p.layer===k).reduce((a,p)=>a+pathMM(p),0))])]));
       if(job.schedule.length)put("Buildings.csv",csv([["id","first_x_mm","first_y_mm","height_m","basis","plies","seat_range_mm","bottom_mm","assembled_mm"],...job.schedule]));
       if(job.bridges.length)put("Bridges.csv",csv([["id","x0_mm","y0_mm","x1_mm","y1_mm","span_mm","mean_width_mm","low_mm","high_mm","preset"],...job.bridges]));
-      for(const id of ["plan","explode","section"])put("Reference/"+id+".svg",fabricationPreview(job,id));
+      for(const id of ["plan","explode","section","water"])put("Reference/"+id+".svg",fabricationPreview(job,id));
       put("Readme.txt",["AxoCad v1.4.1 | Use one output set. Operation references repeat existing marks.",
         "DXF and SVG are alternatives. Cut at 100% in mm. North is up except on packed stock.",
         "All.dxf is an overview of the unsplit plates. Tile files retain the common site origin.",
@@ -7868,6 +7970,7 @@ const earTriangles=earTrianglesFactory();
       const explode=id==="explode",cut=id==="section"||id==="water";
       const size=Math.max(...r.framedMm,span),gap=explode?size*.105:0;
       const rows=single?[single]:sheets.filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
+      const baseLevel=s=>s.role==="Insert"?s.bottom+.00001:s.bottom;
       const body=[];
       const line=(p,close=true)=>"M"+p.map(q=>q.map(k=>+k.toFixed(4)).join(",")).join("L")+(close?"Z":"");
       const colour=s=>/^#[a-f0-9]{6}$/i.test(s.colour)?s.colour:"#d9d3c6";
@@ -7890,6 +7993,17 @@ const earTriangles=earTrianglesFactory();
         }
         const high=r.assembledHeightMm;
         view=[-size*.53,-high-size*.025,size*1.06,high+size*.05];
+        if(id==="water"){
+          const target=job.inserts[0]?.nominal||job.shoreline;
+          const crosses=[];
+          for(const ring of fabRings(target||[]))ring.forEach(([x,v],i)=>{
+            const [u,w]=ring[(i+1)%ring.length];if((v>y)!==(w>y))crosses.push(x+(u-x)*(y-v)/(w-v));
+          });
+          if(crosses.length){
+            const x=crosses.sort((a,b)=>Math.abs(a)-Math.abs(b))[0],w=Math.min(size,Math.max(35,high*5));
+            view=[x-w/2,-high-w*.05,w,high+w*.10];
+          }
+        }
         stroke=Math.min(.05,job.o.stock*.08);
         for(const s of rows)for(const poly of s.nominal){
           const xs=[];
@@ -7901,11 +8015,11 @@ const earTriangles=earTrianglesFactory();
           for(let i=1;i<xs.length;i+=2)body.push('<rect x="'+xs[i-1]+'" width="'+(xs[i]-xs[i-1])+'" y="'+(-s.bottom-s.thickness)+'" height="'+s.thickness+'"'+style(s)+'/>' );
         }
       }else{
-        const zLevels=[...new Set(rows.map(s=>s.bottom))],rise=r.assembledHeightMm+gap*Math.max(0,zLevels.length-1);
+        const zLevels=[...new Set(rows.map(baseLevel).sort((a,b)=>a-b))],rise=r.assembledHeightMm+gap*Math.max(0,zLevels.length-1);
         const zScale=Math.sqrt(.75);
         view=[-size*.75,-size*.41-rise*zScale,size*1.5,size*.82+rise*zScale];
         for(const s of rows){
-          const z=s.bottom+gap*zLevels.indexOf(s.bottom),top=z+s.thickness;
+          const z=s.bottom+gap*zLevels.indexOf(baseLevel(s)),top=z+s.thickness;
           const project=([x,y],h)=>[(x+y)*Math.SQRT1_2,(x-y)*Math.SQRT1_2*.5-h*zScale];
           const sides=[],caps=[];
           for(const poly of s.nominal)for(const ring of poly){
@@ -7924,6 +8038,7 @@ const earTriangles=earTrianglesFactory();
       }
       return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+view.join(" ")+'" role="img" aria-label="Fabrication preview" stroke-linejoin="round" stroke-width="'+stroke+'"><desc>'+escapeXml(r.credits.join(" | "))+'</desc>'+body.join("")+'</svg>';
     }
+    /*serial-end*/
     const fabricationPresets={
       minimal:{mode:"flat",scale:1000,stock:1,base:0},
       urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,parking:-1},bridges:true},
@@ -8009,12 +8124,14 @@ const earTriangles=earTrianglesFactory();
       fields(g,{deck:"Deck ply"},bridge);
       field(g,"rail","Side height",null,d=>bridge(d)&&!["deck","piers"].includes(d.bridgeStyle));
       field(g,"pier","Pier stock",null,d=>bridge(d)&&d.bridgeStyle==="piers");
-      g=group("Tiles & framing","Seams divide the site at the original scale. Shifts are in mm east and north. An external frame adds to the finished size.");
+      g=group("Tiles & framing","Seams divide the site at the original scale. Shifts move the grid east and north and can create partial tiles. Auto shift checks buildings and decks on unshifted axes. An external frame adds to the finished size.");
       field(g,"tile","Subdivision",{off:"Single site",auto:"Fit stock",grid:"Rows / columns",size:"Tile size"});
       const tiled=d=>d.tile!=="off";
       fields(g,{tileWidth:"Width",tileLength:"Length"},d=>d.tile==="size");
       fields(g,{rows:"Rows",cols:"Columns"},d=>d.tile==="grid");
       fields(g,{seamX:"Shift east",seamY:"Shift north",stagger:"Stagger"},tiled);
+      field(g,"avoidSeams","Avoid splits · auto shift",null,d=>d.tile==="grid",true);
+      field(g,"jointGap","Joint gap",null,tiled);
       field(g,"joint","Seams",{straight:"Straight",tabs:"Tab & slot",lock:"Dovetail"},tiled);
       field(g,"tab","Tab depth",null,d=>tiled(d)&&d.joint!=="straight");
       field(g,"frame","Perimeter",{off:"No frame",site:"Site frame",tiles:"Tile frames"});
@@ -8030,6 +8147,7 @@ const earTriangles=earTrianglesFactory();
         field(g,"pen"+i,op,{1:"Red",2:"Yellow",3:"Green",4:"Cyan",5:"Blue",6:"Magenta",7:"Black"});
         field(g,"weight"+i,"Weight · mm",{5:".05",9:".09",13:".13",18:".18",25:".25"});
       });
+      field(g,"includeDWG","Add compatible sheet DWGs to ZIP",null,null,true);
       const read=()=>{
         for(const {k,node,check,number} of controls){
           if(k==="span")continue;
@@ -8119,7 +8237,7 @@ const earTriangles=earTrianglesFactory();
         el("edit").disabled=!s;
         el("edit").textContent=s?.items?"Adjust parts":"Plate settings";
         el("caption").textContent=s?(s.name||s.id)+" · "+s.material+" · "+s.thickness+" mm · "+s.width+" × "+s.length+" stock"+(s.items?" · "+(s.area*100/s.width/s.length).toFixed(1)+"% used":" · z "+s.bottom+" mm"+(s.z!=null?" · "+s.z.toFixed(2)+" m DEM":"")):
-          "Preview only · DXF and DWG contain the complete layout. Choose a numbered item for one drawing.";
+          (id==="water"?"Detail at a water crossing · move the section under Preview options. ":id==="section"?"Physical depth at true proportions. ":"")+"DXF and DWG contain the complete layout. Choose a numbered item for one drawing.";
         gate();
       }
       el("section").oninput=preview;
@@ -8130,7 +8248,8 @@ const earTriangles=earTrianglesFactory();
         const box=el("edit-area"),s=selection();
         if(!box.hidden){box.hidden=true;return;}
         box.hidden=false;
-        editPlate(box,s.tile?job.sheets.find(p=>p.id===s.parent):s,draft,()=>{synchronise();build(s.id);});
+        const plate=s.tile?job.sheets.find(p=>p.id===s.parent):s;
+        editPlate(box,plate.original?job.sheets.find(p=>p.id===plate.original):plate,draft,()=>{synchronise();build(s.id);});
       };
       const build=async(reselect="plan")=>{
         if(busy){stop();status.textContent="Calculation cancelled. Settings kept.";return;}
@@ -8148,6 +8267,7 @@ const earTriangles=earTrianglesFactory();
             "Baseline "+p.baseline+" sheets · "+(p.wasteMm2/1e6).toFixed(3)+" m² waste"];
           if(r.verticalFactors.length)text.push("Vertical factor "+r.verticalFactors.slice(0,4).map(v=>+v.toFixed(3)).join(" / ")+(r.verticalFactors.length>4?" …":""));
           for(const d of r.depths)text.push(d.key+" "+d.requested+" → "+d.min+(d.max!==d.min?" to "+d.max:"")+" mm");
+          if(draft.avoidSeams&&draft.tile==="grid")text.push("Seam shift E / N "+r.seamShiftMm.map(v=>+v.toFixed(2)).join(" / ")+" mm");
           status.textContent=text.join("\n");
           el("issues").textContent=r.errors.length+" errors · "+r.warnings.length+" warnings";
           el("notes").textContent=[...r.errors,...r.warnings,...r.material.map(m=>m.material+" "+m.thicknessMm+" mm · "+m.sheets+" sheets"),r.paths+" paths checked. Validate material and fit separately."].join("\n");
@@ -8173,8 +8293,29 @@ const earTriangles=earTrianglesFactory();
           if(job.report.errors.length||job.report.warnings.length&&!el("accept").checked)throw Error("Review the geometry checks first.");
           if(format==="zip"){
             btn.disabled=true;btn.textContent="Preparing package…";
-            try{await new Promise(r=>setTimeout(r,25));downloadBlob(fabPackage(job,base),file+"_Fabrication.zip","application/zip");}
-            finally{btn.textContent="Manufacturing package · ZIP";if(job)gate();}
+            busy=true;const run=serial,caption=status.textContent;
+            el("build").textContent="Cancel package";
+            try{
+              const extra={},skipped=[];
+              if(job.o.includeDWG){
+                for(const s of job.layouts){
+                  if(run!==serial)return;
+                  status.textContent="Writing "+s.id+" DWG…";
+                  if(s.paths.some(p=>p.points.length>1800)){skipped.push(s.id+" long profile. Use DXF.");continue;}
+                  try{extra["Layouts/"+s.id+".dwg"]=await encodeDWG(s);}
+                  catch(e){skipped.push(s.id+" "+e.message);}
+                }
+                if(skipped.length)extra["DWG_Exceptions.txt"]=AxoZip.strToU8(skipped.join("\n"));
+              }
+              if(run!==serial)return;
+              const bytes=await session.pack(base,extra,t=>status.textContent=t);
+              if(run!==serial)return;
+              status.textContent=caption+(skipped.length?"\n"+skipped.length+" DWGs omitted. See DWG_Exceptions.txt.":"");
+              downloadBlob(bytes,file+"_Fabrication.zip","application/zip");
+            }finally{
+              btn.textContent="Manufacturing package · ZIP";
+              if(run===serial){busy=false;el("build").textContent="Calculate & check";if(job)gate();}
+            }
             return;
           }
           const data=selection()||combinedDrawing(job);
@@ -8215,7 +8356,7 @@ const earTriangles=earTrianglesFactory();
         id.onchange=()=>{[x.value,y.value]=o.adjust[id.value]||[0,0];};id.onchange();
         button("Apply & check",()=>{o.adjust[id.value]=[+x.value,+y.value];apply();});return;
       }
-      const name=control("name","Plate "+s.number,s.name);
+      control("name","Plate "+s.number,s.split?s.name.replace(/ · 1\/\d+$/,""):s.name);
       const material=control("material","Material",s.material);
       const list=document.getElementById("fab-materials");
       list.replaceChildren(...[...new Set([...Object.values(fabMaterials).map(v=>v[0]),...Object.keys(o.library)])].map(v=>new Option(v,v)));
@@ -8223,9 +8364,13 @@ const earTriangles=earTrianglesFactory();
       for(const [k,t] of Object.entries({thickness:"Thickness",colour:"Colour",width:"Sheet width",length:"Sheet length",kerf:"Kerf",
         engrave:"Engrave",register:"Register",tiled:"Tile this plate"}))control(k,t,s[k]);
       control("rotation","Rotation",s.rotation,{0:"Locked",90:"Quarter turns",180:"Half turns"});
+      if(["Terrain","Foundation"].includes(s.role)){
+        control("split","Equal plies",s.split||1);
+        entries.thickness.value=s.fullThickness||s.thickness;
+      }
       if(s.role==="Terrain"&&o.mode==="custom")entries.thickness.disabled=true;
       material.onchange=()=>{
-        const record=o.library[material.value];
+        const record=Object.hasOwn(o.library,material.value)?o.library[material.value]:null;
         if(record)for(const [key,value] of Object.entries(record))if(entries[key])entries[key].value=value;
       };
       const collect=()=>{
@@ -8234,10 +8379,10 @@ const earTriangles=earTrianglesFactory();
         return result;
       };
       const note=document.createElement("p");note.className="small-note wide";
-      note.textContent="Changing a tile updates its parent. Bulk changes preserve plate overrides. Edit custom ply thicknesses in the stack list.";box.append(note);
+      note.textContent="Equal plies divide total thickness. Set 1 to recombine. Tile edits affect the parent plate. Bulk changes preserve overrides.";box.append(note);
       const update=kind=>{
         const data=collect();
-        if(!data.material||!data.name||![data.thickness,data.width,data.length].every(v=>v>0)||data.kerf<0){note.textContent="Check the name, stock and kerf.";return;}
+        if((data.split!==undefined&&(!Number.isSafeInteger(data.split)||data.split<1))||!data.material||!data.name||![data.thickness,data.width,data.length].every(v=>v>0)||data.kerf<0){note.textContent="Check the name, stock and kerf.";return;}
         if(kind==="one")o.overrides[s.id]=data;
         else if(kind==="library"){
           const {colour,width,length,kerf,rotation,thickness}=data;

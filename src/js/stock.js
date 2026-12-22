@@ -5,16 +5,30 @@
     function tileGrid(job,s,index){
       const {o,span}=job,h=span/2;
       const stagger=o.stagger&&index%2&&o.frame!=="tiles";
-      function axis(stock,size,n,delta){
+      function axis(stock,size,n,delta,k){
         let d=o.tile==="auto"?stock-2*o.margin-s.kerf-(o.joint==="straight"?0:2*o.tab):o.tile==="grid"?span/n:size;
         if(d<=0||!Number.isFinite(d+delta)||span/d>1e5)throw Error("Tile interval incompatible with stock or margin.");
+        if(o.avoidSeams&&o.tile==="grid"&&n>1&&!delta&&job.seamBoxes.length){
+          // Keep a regular pitch and the site extent. Vary only the phase
+          // within a quarter tile, accepting a change only for fewer cuts.
+          const score=shift=>job.seamBoxes.reduce((sum,b)=>{
+            const next=-h+shift+d*(1+Math.floor((b[k]+h-shift)/d));
+            return sum+(next<b[k+2]?1:0);
+          },0);
+          let best=score(0);
+          for(let j=1;j<=6;j++)for(const sign of [-1,1]){
+            const test=d*sign*j/24,r=score(test);
+            if(r<best){best=r;delta=test;}
+          }
+          job.report.seamShiftMm[k]=delta;
+        }
         const edges=[-h];
         let a=-h+((d+delta+(stagger?d/2:0))%d+d)%d;
         if(a< -h+1e-6)a+=d;
         for(;a<h-1e-6;a+=d)edges.push(cadRound(a));
         return [...edges,h];
       }
-      const xs=axis(s.width,o.tileWidth,o.cols,o.seamX),ys=axis(s.length,o.tileLength,o.rows,-o.seamY);
+      const xs=axis(s.width,o.tileWidth,o.cols,o.seamX,0),ys=axis(s.length,o.tileLength,o.rows,o.seamY,1);
       const cells=[];
       if(xs.length*ys.length*job.sheets.length*1600>256*1024**2)throw Error("Tile working set exceeds 256 MB. Increase tile size or reduce the number of plates.");
       for(let j=ys.length-2;j>=0;j--)for(let i=0;i<xs.length-1;i++){
@@ -32,7 +46,17 @@
           if(i<xs.length-2)region=polygonEngine.union(region,tab(u,true));
           if(j<ys.length-2)region=polygonEngine.union(region,tab(v,false));
         }
-        cells.push({region,id});
+        const full=region;
+        if(o.jointGap){
+          // Extend only the exterior edges before insetting. All outer site
+          // dimensions are preserved, clearance applies only along seams.
+          const d=o.jointGap/2;
+          const expanded=mapProfile(region,([x,y])=>[Math.abs(Math.abs(x)-h)<1e-6?x+Math.sign(x)*d:x,
+            Math.abs(Math.abs(y)-h)<1e-6?y+Math.sign(y)*d:y]);
+          region=offsetProfile(expanded,-d,1e5);
+          if(!region.length||region.length!==full.length)throw Error("Tile clearance collapses an edge. Reduce joint clearance.");
+        }
+        cells.push({region,full,id});
       }
       return cells;
     }
@@ -67,7 +91,9 @@
       const pieces=[],tiles=[],stock=new Map();
       const error=s=>r.errors.push(s),note=s=>r.warnings.push(s);
       progress("Subdividing plates and checking joints");
+      r.seamShiftMm=[o.seamX,o.seamY];r.intentionalSeamAreaMm2=0;
       addFrames(job);
+      sheets.sort((a,b)=>a.bottom-b.bottom);
       if(o.stagger&&o.joint!=="straight")note("Dry fit each interlocking layer before bonding.");
       if(o.toleranceStock>0)note("Worst-case stack variation ±"+cadRound(o.toleranceStock*job.stack.length)+" mm. Check actual stock.");
       const cuts=(s,shape)=>{
@@ -98,8 +124,12 @@
         if(o.tile==="off"||!s.tiled||!["Terrain","Foundation","Insert"].includes(s.role)){register(s);continue;}
         let area=0;
         const cells=tileGrid(job,s,i);
-        for(const {region,id} of cells){
+        for(const {region,full,id} of cells){
           const nominal=fabMeet(s.nominal,region);
+          if(o.jointGap){
+            const loss=fabArea(fabMeet(s.nominal,full))-fabArea(nominal);
+            r.intentionalSeamAreaMm2+=loss;area+=loss;
+          }
           if(!nominal.length)continue;
           area+=fabArea(nominal);
           const tile={...s,id:s.id+"_"+id,tile:id,parent:s.id,nominal,shape:mapProfile(nominal,([x,y])=>[x/mm,-y/mm]),paths:cutProfiles(cuts(s,nominal))};
@@ -122,6 +152,8 @@
           }
         }
       }
+      delete job.seamBoxes;
+      if(r.intentionalSeamAreaMm2>0)note("Joint gaps deliberately remove "+r.intentionalSeamAreaMm2.toFixed(2)+" mm² across the stack. Use a jig to hold the original dimensions.");
       if(splitFeatures)note("Some parts span seams. Join the underlying tiles before placing buildings and bridges.");
       if(o.tile!=="off")note("Check seam bearings, edge fragments and registration after tiling.");
       job.tiles=tiles;job.layouts=[];
@@ -129,6 +161,10 @@
       for(const s of pieces)for(const p of s.paths)lengths[p.layer]+=pathMM(p);
       r.lengthsMm=lengths;
       r.tileCount=tiles.length;
+      r.physicalPaths=pieces.reduce((a,s)=>a+s.paths.length,0);
+      r.profileCount=sheets.length;
+      r.physicalPlates=sheets.map(s=>({id:s.id,position:s.number,material:s.material,thicknessMm:s.thickness,bottomMm:s.bottom,kerfMm:s.kerf}));
+      r.tileProfiles=tiles.map(t=>({id:t.id,plate:t.parent,areaMm2:fabArea(t.nominal),boundsMm:stockBounds(t.nominal)}));
       r.assembledHeightMm=sheets.reduce((h,s)=>Math.max(h,s.bottom+s.thickness),0);
       let baseline=0,area=0,used=0,offcut=0;
       for(const group of stock.values()){
@@ -217,7 +253,7 @@
         if(!best)return [];
         const {move,j,...item}=best;
         if(shelf){cursor=item.box[2]+space;rowHeight=Math.max(rowHeight,item.box[3]-item.box[1]);}
-        const page=pages[j]??={id:"",kerf:s.kerf,material:s.material,thickness:s.thickness,width,length,layers:s.layers,
+        const page=pages[j]??={id:"",colour:s.colour,kerf:s.kerf,material:s.material,thickness:s.thickness,width,length,layers:s.layers,
           units:4,credits:s.credits,items:[],paths:[],lines:[],faces:[],area:0,view:[0,0,width,length]};
         item.shape??=mapProfile(s.nominal,move);
         item.pathStart=page.paths.length;
@@ -249,4 +285,26 @@
       const right=Math.max(0,width-mx)*length,top=Math.max(0,length-my)*width;
       page.offcut={side:right>top?"right":"top",area:Math.max(right,top)};
       for(const it of items)delete it.buffer;
+    }
+
+    // A lamination split is reversible. Keep all face marks on the exposed
+    // copy, preserve overall thickness and never merge unrelated contours.
+    function splitLaminations(job){
+      const slices=new Map();
+      for(const s of job.stack){
+        const n=job.o.overrides[s.id]?.split||1;
+        if(n===1)continue;
+        if(!Number.isSafeInteger(n)||n<1||s.thickness/n<.001||n*(s.paths.length+20)>2000000)
+          throw Error("Check lamination count, available thickness and path memory for "+s.id);
+        const pieces=Array.from({length:n},(_,i)=>({...s,original:s.id,split:n,fullThickness:s.thickness,
+          id:i?s.id+"_Ply_"+fabNumber(i):s.id,name:s.name+" · "+(i+1)+"/"+n,
+          bottom:cadRound(s.bottom+i*s.thickness/n),thickness:s.thickness/n,
+          paths:i===n-1?s.paths:s.paths.filter(p=>p.layer==="Cut")}));
+        pieces[0].original=null;
+        slices.set(s,pieces);
+      }
+      if(!slices.size)return;
+      for(const name of ["stack","terrain","sheets"])job[name]=job[name].flatMap(s=>slices.get(s)||[s]);
+      job.report.terrainLayers=job.terrain.length;
+      job.report.warnings.push("Equal laminations repeat cut outlines. Only the exposed ply receives marks.");
     }

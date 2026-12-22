@@ -15,6 +15,9 @@ export async function suiteChecks(p){
       treatment:'insert',bank:'both',upper:2,lower:2,upperWidth:1,lowerWidth:1,insertStock:1,bridges:true,
       bridgeStyle:'truss',buildings:'stacked',buildingStock:2,relief:{road:-1,footpath:-1,parking:-1,green:1}};
    const job=fabricate(flat,m);
+   const opening=fabricate({...flat,treatment:"open",buildings:"engrave"},m);
+   if(opening.report.errors.length||opening.inserts.length||opening.terrain.some(t=>fabInside(t.shape,5,15))||
+      !fabInside(opening.stack[0].shape,5,15)||flat.bank!=="both")throw Error("Water toggle changed the base or retained hidden shelves.");
    const h=(x,y)=>job.terrain.reduce((a,s)=>a+(fabInside(s.shape,x,y)?s.thickness:0),0);
    const banks=['above','below','both','none'].map(bank=>{
      const j=fabricate({...flat,bank,buildings:'engrave',tile:'grid',joint:'tabs',frame:'site',kerf:.08},m);
@@ -34,16 +37,19 @@ export async function suiteChecks(p){
      const j=fabricate({...cfg,...o,datum:0},m);return [j.terrain.map(s=>s.z),j.report.errors];
    });
    const mixed=fabricate({...cfg,mode:'auto',datum:0,overrides:{Terrain_01:{material:'Ply',colour:'#bb9900',thickness:2}}},m);
+   const lam=fabricate({...cfg,mode:'flat',stock:2,overrides:{Terrain_01:{split:2}},tile:'grid',jointGap:.2},m);
+   const seam=fabricate({...cfg,mode:'flat',tile:'grid',avoidSeams:true,bridges:true},m);
    const test=fabricate({...cfg,mode:'flat',tile:'grid',adjust:{Terrain_01_R01C01:[-500,0]}},m);
    const shape=rectProfile(0,0,100,100);
    shape[0].push(box(15,15,85,85));
    const parts=[shape,rectProfile(0,0,60,60)].map((nominal,i)=>({...job.terrain[0],id:'part'+i,width:110,length:110,nominal,paths:cutProfiles(nominal)}));
    const pack=mode=>packStock(parts,{margin:2,spacing:2,reuse:true},mode).length;
-   return {heights:[h(38,35),h(-30,0),h(0,15),h(5,15)],errors:job.report.errors,insert:job.inserts[0].bottom,bridges:job.parts.filter(p=>p.role==='Bridge').length,
+   return {lamination:[lam.terrain.length,lam.terrain[1].bottom,lam.report.assembledHeightMm,lam.report.errors,lam.report.intentionalSeamAreaMm2],shift:seam.report.seamShiftMm,heights:[h(38,35),h(-30,0),h(0,15),h(5,15)],errors:job.report.errors,insert:job.inserts[0].bottom,bridges:job.parts.filter(p=>p.role==='Bridge').length,
      plies:job.schedule[0][5],banks,kerf:hi[0]-lo[0],edge:adjust.tiles.length,adjust:test.report.errors,cancelled,
      count:big.terrain.length,stressMs:big.report.durationMs,bigErrors:big.report.errors,cached:cached.report.cachedSections,
      mixed:mixed.terrain.slice(0,3).map(s=>[s.material,s.z]),modes,packing:[pack('grid'),pack('waste')]};
  },synthetic());
+ assert.deepEqual(r.lamination.slice(0,4),[2,1,2,[]]);assert.ok(Math.abs(r.lamination[4]-191.92)<.0001);
  assert.deepEqual(r.errors,[]);assert.equal(r.heights[0],8);assert.equal(r.heights[1],7);
  assert.equal(r.heights[2],8);assert.equal(r.heights[3],1);
  assert.equal(r.insert,9);assert.equal(r.plies,6);assert.equal(r.bridges,3);

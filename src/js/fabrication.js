@@ -133,6 +133,10 @@
 
     function fabricate(settings={},master=masterSite(),progress=()=>{}){
       const start=performance.now(),o={...fabDefaults,...settings};
+      // Preserve the user's inactive controls in their project. Hidden depth
+      // and bank controls must never change a flush surface or an open cut.
+      if(!["insert","recess"].includes(o.treatment))Object.assign(o,{bank:"none",bed:0,bankLines:false});
+      if(o.mode!=="flat")o.reserve=0;
       checkFabricationInput(o);
       const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weights[i]||o.weight]);
       const plan=stackPlan(o,master,warnings,progress);
@@ -207,7 +211,13 @@
           };
           if(upper)for(let j=1;j<=o.upper;j++)shelf(o.upperWidth*j,o.depth*(o.upper-j+1)/(o.upper+1));
           if(o.bed&&lower)for(let j=1;j<=o.lower;j++)shelf(-o.lowerWidth*j,o.depth+o.bed*j/o.lower);
-          else if(o.bed)bankCuts.push([water,o.depth+o.bed]);
+          else if(o.bed){
+            if(inset&&o.mode==="flat"&&o.bed>insertT){
+              const ledge=Math.max(o.tolerance*2,insertT);
+              shelf(-ledge,o.depth+o.bed);
+              warnings.push("A "+ledge+" mm internal bearing ledge supports the insert above the deeper bed.");
+            }else bankCuts.push([water,o.depth+o.bed]);
+          }
           if(lower&&!o.bed)warnings.push("Set a positive bed depth for submerged steps.");
           if(inset&&o.bed)warnings.push("Check insert bearing on the submerged shoulder. Opaque inserts hide lower shelves.");
           if(o.mode==="flat"&&inset)bankCuts.push([water,o.depth+insertT]);
@@ -252,7 +262,7 @@
             const min=s.level?at(heights[s.level-1]+o.depth):raw[0];
             piece=fabMeet(water,fabMinus(min,max));
           }else{
-            piece=fabMinus(remaining,s.shape);
+            piece=o.mode==="flat"?water:fabMinus(remaining,s.shape);
             if(under&&o.mode!=="flat")piece=fabMeet(piece,under.shape);
           }
           if(!piece.length)continue;
@@ -261,12 +271,14 @@
           part.seat=under?.id||stack.filter(s=>s.role==="Foundation").at(-1)?.id;
           if(o.mode!=="flat"&&part.thickness>s.thickness+1e-6)warnings.push(id+" stands above its pocket ply.");
           inserts.push(part);remaining=fabMinus(remaining,piece);
+          if(o.mode==="flat")break;
         }
         if(remaining.length&&fabArea(remaining)*mm*mm>.0001)warnings.push("Not all water could receive a supported insert.");
       }
       const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
       makeComponents(ctx);
       const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
+      if(pins.length&&o.tile!=="off")warnings.push("Inspect pilot proximity to tile seams before cutting.");
       const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,(o.pin+o.pinGap)/(2*mm),48)]);
       if(pins.length){
         for(const s of stack.slice(0,2)){
@@ -330,11 +342,14 @@
       }
       for(const part of inserts){
         const support=stack.find(s=>s.id===part.seat);
-        if(!support||fabArea(fabMinus(part.shape,support.shape))*mm*mm>1e-5)unsupported++;
+        const supported=support?fabArea(fabMeet(part.shape,support.shape)):0;
+        part.bearing=cadRound(100*supported/fabArea(part.shape));
+        if(!supported)errors.push(part.id+" has no bearing. Add a supporting foundation or change depth.");
+        else if(part.bearing<99.999)unsupported++;
       }
       if(misaligned)errors.push(misaligned+" layers extend beyond their support.");
       if(loose)warnings.push(loose+" additional loose terrain components. Register and bond individually.");
-      if(unsupported)warnings.push(unsupported+" inserts without complete support.");
+      if(unsupported)warnings.push(unsupported+" partial insert bearings. Check clear spans before cutting.");
       if(smallMarks)warnings.push(smallMarks+" short engraving or guide segments. Inspect at material scale.");
       const checks=[];
       let totalArea=0,paths=0;
@@ -380,12 +395,15 @@
       const height=Math.max(...stack.map(s=>s.bottom+s.thickness));
       const report={version:"__AXO_VERSION__",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(height)],
         heightBasis:"Site stack including foundations, excluding separate components.",settings:o,datumM:datum,intervalM:interval,
-        verticalFactors:plan.factors,depths:plan.depths,cachedSections:plan.hits,padding:plan.padding,
+        insertBearingPercent:inserts.map(p=>[p.id,p.bearing]),verticalFactors:plan.factors,depths:plan.depths,cachedSections:plan.hits,padding:plan.padding,
         terrainLayers:terrain.length,grid:o.mode==="flat"?0:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
         rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material:[],paths,loose,misaligned,unsupported,
         engravingSamplesOutside:outside,engravingSamplesHidden:hidden,smallMarks,checks,reference:master.reference,
         sourceCounts:master.sourceCounts,credits:master.credits,warnings,errors};
-      const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm};
+      const shoreline=mapProfile(water,point);
+      const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm,shoreline};
+      job.seamBoxes=o.avoidSeams?[...buildings.map(p=>p.points),...deckShape.map(p=>p[0])].map(r=>faceBounds({points:r.map(point)})):[];
+      splitLaminations(job);
       prepareStock(job,progress);
       report.warnings=[...new Set(warnings)];report.errors=[...new Set(errors)];
       report.durationMs=Math.round(performance.now()-start);
