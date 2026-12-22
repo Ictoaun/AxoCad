@@ -19,13 +19,13 @@
       return map[val] || map["1:1m"];
     }
 
-    function buildUnified3DExportData(cfg=getExportScaleConfig(),master=masterSite(),buildingOnly=false) {
+    function buildUnified3DExportData(cfg=getExportScaleConfig(),master=masterSite(),buildingOnly=false,solidTerrain=false) {
       const s = cfg.factor;
       const incTopo = document.getElementById("ex-topo").checked;
       const incSkirt = document.getElementById("ex-skirt").checked;
       const incBldg = document.getElementById("ex-bldg").checked;
       const incContours = document.getElementById("ex-contours").checked;
-      const incSite = document.getElementById("ex-site").checked;
+      const incSite = !solidTerrain && document.getElementById("ex-site").checked;
       const incShadows = document.getElementById("ex-shadows").checked;
       const mergeFaces = document.getElementById("ex-merge-faces").checked;
 
@@ -71,15 +71,19 @@
       const hasRelief = hasTerrain && t.maxM>t.minM;
       const useDraping = hasTerrain;
       const slabElevAt = (x,y) => hasTerrain ? sampleTerrainPhysicalSlabZ(x,y) : 0;
+      const skin=incSite&&!buildingOnly?surfacePartition(master):null;
+      const renderSkin=(group,region)=>terrainProfiles(region,hasRelief?t.gridSize:0,tri=>
+        pushTri(group,...tri.map(([x,y])=>slabToCadM(x,y,slabElevAt(x,y),s)),[0,0,1]));
       if(incTopo&&!buildingOnly){
         const mesh=hasTerrain?siteTerrainMesh(master.plate):{
           triangles:capTriangles({points:master.plate}),rim:master.plate.map((a,i)=>[a,master.plate[(i+1)%master.plate.length]])};
-        const ground=addGroup("Topography","#e2e8f0","C-TOPO");
+        const ground=addGroup("Topography","#e2e8f0","C-TOPO",!!skin?.groups.length);
         const bottom=addGroup("Terrain_Base","#cbd5e1","C-BASE");
         const vertex=([x,y])=>slabToCadM(x,y,slabElevAt(x,y),s);
         const foot=([x,y])=>slabToCadM(x,y,-6/mps,s);
+        if(skin?.groups.length)renderSkin(ground,skin.available);
         for(const tri of mesh.triangles){
-          pushTri(ground,...tri.map(vertex),[0,0,1]);
+          if(!skin?.groups.length)pushTri(ground,...tri.map(vertex),[0,0,1]);
           if(incSkirt)pushTri(bottom,...tri.map(foot),[0,0,-1]);
         }
         if(incSkirt)for(const [a,b] of mesh.rim){
@@ -166,57 +170,16 @@
         }
       }
 
-      // 4. Site Features: Water, Parks, Plazas + BOOLEAN-UNIFIED SEAMLESS ROADS & FOOTPATHS!
-      if (incSite&&!buildingOnly) {
-        const pushAreaPolyWithHoles = (grp, outer2D, holes2D, zLiftSlab, conformToTerrain) => {
-          if (!Array.isArray(outer2D) || outer2D.length < 3) return;
-          const fillTris = capTriangles({points:outer2D,holes:holes2D||[]});
-          if (!fillTris.length) return;
-          const emitFlatTri = (a2, b2, c2) => {
-            if (conformToTerrain) {
-              const subPieces = clipPolyToTerrainGrid(ensureCCW([a2, b2, c2]), t.gridSize);
-              subPieces.forEach(cp => {
-                const p3 = cp.map(pt => slabToCadM(pt[0], pt[1], slabElevAt(pt[0], pt[1]) + zLiftSlab, s));
-                for (let k = 1; k < p3.length - 1; k++) pushTri(grp, p3[0], p3[k], p3[k + 1], [0, 0, 1]);
-              });
-            } else {
-              pushTri(grp,
-                slabToCadM(a2[0], a2[1], slabElevAt(a2[0], a2[1]) + zLiftSlab, s),
-                slabToCadM(b2[0], b2[1], slabElevAt(b2[0], b2[1]) + zLiftSlab, s),
-                slabToCadM(c2[0], c2[1], slabElevAt(c2[0], c2[1]) + zLiftSlab, s), [0, 0, 1]);
-            }
-          };
-          fillTris.forEach(tri => emitFlatTri(tri[0], tri[1], tri[2]));
-        };
-
-        // Physical surfaces sit directly on the terrain.
-        master.layers.forEach(layer => {
-          if (!layer.visible || layer.extrude) return;
-          const isArea = ["water", "green", "plaza", "parking", "beach", "road", "footpath", "roadArea", "footpathArea"].includes(layer.kind);
-          const grpName = ({ water: "Water", green: "Green_Space", parking: "Car_Parks", plaza: "Plaza", beach: "Beach", road: "Roads", footpath: "Footpaths", roadArea: "Road_Areas", footpathArea: "Path_Areas" })[layer.kind] || "Site_Lines";
-          const themeForExport = THEMES[state.theme] || THEMES.vellum;
-          const colHex = layer.customColor ? (layer.fill || layer.color || "#94a3b8") : (layer.kind === "road" ? themeForExport.roadSurface : layer.kind === "footpath" ? (themeForExport.footpathSurface || themeForExport.roadSurface) : layer.kind === "water" ? themeForExport.defaultWater : layer.kind === "green" ? themeForExport.defaultGreen : layer.kind === "plaza" ? themeForExport.defaultPlaza : layer.kind === "beach" ? (themeForExport.defaultBeach || "#e7d3a4") : layer.kind === "parking" ? "#e6d7b9" : (layer.fill || layer.color || "#dfe4ec"));
-          const features=layer.kind==="water"
-            ? mergedFootprints(layer.primitives.filter(p=>p.type==="poly")).map(p=>({...p,type:"poly"}))
-            : layer.primitives;
-          features.forEach(p => {
-            if (p.type === "poly" && isArea && p.points?.length >= 3) {
-              // Preserve the controlled Green Space surface palette in 3D exports.
-              // These remain sub-materials of the same single Green Space layer.
-              const featureHex = (!layer.customColor && p.fill && /^#[0-9a-f]{6}$/i.test(p.fill)) ? p.fill : colHex;
-              const suffix = layer.kind === "green" && !layer.customColor && featureHex !== colHex ? `_${featureHex.slice(1).toLowerCase()}` : "";
-              const g = addGroup(`${grpName}${suffix}`, featureHex.startsWith("#") ? featureHex : "#94a3b8", cadKinds[layer.kind]||layer.name, true);
-              pushAreaPolyWithHoles(g, p.points, p.holes || [], 0, useDraping && hasRelief);
-            } else if (p.type === "line" && layer.kind === "rail") {
-              linesOut.push({ a: slabToCadM(p.x1, p.y1, slabElevAt(p.x1, p.y1), s), b: slabToCadM(p.x2, p.y2, slabElevAt(p.x2, p.y2), s), layer: "C-RAIL" });
-            } else if (p.type === "polyline" && layer.kind === "rail") {
-              for (let i = 0; i < p.points.length - 1; i++) {
-                linesOut.push({ a: slabToCadM(p.points[i][0], p.points[i][1], slabElevAt(p.points[i][0], p.points[i][1]), s), b: slabToCadM(p.points[i + 1][0], p.points[i + 1][1], slabElevAt(p.points[i + 1][0], p.points[i + 1][1]), s), layer: "C-RAIL" });
-              }
-            }
-          });
-        });
-
+      if(skin)for(const {layer,region,fill} of skin.groups){
+        const kind=layer.kind,theme=THEMES[state.theme]||THEMES.vellum;
+        const colour=layer.customColor?layer.fill||layer.color:fill||({
+          road:theme.roadSurface,footpath:theme.footpathSurface||theme.roadSurface,
+          water:theme.defaultWater,green:theme.defaultGreen,plaza:theme.defaultPlaza,
+          beach:theme.defaultBeach||"#e7d3a4",parking:"#e6d7b9"
+        })[kind];
+        const suffix=kind==="green"&&fill&&fill!==theme.defaultGreen?"_"+fill.slice(1).toLowerCase():"";
+        const name=({road:"Roads",footpath:"Footpaths",parking:"Car_Parks",green:"Green_Space"})[kind]||cadKinds[kind];
+        renderSkin(addGroup(name+suffix,/^#[0-9a-f]{6}$/i.test(colour)?colour:"#94a3b8",cadKinds[kind],true),region);
       }
 
       // 5. Optional Cast Shadow Lines
@@ -455,7 +418,10 @@
     }
 
     function exportBinarySTL() {
-      const { groups, cfg } = buildUnified3DExportData();
+      // STL carries no material groups. With a base, retain the unbroken
+      // triangulated DEM cap and its matching rim instead of material seams.
+      const closed=document.getElementById("ex-topo").checked&&document.getElementById("ex-skirt").checked;
+      const {groups,cfg}=buildUnified3DExportData(getExportScaleConfig(),masterSite(),false,closed);
       const allTris = groups.flatMap(g => g.tris);
       if (!allTris.length) { showToast("Nothing to export", true); return; }
       const buf = new ArrayBuffer(84 + allTris.length * 50), view = new DataView(buf);

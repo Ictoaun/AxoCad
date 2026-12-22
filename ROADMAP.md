@@ -1,12 +1,12 @@
 # Research and engineering roadmap
 
-## v1.4.0 manual review
+## v1.4.1 manual review
 
-Run the [acceptance checklist](docs/CAD_1_4_0.md) on the development build. Confirm AutoCAD dimensions and long polylines, source building selection, Nairn water inserts, minimum web thickness, kerf and real material fit. Resolve the five joined building contacts before claiming a printable joined model. Keep the original baseline and approved main unchanged during review.
+Keep [the fabrication suite](docs/FABRICATION_1_4_1.md) on its review branch until the owner approves. Check Nairn bridge seats, clear insert support and thin islands, a tiled joint and a material coupon. Inspect DAE face boundaries in the intended importer and measure the AutoCAD calibration drawing. Keep the immutable baseline and the approved main branch unchanged.
 
 ## Candidates after acceptance
 
-Evaluate building seating and repeated massing templates, measured kerf compensation, nesting, editable hatches and labelled contours. Gate new exchange formats on independent import and licensing tests. Preserve the specialist site-generation and export scope.
+Prioritise the remaining nine joined contact edges, bearing and shim schedules for uneven terrain, improved support and thin-web tests, physically oriented loose bridge elevations, machine-specific fit trials and more efficient large-group sheet packing. Investigate common-line cutting only with verified operation order and cutter clearances. Gate new exchange formats on independent import and licensing tests.
 
 ## Priorities across releases
 

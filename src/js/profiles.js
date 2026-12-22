@@ -1,0 +1,135 @@
+    /*fab-start*/
+    // XY is still in slab coordinates here. Integer offsets let openings
+    // contract as outer rings expand, including islands in negative space.
+    const profileGrid=1e7;
+    const rectProfile=(x,y,u,v)=>[[[[x,y],[u,y],[u,v],[x,v]]]];
+    const mapProfile=(m,fn)=>m.map(poly=>poly.map(r=>r.map(fn)));
+    function clipPaths(m,scale){
+      const paths=[];
+      for(const poly of m)poly.forEach((r,i)=>{
+        const path=r.map(([x,y])=>{
+          if(!Number.isFinite(x+y)||Math.max(Math.abs(x),Math.abs(y))*scale>4e14)throw Error("Profile outside numeric range");
+          return {X:Math.round(x*scale),Y:Math.round(y*scale)};
+        });
+        if(ClipperLib.Clipper.Orientation(path)!==(i===0))path.reverse();
+        paths.push(path);
+      });
+      return paths;
+    }
+    function fromTree(tree,scale){
+      const convert=n=>n.Contour().map(q=>[q.X/scale,q.Y/scale]);
+      const result=[];
+      for(let n=tree.GetFirst();n;n=n.GetNext())if(!n.IsHole())
+        result.push([convert(n),...n.Childs().map(convert)]);
+      return result;
+    }
+    function profileOp(op,a,b=[],scale=profileGrid){
+      if(!a.length||(!b.length&&op===0))return [];
+      if(!b.length&&op===2)return a;
+      const c=new ClipperLib.Clipper(2),tree=new ClipperLib.PolyTree();
+      c.AddPaths(clipPaths(a,scale),0,true);
+      if(b.length)c.AddPaths(clipPaths(b,scale),1,true);
+      if(!c.Execute(op,tree,1,1))throw Error("Could not resolve a profile. Check the input rings.");
+      return fromTree(tree,scale);
+    }
+    const meetProfiles=(a,b)=>profileOp(0,a,b);
+    const joinProfiles=(...m)=>profileOp(1,m.flat());
+    const subtractProfiles=(a,b)=>profileOp(2,a,b);
+    function offsetProfile(m,d,scale=profileGrid){
+      if(!m.length||!d)return m;
+      const offset=new ClipperLib.ClipperOffset(3),tree=new ClipperLib.PolyTree();
+      offset.AddPaths(clipPaths(m,scale),ClipperLib.JoinType.jtMiter,ClipperLib.EndType.etClosedPolygon);
+      offset.Execute(tree,d*scale);
+      return fromTree(tree,scale);
+    }
+
+    // Resolve the visible skin once, from mapped boundaries. Bridges take
+    // priority only where a tagged transport deck actually crosses water.
+    function surfacePartition(master){
+      const priority=['water','road','footpath','parking','plaza','beach','green'];
+      let available=[[master.plate]];
+      const groups=[];
+      const take=(layer,shapes,fill)=>{
+        if(!shapes.length||!available.length)return;
+        const region=polygonEngine.intersection(available,shapes);
+        if(!region.length)return;
+        available=polygonEngine.difference(available,shapes);
+        groups.push({layer,region,fill});
+      };
+      if(master.bridgeLayers?.some(l=>l.primitives.length)){
+        const decks=cadTransport(master.bridgeLayers,master.plate);
+        for(const l of master.bridgeLayers)take(l,decks[l.kind]);
+      }
+      for(const kind of priority)for(const l of master.layers.filter(l=>l.kind===kind)){
+        const batches=new Map();
+        for(const p of l.primitives)if(p.type==="poly"){
+          const key=kind==="green"&&!l.customColor?p.fill:"";
+          if(!batches.has(key))batches.set(key,[]);
+          batches.get(key).push(cadFace(p));
+        }
+        for(const [key,shapes] of batches)take(l,shapes,key);
+      }
+      return {groups,available};
+    }
+
+    // Clip polygons *before* triangulation. A long diagonal across a large
+    // lake should never be chopped into thin strips in every crossed cell.
+    function terrainProfiles(region,n,emit){
+      const axis=i=>-50+i*100/(n-1);
+      const draw=shape=>{
+        for(const [points,...holes] of shape)for(const tri of improveTriangles(capTriangles({points,holes})))emit(tri);
+      };
+      if(!n)return draw(region);
+      function visit(shape,x,y,u,v){
+        if(!shape.length)return;
+        const a=axis(x),b=axis(y),c=axis(u),d=axis(v);
+        if(u-x===1&&v-y===1){
+          const upper=[[[[a,b],[c,b],[c,d]]]];
+          draw(meetProfiles(shape,upper));
+          draw(subtractProfiles(shape,upper));return;
+        }
+        const across=u-x>=v-y,i=across?(x+u)>>1:u,j=across?v:(y+v)>>1;
+        const box=rectProfile(a,b,axis(i),axis(j));
+        visit(meetProfiles(shape,box),x,y,i,j);
+        visit(subtractProfiles(shape,box),across?i:x,across?y:j,u,v);
+      }
+      visit(region,0,0,n-1,n-1);
+    }
+
+    // Flip an internal diagonal only inside one planar DEM face and only
+    // when both replacement triangles are inside the original convex quad.
+    function improveTriangles(tris){
+      const quality=(a,b,c)=>{
+        const d=(u,v)=>(u[0]-v[0])**2+(u[1]-v[1])**2;
+        return signedPolyArea([a,b,c])/Math.max(1e-30,d(a,b),d(b,c),d(c,a));
+      };
+      for(let pass=0;pass<5&&tris.length>1;pass++){
+        const edges=new Map(),changed=new Set();
+        for(const [i,t] of tris.entries()){
+          for(let j=0;j<3;j++){
+            const a=t[j],b=t[(j+1)%3],c=t[(j+2)%3],key=cadEdge(a,b),other=edges.get(key);
+            if(!other){edges.set(key,[i,c]);continue;}
+            const [k,d]=other;
+            if(changed.has(k))continue;
+            const before=Math.min(quality(a,b,c),quality(b,a,d));
+            if(Math.min(quality(a,d,c),quality(b,c,d))<=before+1e-12)continue;
+            tris[i]=[a,d,c];tris[k]=[b,c,d];changed.add(i);changed.add(k);break;
+          }
+        }
+        if(!changed.size)break;
+      }
+      return tris;
+    }
+
+    function cleanCutProfile(m,mm,warnings){
+      // Numeric repair only. A boolean result can fold back on itself within
+      // a fraction of a micron along two nearly identical source segments.
+      const scale=Math.max(1e6,Math.round(mm*1e5));
+      const weld=shape=>shape.map(poly=>poly.map(r=>{
+        const path=clipPaths([[r]],scale)[0];
+        return ClipperLib.Clipper.CleanPolygon(path,3).map(q=>[q.X/scale,q.Y/scale]);
+      }).filter((r,i)=>i===0||r.length>=3)).filter(p=>p[0].length>=3);
+      const cleaned=weld(profileOp(1,weld(m),[],scale));
+      if(cleaned.flat().length!==m.flat().length)warnings.push("Resolved collapsed or touching paths within the tool coordinate grid. Compare small details with the master plan.");
+      return cleaned;
+    }

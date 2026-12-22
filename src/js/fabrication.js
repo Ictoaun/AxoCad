@@ -1,7 +1,13 @@
     // Material arithmetic stays in the same local XY frame as the DEM until
     // the one conversion to millimetres. MultiPolygons include negative rings.
-    const fabMinus=(a,b)=>a.length&&b.length?polygonEngine.difference(a,b):a;
-    const fabMeet=(a,b)=>a.length&&b.length?polygonEngine.intersection(a,b):[];
+    function fabMinus(a,b){
+      if(!a.length||!b.length)return a;
+      try{return polygonEngine.difference(a,b);}catch{return subtractProfiles(a,b);}
+    }
+    function fabMeet(a,b){
+      if(!a.length||!b.length)return [];
+      try{return polygonEngine.intersection(a,b);}catch{return meetProfiles(a,b);}
+    }
     const fabRings=m=>m.flatMap(poly=>poly.map(repairSiteRing));
     const fabInside=(shape,x,y)=>shape.some(([outer,...holes])=>pointInPoly(x,y,outer)&&!holes.some(h=>pointInPoly(x,y,h)));
     const fabArea=m=>m.reduce((s,p)=>s+p.reduce((a,r,i)=>a+(i?-1:1)*Math.abs(signedPolyArea(r)),0),0);
@@ -125,44 +131,28 @@
       return [];
     }
 
-    const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,vertical:1,datum:null,
-      treatment:"engrave",depth:3,cutBase:false,waterLine:true,buildings:"engrave",engrave:true,
-      tolerance:.3,pin:0,bridges:false,registration:false,annotations:false,colours:[1,5,3,6,4],weight:5};
-    const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
-    function fabricate(settings={},master=masterSite()){
+    function fabricate(settings={},master=masterSite(),progress=()=>{}){
       const start=performance.now(),o={...fabDefaults,...settings};
-      for(const k of ["scale","stock","width","length","vertical","tolerance","depth"])
-        if(!(o[k]>0&&Number.isFinite(o[k])))throw Error("Enter a positive value for "+k);
-      if(!Number.isFinite(o.pin)||o.pin<0)throw Error("Check pin diameter");
-      if(!Number.isFinite(o.base)||o.base<0)throw Error("Check base thickness");
-      if(o.datum!==null&&!Number.isFinite(o.datum))throw Error("Check elevation datum");
-      const mesh=siteTerrainMesh(master.plate),datum=o.datum??mesh.min;
+      // Preserve the user's inactive controls in their project. Hidden depth
+      // and bank controls must never change a flush surface or an open cut.
+      if(!["insert","recess"].includes(o.treatment))Object.assign(o,{bank:"none",bed:0,bankLines:false});
+      if(o.mode!=="flat")o.reserve=0;
+      checkFabricationInput(o);
+      const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weights[i]||o.weight]);
+      const plan=stackPlan(o,master,warnings,progress);
+      const {mesh,datum,raw,rows,at,heights,interval}=plan;
       const mm=1000*getMetersPerSlab()/o.scale,span=cadRound(mm*96);
       const point=([x,y])=>[cadRound(x*mm),cadRound(-y*mm)];
-      const interval=o.stock*o.scale/1000/o.vertical;
-      const count=1+Math.floor((mesh.max-datum)/interval+1e-10);
-      if(count<1)throw Error("Datum above site. Lower it to include terrain.");
-      if(count>120||count*state.terrain.gridSize**2>5500000)throw Error("Too many slices. Increase stock thickness or scale denominator.");
-      const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weight]);
-      if(state.terrain.mode!=="real")warnings.push("Custom or demonstration elevations. Confirm source and datum.");
       const faces=kind=>master.layers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>p.type==="poly"));
       const waterFaces=faces("water"),buildings=faces("building"),plate=[[master.plate]];
       const water=fabMeet(waterFaces.map(cadFace),plate);
-      const pocket=o.treatment!=="engrave"&&water.length>0;
-      if(!water.length&&o.treatment!=="engrave")warnings.push("No visible water polygons for the recess.");
+      const pocket=!["engrave","flush"].includes(o.treatment)&&water.length>0;
+      if(!water.length&&!["engrave","flush"].includes(o.treatment))warnings.push("No visible water polygons for the recess.");
       if(waterFaces.some(p=>p.estimatedWidth||p.generalized||p.waterType==="satellite-classified water"))warnings.push("Water includes estimated or generalised boundaries.");
-      const depth=pocket?Math.max(1,Math.ceil(o.depth/o.stock-1e-10)):0;
-      const raw=[];
-      for(let i=0;i<count;i++){
-        const z=datum+i*interval;
-        const part=z<=mesh.min?plate:sliceDEM(z,master.plate);
-        if(!part.length)break;
-        raw.push(part);
-      }
-      if(!raw.length)throw Error("No material intersects this datum.");
-      const sheets=[],stack=[],inserts=[],parts=[],schedule=[];
-      function sheet(id,shape,thickness,z=null){
-        const data={id,shape,thickness,z,paths:[],lines:[],faces:[],layers,units:4,credits:master.credits};
+      const sheets=[],stack=[],terrain=[],inserts=[],parts=[],schedule=[],bridges=[];
+      function sheet(id,shape,thickness,z=null,role="Terrain",bottom=0){
+        const data={...plateSpec(o,id,role,thickness),shape,z,bottom:cadRound(bottom),paths:[],lines:[],faces:[],layers,units:4,credits:master.credits};
+        if(role==="Terrain")data.thickness=thickness;
         for(const ring of fabRings(shape)){
           const points=ring.map(point);
           if(points.length<3)throw Error("Collapsed cut on "+id);
@@ -170,53 +160,126 @@
         }
         sheets.push(data);return data;
       }
-      if(o.base)stack.push(sheet("Base_Plate",o.cutBase?fabMinus(plate,water):plate,o.base));
+      const code=fabNumber;
+      let foundation=0;
+      if(o.base)for(let i=0;i<o.baseCount;i++){
+        const s=sheet("Base_Plate"+(i?"_"+code(i):""),o.cutBase?fabMinus(plate,water):plate,o.base,null,"Foundation",foundation);
+        stack.push(s);foundation+=s.thickness;
+      }
       if(o.cutBase&&o.base)warnings.push("Structural base is explicitly cut through at water.");
-      const code=i=>String(i+1).padStart(2,"0");
-      const terrain=[];
-      for(let i=0;i<raw.length;i++){
-        // Remove at most the top N plies at every mapped water position.
-        const remove=pocket?fabMinus(water,raw[i+depth]||[]):[];
-        const shape=fabMinus(raw[i],remove);
-        if(!shape.length)break;
-        const s=sheet("Terrain_"+code(i),shape,o.stock,cadRound(datum+i*interval));
-        stack.push(s);terrain.push(s);
+      const decks=o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)?cadTransport(master.bridgeLayers,master.plate):null;
+      const deckShape=decks?fabMeet([...decks.road,...decks.footpath],plate):[];
+      const protectedLand=buildings.length&&Object.values(o.relief).some(Boolean)?fabMeet(buildings.map(cadFace),plate):[];
+      let available=fabMinus(fabMinus(plate,water),protectedLand);
+      const masks=[];
+      if(Object.values(o.relief).some(Boolean)){
+        const order=["road","footpath","parking","plaza","beach","green"];
+        const last=order.findLast(k=>o.relief[k]);
+        for(const k of order){
+          const polys=faces(k).map(cadFace);
+          const shape=o.relief[k]?fabMeet(polys,available):[];
+          if(o.relief[k]&&shape.length)masks.push([shape,o.relief[k]]);
+          if(k===last)break;
+          if(k!=="road"||last!=="footpath")available=fabMinus(available,polys);
+        }
+        warnings.push("Surface offsets are model dimensions. Check thin kerbs at this scale.");
+      }
+      let sockets=[];
+      if(o.buildings==="cut"){
+        const interior=buildings.filter(b=>b.points.every(q=>projectToBoundary(q,master.plate).distance>1e-5));
+        if(interior.length<buildings.length)warnings.push("Edge buildings remain engraved to protect the outer cut.");
+        sockets=fabMeet(interior.map(cadFace),plate);
+      }
+      // Each mask applies downwards from the local exposed elevation. The
+      // shoreline itself stays mapped. Only the design shelves are offset.
+      const depth=pocket?Math.ceil(o.depth/o.stock-1e-10):0;
+      const bankCuts=[],bankEdges=[];
+      const inset=o.treatment==="insert";
+      const insertT=plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness;
+      const upper=["above","both"].includes(o.bank),lower=["below","both"].includes(o.bank);
+      if(pocket){
+        warnings.push("Water depths and bank offsets are fabrication settings. No measured bathymetry.");
+        if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
+        if(o.treatment==="open")bankCuts.push([water,Infinity]);
+        else{
+          bankCuts.push([water,o.depth]);
+          const shelf=(delta,z)=>{
+            let m=offsetProfile(water,delta/mm);
+            m=fabMeet(m,plate);
+            if(!m.length||m.length<water.length)warnings.push("Some narrow channels end within an offset. Inspect the profile.");
+            if(m.length){bankCuts.push([m,z]);bankEdges.push(m);}
+          };
+          if(upper)for(let j=1;j<=o.upper;j++)shelf(o.upperWidth*j,o.depth*(o.upper-j+1)/(o.upper+1));
+          if(o.bed&&lower)for(let j=1;j<=o.lower;j++)shelf(-o.lowerWidth*j,o.depth+o.bed*j/o.lower);
+          else if(o.bed){
+            if(inset&&o.mode==="flat"&&o.bed>insertT){
+              const ledge=Math.max(o.tolerance*2,insertT);
+              shelf(-ledge,o.depth+o.bed);
+              warnings.push("A "+ledge+" mm internal bearing ledge supports the insert above the deeper bed.");
+            }else bankCuts.push([water,o.depth+o.bed]);
+          }
+          if(lower&&!o.bed)warnings.push("Set a positive bed depth for submerged steps.");
+          if(inset&&o.bed)warnings.push("Check insert bearing on the submerged shoulder. Opaque inserts hide lower shelves.");
+          if(o.mode==="flat"&&inset)bankCuts.push([water,o.depth+insertT]);
+          if(inset&&o.mode!=="flat")warnings.push("Terrain inserts occupy the lowest removed ply. The finished surface is one insert thickness above the pocket floor.");
+        }
+      }
+      progress("Resolving relief and bank boundaries");
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i],top=heights[i];
+        let shape=raw[i];
+        for(const [mask,shift] of masks){
+          const ref=at(top-shift);
+          if(shift<0)shape=fabMinus(shape,fabMinus(mask,ref));
+          else if(ref.length)shape=fabMeet([...shape,...fabMeet(mask,ref)],plate);
+        }
+        for(const [mask,d] of bankCuts)shape=fabMinus(shape,fabMinus(mask,at(top+d)));
+        if(sockets.length)shape=fabMinus(shape,fabMinus(sockets,raw[i+1]||[]));
+        if(masks.length||upper||lower||sockets.length){
+          const clean=cleanCutProfile(shape,mm,warnings);
+          if(Math.abs(fabArea(clean)-fabArea(shape))*mm**2>Math.max(.005,span**2*1e-6))errors.push(row.id+" boundary repair exceeds area tolerance.");
+          shape=clean;
+        }
+        if(!shape.length){
+          if(i<plan.gradeCount-1)errors.push(row.id+" has no remaining material. Inspect disconnected levels.");
+          continue;
+        }
+        const s=sheet(row.id,shape,row.thickness,row.z,"Terrain",foundation+row.bottom);
+        s.level=i;terrain.push(s);stack.push(s);
+        if(!(i%8))progress("Resolving plate "+(i+1)+" / "+rows.length);
       }
       if(!terrain.length)throw Error("No terrain remains. Check water, datum and material thickness.");
-      if(pocket){
-        warnings.push("Recess is a fabrication choice, limited by local stack thickness. No bathymetry.");
-        if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
-        if(o.treatment==="insert"){
-          if(depth===1||!raw[depth-1]||fabArea(fabMinus(fabMeet(water,raw[0]),raw[1]||[]))>1e-6)
-            warnings.push("An insert can finish flush where only one ply is removed.");
-          // One insert per supporting level, including water over the base.
-          for(let i=0;i<raw.length;i++){
-            const band=fabMinus(i===0?raw[0]:raw[i+depth-1]||[],raw[i+depth]||[]);
-            const piece=fabMeet(water,band);
-            if(piece.length)inserts.push(sheet("Water_Insert"+(i?"_"+code(i):""),piece,o.stock,cadRound(datum+i*interval)));
+      if(inset&&pocket){
+        // Take the material opening immediately above each supporting level.
+        // On flat sites a transparent pane can span the deeper inner shelves.
+        let remaining=water;
+        for(let i=terrain.length-1;i>=0&&(o.mode!=="flat"||remaining.length);i--){
+          const s=terrain[i],under=terrain[i-1];
+          if(o.mode==="flat"&&s.bottom+insertT>foundation+heights[plan.gradeCount-1]-o.depth+1e-6)continue;
+          let piece;
+          if(o.mode!=="flat"&&!o.bed&&!upper&&!masks.length){
+            const max=at(heights[s.level]+o.depth);
+            const min=s.level?at(heights[s.level-1]+o.depth):raw[0];
+            piece=fabMeet(water,fabMinus(min,max));
+          }else{
+            piece=o.mode==="flat"?water:fabMinus(remaining,s.shape);
+            if(under&&o.mode!=="flat")piece=fabMeet(piece,under.shape);
           }
-          warnings.push("Inserts use one ply. Allow clearance and check any step between pieces.");
+          if(!piece.length)continue;
+          const id="Water_Insert"+(inserts.length?"_"+code(inserts.length):"");
+          const part=sheet(id,piece,insertT,s.z,"Insert",s.bottom);
+          part.seat=under?.id||stack.filter(s=>s.role==="Foundation").at(-1)?.id;
+          if(o.mode!=="flat"&&part.thickness>s.thickness+1e-6)warnings.push(id+" stands above its pocket ply.");
+          inserts.push(part);remaining=fabMinus(remaining,piece);
+          if(o.mode==="flat")break;
         }
+        if(remaining.length&&fabArea(remaining)*mm*mm>.0001)warnings.push("Not all water could receive a supported insert.");
       }
-      if(o.buildings==="parts"&&buildings.length){
-        const footprints=fabMeet(buildings.map(cadFace),plate);
-        if(footprints.length)parts.push(sheet("Buildings",footprints,o.stock));
-        buildings.forEach((p,i)=>{
-          const h=cadRound((p.h||0)*getMetersPerSlab()),base=terrainBuildingDatum(p,true);
-          schedule.push([i+1,...point(p.points[0]),h,p.estimatedHeight?"estimated":"source or unspecified",Math.max(1,Math.round(h*1000/o.scale/o.stock)),cadRound((base.max-base.min)*getMetersPerSlab())]);
-        });
-        warnings.push("One footprint ply. Touching footprints are combined. Check sloping seats and height schedule before repeating.");
-      }
-      if(o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)){
-        const deck=cadTransport(master.bridgeLayers,master.plate);
-        const shapes=polygonEngine.union([...deck.road,...deck.footpath]);
-        if(shapes.length){
-          parts.push(sheet("Bridges",shapes,o.stock));
-          warnings.push("Bridge outlines use tagged transport widths. Check span, end support and clearance.");
-        }
-      }
-      const pins=o.pin>0?pilotPair(stack,master,o,mm):[];
-      const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,o.pin/(2*mm),48)]);
+      const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
+      makeComponents(ctx);
+      const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
+      if(pins.length&&o.tile!=="off")warnings.push("Inspect pilot proximity to tile seams before cutting.");
+      const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,(o.pin+o.pinGap)/(2*mm),48)]);
       if(pins.length){
         for(const s of stack.slice(0,2)){
           s.shape=fabMinus(s.shape,pilotCuts);
@@ -226,15 +289,23 @@
       }else if(o.pin>0)warnings.push("Pilot holes withheld. Check foundation, thickness, feature clearance and cover.");
       const split=fabBoundary(terrain),unique=uniqueStrokes();
       let outside=0,hidden=0,misaligned=0,loose=0,unsupported=0,smallMarks=0;
+      const drawn=new WeakMap();
+      let duplicateMarks=0;
       const addMark=(s,a,b,layer)=>{
+        if(!drawn.has(s))drawn.set(s,new Set());
+        if(layer==="Registration"?!s.register:!s.engrave)return;
         const points=[point(a),point(b)];
         if(cadKey(points[0])===cadKey(points[1]))return;
+        const key=cadEdge(...points);
+        if(drawn.get(s).has(key)){duplicateMarks++;return;}
+        drawn.get(s).add(key);
         if(Math.hypot(...points[0].map((x,i)=>x-points[1][i]))<o.tolerance)smallMarks++;
         s.paths.push({layer,points,closed:false});
       };
       for(const l of master.layers){
         const building=l.kind==="building",isWater=l.kind==="water";
-        if(building?o.buildings==="omit":isWater?!o.waterLine:!o.engrave)continue;
+        if((o.relief[l.kind]||0)!==0)continue;
+        if(building?o.buildings==="omit"||(!o.buildingGuide&&parts.length):isWater?!o.waterLine||o.treatment==="flush":!o.engrave||o.marks[l.kind]===false)continue;
         const src=isWater?water.map(([points,...holes])=>({points,holes,type:"poly"})):l.primitives;
         for(const p of src){
           const rings=p.type==="line"?[[[p.x1,p.y1],[p.x2,p.y2]]]:p.points?cadFace(p):[];
@@ -247,11 +318,19 @@
           }
         }
       }
+      const trace=(a,b)=>unique(a,b,(x,y)=>split(x,y,(s,u,v)=>addMark(s,u,v,"Engrave")));
+      if(o.contours)for(const c of cachedContours)trace([c.x1,c.y1],[c.x2,c.y2]);
+      if(o.bankLines)for(const m of bankEdges)for(const r of fabRings(m))r.forEach((a,j)=>trace(a,r[(j+1)%r.length]));
+      progress("Checking support and engraving");
       for(let i=0;i<stack.length;i++){
         const s=stack[i],under=stack[i-1];
         if(i){
           const excess=fabMinus(s.shape,under.shape);
-          if(fabArea(i===2?fabMinus(excess,pilotCuts):excess)*mm*mm>1e-5)misaligned++;
+          const overhang=fabArea(i===2?fabMinus(excess,pilotCuts):excess)*mm*mm;
+          if(overhang>1e-5){
+            if(overhang<.001)warnings.push(s.id+" has a sub-0.001 mm² contact discrepancy.");
+            else misaligned++;
+          }
         }
         if(s.shape.length>1)loose+=s.shape.length-1;
         if(o.registration&&i){
@@ -262,55 +341,72 @@
         }
       }
       for(const part of inserts){
-        const i=Math.round((part.z-datum)/interval);
-        const support=i?terrain[i-1]:stack.find(s=>s.id==="Base_Plate");
-        if(!support||fabArea(fabMinus(part.shape,support.shape))*mm*mm>1e-5)unsupported++;
+        const support=stack.find(s=>s.id===part.seat);
+        const supported=support?fabArea(fabMeet(part.shape,support.shape)):0;
+        part.bearing=cadRound(100*supported/fabArea(part.shape));
+        if(!supported)errors.push(part.id+" has no bearing. Add a supporting foundation or change depth.");
+        else if(part.bearing<99.999)unsupported++;
       }
       if(misaligned)errors.push(misaligned+" layers extend beyond their support.");
       if(loose)warnings.push(loose+" additional loose terrain components. Register and bond individually.");
-      if(unsupported)warnings.push(unsupported+" inserts without complete support.");
+      if(unsupported)warnings.push(unsupported+" partial insert bearings. Check clear spans before cutting.");
       if(smallMarks)warnings.push(smallMarks+" short engraving or guide segments. Inspect at material scale.");
       const checks=[];
       let totalArea=0,paths=0;
       for(const s of sheets){
         const check=checkCAD(s,o.tolerance);
-        if(s.paths.some(p=>p.points.some(([x,y])=>Math.max(Math.abs(x),Math.abs(y))>span/2+1e-5)))
+        if(!s.local&&s.paths.some(p=>p.points.some(([x,y])=>Math.max(Math.abs(x),Math.abs(y))>span/2+1e-5)))
           errors.push(s.id+" profile outside site frame");
         const area=cadRound(fabArea(s.shape)*mm*mm);
-        const next=terrain[terrain.indexOf(s)+1];
+        const next=terrain.includes(s)?terrain[terrain.indexOf(s)+1]:null;
         const passes=new Set();
+        const reject=new Set();
         for(const path of s.paths){
           for(let j=0;j<path.points.length-(path.closed?0:1);j++){
             const key=cadEdge(path.points[j],path.points[(j+1)%path.points.length]);
-            if(passes.has(key))errors.push(s.id+" repeated pass");
+            if(passes.has(key)){if(!path.closed)reject.add(path);else errors.push(s.id+" repeated pass");}
             passes.add(key);
           }
           if(path.layer==="Cut")continue;
           const [a,b]=path.points;
           for(const f of [.1,.5,.9]){
             const x=(a[0]+f*(b[0]-a[0]))/mm,y=-(a[1]+f*(b[1]-a[1]))/mm;
-            if(!fabInside(s.shape,x,y)){outside++;break;}
-            if(path.layer!=="Registration"&&next&&fabInside(next.shape,x,y)){hidden++;break;}
+            if(!fabInside(s.shape,x,y)){
+              if(!path.closed&&fabRings(s.shape).some(r=>projectToBoundary([x,y],r).distance*mm<.00001))reject.add(path);
+              else outside++;
+              break;
+            }
+            if(path.layer!=="Registration"&&next&&fabInside(next.shape,x,y)){
+              if(fabRings(next.shape).some(r=>projectToBoundary([x,y],r).distance*mm<.00001))reject.add(path);
+              else hidden++;
+              break;
+            }
           }
         }
+        if(reject.size){s.paths=s.paths.filter(p=>!reject.has(p));duplicateMarks+=reject.size;}
         checks.push({id:s.id,thicknessMm:s.thickness,levelM:s.z,components:s.shape.length,areaMm2:area,...check});
         totalArea+=area;paths+=s.paths.length;
         errors.push(...check.errors.map(v=>s.id+" "+v));
         warnings.push(...check.warnings.map(v=>s.id+" "+v.replace("smallProfiles","narrow profiles")));
       }
+      if(duplicateMarks)warnings.push(duplicateMarks+" duplicate or cut-coincident marks excluded at tool precision.");
       if(outside||hidden)errors.push("Review engraving locations. Outside "+outside+", covered "+hidden);
       if(o.annotations)warnings.push("Assembly marks appear on the guide and layout only. Disable Assembly before machining.");
-      const perSheet=Math.floor((o.width+4)/(span+4))*Math.floor((o.length+4)/(span+4));
-      if(!perSheet)warnings.push("Model frame exceeds stock. Select larger stock or a smaller model before cutting.");
-      const sizes=[...new Set(sheets.map(s=>s.thickness))];
-      const material=sizes.map(t=>({thicknessMm:t,blanks:sheets.filter(s=>s.thickness===t).length,
-        sheets:perSheet?Math.ceil(sheets.filter(s=>s.thickness===t).length/perSheet):null}));
-      const report={version:"__AXO_VERSION__",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(o.base+terrain.length*o.stock)],
-        heightBasis:"Terrain including foundation. Separate building plies excluded.",settings:o,datumM:datum,intervalM:interval,
-        terrainLayers:terrain.length,grid:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
-        rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material,paths,loose,misaligned,unsupported,
+      const height=Math.max(...stack.map(s=>s.bottom+s.thickness));
+      const report={version:"__AXO_VERSION__",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(height)],
+        heightBasis:"Site stack including foundations, excluding separate components.",settings:o,datumM:datum,intervalM:interval,
+        insertBearingPercent:inserts.map(p=>[p.id,p.bearing]),verticalFactors:plan.factors,depths:plan.depths,cachedSections:plan.hits,padding:plan.padding,
+        terrainLayers:terrain.length,grid:o.mode==="flat"?0:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
+        rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material:[],paths,loose,misaligned,unsupported,
         engravingSamplesOutside:outside,engravingSamplesHidden:hidden,smallMarks,checks,reference:master.reference,
-        sourceCounts:master.sourceCounts,credits:master.credits,warnings:[...new Set(warnings)],errors:[...new Set(errors)],
-        durationMs:Math.round(performance.now()-start)};
-      return {sheets,terrain,stack,inserts,parts,report,schedule,span,o};
+        sourceCounts:master.sourceCounts,credits:master.credits,warnings,errors};
+      const shoreline=mapProfile(water,point);
+      const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm,shoreline};
+      job.seamBoxes=o.avoidSeams?[...buildings.map(p=>p.points),...deckShape.map(p=>p[0])].map(r=>faceBounds({points:r.map(point)})):[];
+      splitLaminations(job);
+      prepareStock(job,progress);
+      report.warnings=[...new Set(warnings)];report.errors=[...new Set(errors)];
+      report.durationMs=Math.round(performance.now()-start);
+      return job;
     }
+    /*fab-end*/

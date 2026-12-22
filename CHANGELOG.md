@@ -1,3 +1,12 @@
+# AxoCad v1.4.1 — Architectural fabrication suite (development)
+
+- Consolidated physical model settings, previews and manufacturing packages. Retained separate true-scale CAD, 3D and presentation outputs.
+- Added flat relief, independent transport steps, reversible bank settings, water inserts, editable bridge profiles, building stacks, numbered mixed-stock plates and reversible lamination splits.
+- Replaced the 120-section stop with estimated resource checks, progress, a bounded contour cache and cancellable background calculations and ZIP encoding.
+- Added tile controls, perimeter frames, joint clearance, optional kerf offsets, per-stock rotation, checked sheet placement and a baseline packing comparison.
+- Repaired overlapping geographical surfaces in digital models by partitioning the map before terrain triangulation. Preserved the terrain cap for solid-base STL output.
+- Added browser coverage for hidden controls, stock edits, physical geometry and downloads, plus reproducible example generation and independent CAD and mesh inspection. See [v1.4.1 measurements and limitations](docs/FABRICATION_1_4_1.md).
+
 # AxoCad v1.4.0 — Professional CAD, true-scale exports and layered models (development)
 
 - Introduced a shared metric site frame, exact millimetre scale, full-detail road and path outlines, DWG extent headers, editable DXF mesh entities and CAD geometry reports.

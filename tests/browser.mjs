@@ -1,3 +1,4 @@
+import {suiteChecks} from './suite-checks.mjs';
 import {fabricationChecks} from './fabrication-checks.mjs';
 import {outputChecks} from "./output-checks.mjs";
 import {waterChecks} from './water-checks.mjs';
@@ -305,6 +306,8 @@ try{
  check("camera controls, tree visibility, sheet layouts, DWG readback, laser layers and DAE shells");
  const fabPage=await open('dist/AxoCAD.html');results.fabrication=await fabricationChecks(fabPage,out);await fabPage.close();
  check('1:1 DWG dimensions, physical mesh, sliced DEMs, CNC paths and six site packages');
+ const suitePage=await open('dist/AxoCAD.html');results.suite=await suiteChecks(suitePage);await suitePage.close();
+ check('flat and hybrid relief, bank steps, stock, tiling, kerf, worker cancellation and 130 real sections');
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

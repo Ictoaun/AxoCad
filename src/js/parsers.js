@@ -736,6 +736,7 @@
         if (state.siteClipShape !== "circle" && state.siteClipShape !== "square") state.siteClipShape = "square";
         replaceSceneLayers(savedLayers, state.docName || filename.toUpperCase(),{panX:rest.panX,panY:rest.panY});
         recomputeContours(); recomputeSlopeAspect(); recomputeHydrology(); recomputeFloodRisk(); renderScene();
+        document.dispatchEvent(new Event("site-project-loaded"));
         showToast("Project JSON loaded"); return;
       }
       if (data && Array.isArray(data.elements)) {

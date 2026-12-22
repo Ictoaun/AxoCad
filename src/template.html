@@ -720,77 +720,44 @@
             <p class="small-note" id="sheet-note" aria-live="polite"></p>
             <button type="button" id="save-sheet" class="primary">Export sheet</button>
           </div>
-          <details class="card model-options">
-            <summary>Laser-cut model</summary>
-            <div class="grid-2">
-              <label class="col">Model scale
-                <select id="laser-scale"><option value="50">1:50</option><option value="100">1:100</option><option value="250">1:250</option><option value="1250">1:1250</option><option value="2500">1:2500</option><option value="200">1:200</option><option value="500">1:500</option><option value="1000" selected>1:1000</option><option value="2000">1:2000</option><option value="5000">1:5000</option></select>
-              </label>
-              <label class="col">Buildings
-                <select id="laser-buildings"><option value="engrave">Engrave</option><option value="cut">Cut sockets</option><option value="omit">Omit</option></select>
-              </label>
-              <label class="chk-row"><input id="laser-site" type="checkbox" checked />Site outlines</label>
-              <label class="chk-row"><input id="laser-contours" type="checkbox" />Contours</label>
-            </div>
-            <p class="small-note" id="laser-size"></p>
-            <p class="small-note">Cut in red, Engrave in blue. Visible layers only. Edge buildings engrave. Check units, material and kerf before cutting.</p>
-            <div class="grid-2">
-              <button type="button" data-cad="laser" data-format="dxf">Laser DXF</button>
-              <button type="button" data-cad="laser" data-format="dwg">Laser DWG</button>
-            </div>
-          </details>
           <details class="card model-options" id="fab-card">
-            <summary>Layered terrain model</summary>
-            <p class="small-note">Load elevation data in Analysis. Uses the visible map layers and loaded grid, independent of camera and relief settings.</p>
-            <div id="fab-settings">
-              <div class="grid-2">
-                <label class="col">Scale 1 : <input type="number" id="fab-scale" min="1" step="any" value="500" list="fab-scales"></label>
-                <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option></datalist>
-                <label class="col">Model span · mm<input id="fab-span" type="number" min=".1" step="any"></label>
-                <label class="col">Ply · mm<input type="number" id="fab-stock" min=".01" step="any" value="3" list="fab-stocks"></label>
-                <datalist id="fab-stocks"><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
-                <label class="col">Base · mm (0 off)<input type="number" min="0" step="any" id="fab-base" value="3"></label>
-                <label class="col">Water<select id="fab-treatment"><option value="engrave">Engrave</option><option value="recess">Recess</option><option value="insert">Recess + insert</option></select></label>
-                <label class="col">Recess · mm<input id="fab-depth" type="number" min=".01" value="3" step="any"></label>
-                <label class="col">Buildings<select id="fab-buildings"><option value="engrave">Engrave</option><option value="score">Score</option><option value="parts">Cut parts + trace</option><option value="omit">Omit</option></select></label>
-                <label class="chk-row"><input id="fab-engrave" type="checkbox" checked>Site outlines</label>
-              </div>
-              <p class="small-note" id="fab-estimate"></p>
-              <details>
-                <summary>Stock, alignment &amp; operations</summary>
-                <div class="grid-2">
-                  <label class="col">Sheet W · mm<input id="fab-width" type="number" min=".1" value="600"></label>
-                  <label class="col">Sheet L · mm<input id="fab-length" type="number" min=".1" value="400"></label>
-                  <label class="col">Base datum · m<input id="fab-datum" type="number" step="any" placeholder="Site minimum"></label>
-                  <label class="col">Vertical exaggeration<input id="fab-vertical" type="number" step=".1" min=".01" value="1"></label>
-                  <label class="col">Min. detail · mm<input id="fab-tolerance" type="number" min=".01" step=".05" value=".3"></label>
-                  <label class="col">Line weight · mm<select id="fab-weight"><option value="5">0.05</option><option value="9">0.09</option><option value="13">0.13</option><option value="18">0.18</option><option value="25">0.25</option></select></label>
-                  <label class="col">Pilot Ø · mm (0 off)<input id="fab-pin" type="number" min="0" step=".1" value="0"></label>
-                  <label class="chk-row"><input id="fab-bridges" type="checkbox">Bridge profiles</label>
-                  <label class="chk-row"><input id="fab-registration" type="checkbox">Placement traces</label>
-                  <label class="chk-row"><input id="fab-annotations" type="checkbox">Layout marks</label>
-                  <label class="chk-row"><input id="fab-waterLine" type="checkbox" checked>Trace water</label>
-                  <label class="chk-row"><input id="fab-cutBase" type="checkbox">Cut base at water</label>
-                </div>
-                <div id="fab-pens" class="grid-2"></div>
-              </details>
+            <summary>Fabrication suite</summary>
+            <p class="small-note">Laser cutting · north up · visible map layers. All physical dimensions in mm unless marked.</p>
+            <div class="grid-2">
+              <label class="col">Starting point<select id="fab-preset">
+                <option value="minimal">Minimal urban</option><option value="urban">Urban relief</option><option value="river">Riverfront</option>
+                <option value="terrain">Terrain</option><option value="exhibition">Exhibition</option><option value="custom">Custom</option>
+              </select></label>
+              <button type="button" id="fab-reset">Reset</button>
             </div>
-            <button type="button" id="fab-build" class="primary">Calculate &amp; check layers</button>
+            <datalist id="fab-scales"><option>50</option><option>100</option><option>200</option><option>250</option><option>500</option><option>1000</option><option>1250</option><option>2000</option><option>2500</option><option>5000</option></datalist>
+            <datalist id="fab-stocks"><option>0.5</option><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></datalist>
+            <datalist id="fab-materials"></datalist>
+            <div id="fab-settings"></div>
+            <p id="fab-estimate" class="small-note"></p>
+            <div class="grid-2"><button id="fab-load">Load settings</button><button id="fab-save">Save settings</button></div>
+            <input hidden type="file" id="fab-file" accept=".json">
+            <button type="button" class="primary" id="fab-build">Calculate &amp; check</button>
             <p class="small-note" role="status" id="fab-status"></p>
             <div id="fab-result" hidden>
-              <select id="fab-select" aria-label="Preview material layer"></select>
+              <select id="fab-select" aria-label="Preview or export"></select>
               <div id="fab-view"></div>
+              <div class="grid-2"><button id="fab-large">Enlarge preview</button><button id="fab-edit">Plate settings</button></div>
+              <div id="fab-edit-area" hidden></div>
+              <details><summary>Preview options</summary><div id="fab-options" class="grid-2"></div>
+                <label class="col">Section position · south to north<input type="range" id="fab-section" min="-49" max="49" value="0"></label>
+              </details>
               <p id="fab-caption" class="small-note"></p>
               <details><summary id="fab-issues"></summary><p class="small-note" id="fab-notes"></p></details>
+              <label class="chk-row" id="fab-review"><input type="checkbox" id="fab-accept">I’ve reviewed the warnings</label>
               <div class="grid-2">
-                <button type="button" data-fab="dxf">DXF</button>
-                <button type="button" data-fab="dwg">DWG</button>
-                <button type="button" data-fab="svg">Layer SVG</button>
-                <button type="button" data-fab="json">Check report</button>
+                <button type="button" data-fab="dxf">DXF</button><button type="button" data-fab="dwg">DWG</button>
+                <button type="button" data-fab="svg">SVG</button><button type="button" data-fab="json">Check report</button>
               </div>
               <button type="button" class="primary" data-fab="zip">Manufacturing package · ZIP</button>
-              <p class="small-note">Use one drawing set at 100% in mm. Review flags and test fit. No kerf compensation.</p>
+              <p class="small-note">Choose a plate, tile or sheet above for individual files. Check a test cut before production.</p>
             </div>
+            <dialog id="fab-dialog"><form method="dialog"><button>Close</button></form><div></div></dialog>
           </details>
           <div class="card">
             <div class="card-title">

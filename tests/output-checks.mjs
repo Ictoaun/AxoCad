@@ -89,14 +89,22 @@ export async function outputChecks(page){
     }
     assert.deepEqual(await camera(),original);
   }
-  await page.locator('summary:has-text("Laser-cut")').click();
-  await page.selectOption('#laser-buildings','cut');
-  const laser=(await download('[data-cad=laser][data-format=dxf]')).toString().replaceAll('\r','');
+  await page.click('#fab-card > summary');
+  await page.locator('#fab-settings details').filter({hasText:'Buildings & bridges'}).locator('summary').click();
+  await page.selectOption('#fab-buildings','cut');
+  await page.click('#fab-build');
+  await page.waitForSelector('#fab-result:not([hidden])');
+  await page.selectOption('#fab-select','Terrain_01');
+  if(await page.isVisible('#fab-accept'))await page.check('#fab-accept');
+  const laser=(await download('[data-fab=dxf]')).toString().replaceAll('\r','');
   assert.deepEqual([...new Set([...laser.matchAll(/AcDbEntity\n8\n([^\n]+)/g)].map(m=>m[1]))].sort(),['Cut','Engrave']);
-  assert.match(laser,/LWPOLYLINE[\s\S]*?\n70\n1\n10\n-120\n20\n120/);
+  const coordinates=[...laser.matchAll(/\n10\n([-+.0-9]+)\n20\n([-+.0-9]+)/g)].map(m=>[+m[1],+m[2]]);
+  for(const axis of [0,1]){
+    assert.equal(Math.min(...coordinates.map(q=>q[axis])),-120);assert.equal(Math.max(...coordinates.map(q=>q[axis])),120);
+  }
   const dwgs={};
   for(const mode of ['laser','2d','3d']){
-    const data=await download('[data-cad="'+mode+'"][data-format=dwg]');
+    const data=await download(mode==='laser'?'[data-fab=dwg]':'[data-cad="'+mode+'"][data-format=dwg]');
     assert.equal(data.subarray(0,6).toString(),'AC1015');
     const doc=DwgReader.readFromStream(Uint8Array.from(data).buffer);
     const entities=[...doc.modelSpace.entities];
