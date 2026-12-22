@@ -4,7 +4,7 @@ import {gzipSync} from 'fflate';
 import {fileURLToPath} from 'node:url';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const version=JSON.parse(read('package.json')).version;
-const files=["src/js/core.js", "src/js/polygon-vendor.js", "src/js/geometry.js", "src/js/solar.js", "src/js/terrain-analysis.js", "src/js/road-geometry.js", "src/js/performance.js", "src/js/webgl-terrain.js", "src/js/terrain-renderer.js", "src/js/renderer.js", "src/js/sections.js", "src/js/sheets.js", "src/js/master.js", "src/js/cad.js", "src/js/profiles.js", "src/js/fabrication.js", "src/js/workshop.js", "src/js/exports.js", "src/js/scene.js", "src/js/parsers.js", "src/js/data.js", "src/js/site-worker.js", "src/js/ui.js"];
+const files=["src/js/core.js", "src/js/polygon-vendor.js", "src/js/geometry.js", "src/js/solar.js", "src/js/terrain-analysis.js", "src/js/road-geometry.js", "src/js/performance.js", "src/js/webgl-terrain.js", "src/js/terrain-renderer.js", "src/js/renderer.js", "src/js/sections.js", "src/js/sheets.js", "src/js/master.js", "src/js/cad.js", "src/js/profiles.js", "src/js/layers.js", "src/js/components.js", "src/js/stock.js", "src/js/fabrication.js", "src/js/workshop-worker.js", "src/js/workshop.js", "src/js/exports.js", "src/js/scene.js", "src/js/parsers.js", "src/js/data.js", "src/js/site-worker.js", "src/js/ui.js"];
 // Embed a deterministic, compressed DWG worker so camera and map startup
 // never execute the CAD codec. Keep the MIT notice with the standalone file.
 const worker=buildSync({absWorkingDir:fileURLToPath(new URL('../',import.meta.url)),define:{AXO_VERSION:JSON.stringify(version)},entryPoints:['src/dwg-worker.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',keepNames:true,minify:true,write:false});

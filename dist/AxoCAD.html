@@ -6674,6 +6674,7 @@ const earTriangles=earTrianglesFactory();
       for(const value of topology.values())value.component=root(value.component);
       return topology;
     }
+    /*fab-start*/
     // XY is still in slab coordinates here. Integer offsets let openings
     // contract as outer rings expand, including islands in negative space.
     const profileGrid=1e7;
@@ -6795,10 +6796,498 @@ const earTriangles=earTrianglesFactory();
       }
       return tris;
     }
+
+    function cleanCutProfile(m,mm,warnings){
+      // Numeric repair only. A boolean result can fold back on itself within
+      // a fraction of a micron along two nearly identical source segments.
+      const scale=Math.max(1e6,Math.round(mm*1e5));
+      const weld=shape=>shape.map(poly=>poly.map(r=>{
+        const path=clipPaths([[r]],scale)[0];
+        return ClipperLib.Clipper.CleanPolygon(path,3).map(q=>[q.X/scale,q.Y/scale]);
+      }).filter((r,i)=>i===0||r.length>=3)).filter(p=>p[0].length>=3);
+      const cleaned=weld(profileOp(1,weld(m),[],scale));
+      if(cleaned.flat().length!==m.flat().length)warnings.push("Resolved collapsed or touching paths within the tool coordinate grid. Compare small details with the master plan.");
+      return cleaned;
+    }
+    const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,baseCount:1,vertical:1,datum:null,
+      mode:"auto",count:8,interval:2,levels:"",plies:"",reserve:0,contours:false,
+      treatment:"engrave",depth:3,bed:0,bank:"none",upper:2,lower:2,upperWidth:1,lowerWidth:1,
+      bankLines:false,insertStock:0,transparent:true,cutBase:false,waterLine:true,
+      buildings:"engrave",buildingStock:1,buildingGuide:true,engrave:true,relief:{},marks:{},
+      tolerance:.3,pin:0,pinGap:0,bridges:false,bridgeStyle:"deck",deck:1,rail:2,pier:2,
+      registration:false,annotations:false,colours:[1,5,3,6,4],weight:5,weights:[],
+      overrides:{},materials:{},library:{},tile:"off",tileWidth:200,tileLength:200,cols:2,rows:2,
+      seamX:0,seamY:0,stagger:false,joint:"straight",tab:4,frame:"off",border:8,frameStock:3,frameCount:1,
+      gap:.2,margin:3,spacing:2,kerf:0,rotation:90,nest:"waste",reuse:false,toleranceStock:0,adjust:{}};
+    const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
+    const fabMaterials={Foundation:["MDF","#b5a38a"],Terrain:["Mountboard","#e4dfce"],Insert:["Acrylic","#79bed6"],
+      Building:["Balsa","#f6edda"],Bridge:["Plywood","#b58960"],Frame:["MDF","#b5a38a"]};
+    const fabNumber=i=>String(i+1).padStart(2,"0");
+    function plateSpec(o,id,role,t){
+      const override=o.overrides[id]||{},family=o.materials[role]||{};
+      const material=override.material||family.material||fabMaterials[role][0];
+      const library=o.library[material]||{};
+      const get=(k,v)=>override[k]??family[k]??library[k]??v;
+      const data={id,role,name:override.name||id.replaceAll("_"," "),material,
+        colour:get("colour",fabMaterials[role][1]),thickness:override.thickness??family.thickness??t,
+        width:get("width",o.width),length:get("length",o.length),kerf:get("kerf",o.kerf),rotation:get("rotation",o.rotation),
+        engrave:override.engrave!==false,register:override.register!==false,tiled:override.tiled!==false};
+      if(![data.thickness,data.width,data.length].every(x=>Number.isFinite(x)&&x>0)||!Number.isFinite(data.kerf)||data.kerf<0||
+          ![0,90,180].includes(data.rotation)||!/^#[0-9a-f]{6}$/i.test(data.colour)||typeof material!=="string"||!material.trim())
+        throw Error("Check material, colour, rotation, thickness and sheet dimensions for "+id);
+      return data;
+    }
+
+    function checkFabricationInput(o){
+      for(const k of ["scale","stock","width","length","vertical","tolerance","interval","depth","frameStock","buildingStock","deck","rail","pier","border","tab","tileWidth","tileLength"])
+        if(!Number.isFinite(o[k])||o[k]<=0)throw Error("Enter a positive value for "+k);
+      for(const k of ["count","upper","lower","rows","cols","baseCount","frameCount"])
+        if(!Number.isSafeInteger(o[k])||o[k]<1)throw Error("Enter a positive whole number for "+k);
+      for(const k of ["base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","toleranceStock"])
+        if(!(Number.isFinite(o[k])&&o[k]>=0))throw Error("Check "+k);
+      if(o.datum!==null&&!Number.isFinite(o.datum))throw Error("Check elevation datum");
+      if(!["flat","auto","count","interval","levels","custom"].includes(o.mode))throw Error("Choose a slicing method");
+      if(!Object.values(o.relief).every(Number.isFinite))throw Error("Invalid relief");
+      if(o.treatment==="open"&&o.bank!=="none")throw Error("Open water has no bed. Use recess or turn off banks.");
+    }
+
+    // Cache a bounded set of real elevation sections across recalculations.
+    // Material styling and sheet changes cannot affect these polygons.
+    let sectionCache={};
+    function stackPlan(o,master,warnings,progress){
+      const flat=o.mode==="flat",t=state.terrain;
+      const cache=sectionCache;
+      const key=JSON.stringify(master.plate);
+      if(cache.grid!==t.heightsM||key!==cache.key){
+        Object.assign(cache,{grid:t.heightsM,key,mesh:null,levels:new Map(),points:0});
+      }
+      const mesh=flat?{min:0,max:0}:(cache.mesh??=siteTerrainMesh(master.plate));
+      const datum=flat?0:o.datum??mesh.min,range=mesh.max-datum;
+      if(range<0)throw Error("The datum is above the site.");
+      const series=s=>s.trim().split(/[,;\s]+/).map(Number);
+      const levels=o.mode==="levels"?series(o.levels):[];
+      const plies=o.mode==="custom"?series(o.plies):[];
+      if(o.mode==="levels"&&(!o.levels.trim()||levels.some((v,i)=>!Number.isFinite(v)||v<datum||v>=mesh.max||(i&&v<=levels[i-1]))))
+        throw Error("Use increasing contour elevations from the datum to below "+mesh.max.toFixed(3)+" m.");
+      if(plies.some(v=>!Number.isFinite(v)||v<=0))throw Error("Enter stock thicknesses from bottom to top in mm.");
+      const step=o.mode==="count"?range/o.count:o.mode==="interval"?o.interval:o.stock*o.scale/1000/o.vertical;
+      if(o.mode==="count"&&!range&&o.count>1)throw Error("A level site has one geographical level. Use flat plies for more depth.");
+      const limit=flat?1:o.mode==="count"?o.count:levels.length||plies.length||Infinity;
+      const prediction=Number.isFinite(limit)?limit:Math.ceil(range/step)+1;
+      const estimate=prediction*(2048+64*(t.gridSize||1))+2048*(o.baseCount+o.frameCount+o.upper+o.lower);
+      const budget=Math.max(128,Math.min(768,(globalThis.navigator?.deviceMemory||4)*64))*1048576;
+      const guard=n=>{if(!Number.isFinite(n)||n>budget)throw Error("Estimated working data exceed "+Math.round(budget/1048576)+" MB. Use fewer levels, a higher datum or thicker stock.");};
+      guard(estimate);
+      if(estimate>budget/4||prediction*(t.gridSize||1)**2>5500000)warnings.push("Large contour workload. Save your project before packing.");
+      const plate=[[master.plate]],rows=[],raw=[],heights=[],depths=[];
+      let height=0,hits=0,points=0;
+      const pocket=!["engrave","flush","open"].includes(o.treatment);
+      const bed=Math.max(o.bed,o.treatment==="insert"?(o.insertStock||o.stock):0);
+      const reserve=Math.max(o.reserve,...Object.values(o.relief).map(v=>-v),flat&&pocket?o.depth+bed:0);
+      const spec=()=>plateSpec(o,"Terrain_"+fabNumber(rows.length),"Terrain",o.stock);
+      function add(row,shape,z){
+        row.z=z;row.bottom=height;height=cadRound(height+row.thickness);
+        if(height<=row.bottom)throw Error("Stock thickness is below drawing precision.");
+        heights.push(height);rows.push(row);raw.push(shape);
+        if(shape!==plate)for(const poly of shape)for(const r of poly)points+=r.length;
+        guard(rows.length*2304+points*160);
+      }
+      guard(reserve/o.stock*2304);
+      while(height<reserve-1e-7)add(spec(),plate,null);
+      const padding=rows.length;
+      let z=levels[0]??datum;
+      for(let i=0;i<limit;i++){
+        if(z>mesh.max+1e-8)break;
+        if(!(i%4))progress("Slicing "+(i+1)+" / ~"+prediction);
+        const row=spec();
+        if(plies.length)row.thickness=plies[i];
+        let shape=plate;
+        if(z>mesh.min){
+          if(cache.levels.has(z.toFixed(10))){shape=cache.levels.get(z.toFixed(10));hits++;}
+          else{
+            shape=sliceDEM(z,master.plate);
+            const size=shape.reduce((a,p)=>a+p.reduce((a,r)=>a+r.length,0),0);
+            if(cache.points+size>250000){cache.levels.clear();cache.points=0;}
+            if(size<250000){cache.levels.set(z.toFixed(10),shape);cache.points+=size;}
+          }
+        }
+        if(!shape.length)break;
+        add(row,shape,flat?null:z);
+        const next=levels[i+1]??(z+(["custom","auto"].includes(o.mode)?row.thickness*o.scale/1000/o.vertical:step));
+        if(next<=z&&i+1<limit)throw Error("Contour interval is below numeric resolution.");
+        z=next;
+      }
+      if(rows.length===padding)throw Error("No terrain at this datum. Lower the first elevation.");
+      if(plies.length&&rows.length-padding!==plies.length)throw Error("Some custom plies start above the site. Use fewer plies or a lower datum.");
+      const grade=height,gradeCount=rows.length;
+      const raise=Math.max(0,...Object.values(o.relief));
+      while(height<grade+raise-1e-7)add(spec(),[],null);
+      const factors=[];
+      for(let i=padding+1;i<gradeCount;i++)factors.push(cadRound(rows[i-1].thickness*o.scale/1000/(rows[i].z-rows[i-1].z)));
+      const factorsOut=[...new Set(factors)];
+      if(factorsOut.some(x=>Math.abs(x-1)>.0001))warnings.push("Contour spacing changes the physical vertical scale. Check the achieved factors.");
+      if(!flat&&t.mode!=="real")warnings.push("Custom or demonstration elevations. Confirm source and datum.");
+      if(!flat&&levels[0]>mesh.min)warnings.push("Selected contours omit lower terrain.");
+      // Least layer whose top reaches a specified elevation. All masks use
+      // this same quantisation, including shelves across a stepped hillside.
+      function at(z){
+        let l=0,h=heights.length;
+        while(l<h){const k=(l+h)>>1;if(heights[k]<z-1e-7)l=k+1;else h=k;}
+        return raw[l]||[];
+      }
+      for(const [key,v] of Object.entries({...o.relief,...(pocket?{water:-o.depth}:{})})){
+        if(!v)continue;
+        let lo=Infinity,hi=-Infinity;
+        for(let i=padding;i<gradeCount;i++){
+          const z=heights[i],target=z+v;
+          let j=i;
+          while(j>=0&&heights[j]>target+1e-7)j--;
+          while(j+1<heights.length&&heights[j+1]<=target+1e-7)j++;
+          const actual=cadRound((heights[j]||0)-z);
+          lo=Math.min(lo,actual);hi=Math.max(hi,actual);
+        }
+        depths.push({key,requested:v,min:lo,max:hi});
+        if(Math.abs(lo-v)>.00001||Math.abs(hi-v)>.00001)warnings.push(key+" requested "+v+" mm, achieved "+lo+" to "+hi+" mm where material exists.");
+      }
+      return {rows,raw,at,heights,mesh,datum,padding,gradeCount,depths,factors:factorsOut,hits,interval:flat?0:levels.length?null:step};
+    }
+    function makeComponents(ctx){
+      const {o,plate,buildings,deckShape,terrain,parts,bridges,schedule,sheet,warnings,mm,point,progress}=ctx;
+      function seat(poly){
+        const h=poly[0].map(q=>terrain.findLast(s=>fabInside(s.shape,...q))).map(s=>s?s.bottom+s.thickness:ctx.foundation);
+        return [Math.min(...h),Math.max(...h)];
+      }
+      if(["parts","blocks","stacked"].includes(o.buildings)){
+        progress("Scheduling building components");
+        let uneven=0;
+        buildings.forEach((p,i)=>{
+          const id="B"+String(i+1).padStart(4,"0");
+          const h=cadRound((p.h||0)*getMetersPerSlab());
+          const poly=cadFace(p),[min,max]=seat(poly);
+          const t=plateSpec(o,id,"Building",o.buildingStock).thickness;
+          const target=h*1000/o.scale,n=Math.max(1,Math.round(target/t));
+          if(max-min>.001)uneven++;
+          const copies=o.buildings==="stacked"?n:1;
+          if(copies*poly.flat().length>2e6)throw Error(id+" needs excessive stock. Increase building ply thickness.");
+          let z=max;
+          for(let k=0;k<copies;k++){
+            const part=sheet(id+(copies>1?"_"+fabNumber(k):""),[poly],o.buildings==="blocks"?Math.max(target,.01):t,null,"Building",z);
+            part.building=id;z+=part.thickness;parts.push(part);
+          }
+          schedule.push([id,...point(p.points[0]),h,p.estimatedHeight?"estimated":"source or unspecified",copies,cadRound(max-min),max,cadRound(z-max)]);
+        });
+        if(uneven)warnings.push(uneven+" building footprints cross levels. Check seats and add shims before assembly.");
+        if(o.buildings==="blocks")warnings.push("Block outlines specify blank heights. Verify stock availability and machine limits.");
+      }
+      if(!o.bridges)return;
+      if(!deckShape.length){warnings.push("No tagged bridge spans in the visible layers.");return;}
+      warnings.push("Bridge details are representative. Check measured bearings, span, assembly clearance and strength.");
+      for(const [i,poly] of deckShape.entries()){
+        const id="Bridge_"+fabNumber(i),ring=poly[0];
+        let a=ring[0],b=a,len=0;
+        for(const u of ring)for(const v of ring){
+          const d=Math.hypot(u[0]-v[0],u[1]-v[1]);
+          if(d>len){len=d;a=u;b=v;}
+        }
+        const L=len*mm,H=o.rail,[min,max]=seat(poly);
+        const deck=sheet(id+"_Deck",[poly],o.deck,null,"Bridge",max);
+        const width=fabArea([poly])*mm/len;
+        deck.axis=[point(a),point(b)];parts.push(deck);bridges.push([id,...point(a),...point(b),cadRound(L),cadRound(width),min,max,o.bridgeStyle]);
+        if(max<=ctx.foundation||max-min>.01)warnings.push(id+" has uneven or missing bearings. Check abutments.");
+        if(o.bridgeStyle==="deck")continue;
+        if(width<2*o.tolerance||H<o.tolerance||L<4*o.tolerance){
+          warnings.push(id+" too narrow for safe detailing. Deck only.");continue;
+        }
+        function detail(label,shape,t,z){
+          const s=sheet(id+"_"+label,mapProfile(shape,([x,y])=>[(x-L/2)/mm,-y/mm]),t,null,"Bridge",z);
+          s.local=true;s.parent=deck.id;s.axis=deck.axis;parts.push(s);
+        }
+        const rib=Math.max(o.tolerance,H*.22),style=o.bridgeStyle;
+        if(style==="piers"){
+          const h=Math.max(max-ctx.foundation,o.tolerance);
+          for(const [k,x] of [.05,.5,.95].entries())detail(k===1?"Pier":"Abutment_"+k,rectProfile(L*x-width/2,0,L*x+width/2,h),o.pier,ctx.foundation);
+          warnings.push(id+" pier blanks are trim-to-fit. Check each local bearing.");
+        }else{
+          let profile=rectProfile(0,0,L,H);
+          if(style==="arch"&&H>rib*1.5&&L>4*rib){
+            const arch=Array.from({length:33},(_,k)=>[rib+(L-2*rib)*k/32,(H-rib)*Math.sin(Math.PI*k/32)]);
+            profile=fabMinus(profile,[[[...arch,[L-rib,-rib],[rib,-rib]]]]);
+          }
+          if(style==="truss"&&H>3*rib){
+            const count=Math.max(1,Math.floor(L/(H*1.4))),pitch=L/count,holes=[];
+            for(let j=0;j<count;j++){
+              const x=j*pitch+rib,u=x+pitch-2*rib;
+              if(u-x>rib)holes.push([[[x,rib],[u,rib],[(u+x)/2,H-rib]]]);
+            }
+            profile=fabMinus(profile,holes);
+          }
+          for(const side of ["L","R"])detail(style+"_"+side,profile,o.deck,style==="beam"||style==="arch"?max-H:max+deck.thickness);
+          if(["beam","arch"].includes(style)&&max-H<ctx.foundation)warnings.push(id+" side profiles extend below the deck seat. Trim before fitting.");
+        }
+      }
+    }
+    // Manufacturing paths below use physical millimetres and north-positive Y.
+    const stockBounds=m=>faceBounds({points:m.flat(2)});
+    const cutProfiles=m=>fabRings(m).map(points=>({points,layer:"Cut",closed:true}));
+    const pathMM=p=>p.points.reduce((d,q,i,r)=>i||p.closed?d+Math.hypot(q[0]-r[(i+r.length-1)%r.length][0],q[1]-r[(i+r.length-1)%r.length][1]):d,0);
+    function tileGrid(job,s,index){
+      const {o,span}=job,h=span/2;
+      const stagger=o.stagger&&index%2&&o.frame!=="tiles";
+      function axis(stock,size,n,delta){
+        let d=o.tile==="auto"?stock-2*o.margin-s.kerf-(o.joint==="straight"?0:2*o.tab):o.tile==="grid"?span/n:size;
+        if(d<=0||!Number.isFinite(d+delta)||span/d>1e5)throw Error("Tile interval incompatible with stock or margin.");
+        const edges=[-h];
+        let a=-h+((d+delta+(stagger?d/2:0))%d+d)%d;
+        if(a< -h+1e-6)a+=d;
+        for(;a<h-1e-6;a+=d)edges.push(cadRound(a));
+        return [...edges,h];
+      }
+      const xs=axis(s.width,o.tileWidth,o.cols,o.seamX),ys=axis(s.length,o.tileLength,o.rows,-o.seamY);
+      const cells=[];
+      if(xs.length*ys.length*job.sheets.length*1600>256*1024**2)throw Error("Tile working set exceeds 256 MB. Increase tile size or reduce the number of plates.");
+      for(let j=ys.length-2;j>=0;j--)for(let i=0;i<xs.length-1;i++){
+        const x=xs[i],u=xs[i+1],y=ys[j],v=ys[j+1],id="R"+fabNumber(ys.length-2-j)+"C"+fabNumber(i);
+        let region=rectProfile(x,y,u,v);
+        if(o.joint!=="straight"){
+          const a=o.tab;
+          if(a<2*o.tolerance||Math.min(u-x,v-y)<6*a)throw Error("A tab cannot fit an edge tile. Reduce tab size or use straight seams.");
+          const tab=(q,side)=>{
+            const w=a*1.5,d=o.joint==="lock"?a*.35:0;
+            return [[[[0,-w],[a,-w-d],[a,w+d],[0,w]].map(([t,r])=>side?[q+t,(y+v)/2+r]:[(x+u)/2+r,q+t])]];
+          };
+          if(i)region=fabMinus(region,tab(x,true));
+          if(j)region=fabMinus(region,tab(y,false));
+          if(i<xs.length-2)region=polygonEngine.union(region,tab(u,true));
+          if(j<ys.length-2)region=polygonEngine.union(region,tab(v,false));
+        }
+        cells.push({region,id});
+      }
+      return cells;
+    }
+
+    function addFrames(job){
+      const {o,mm,span,stack,sheets,report:r}=job;
+      r.framedMm=[span,span];if(o.frame==="off")return;
+      const a=o.border+o.gap,h=span/2;
+      const frames=o.frame==="tiles"&&o.tile!=="off"?tileGrid(job,stack[0],0):[{region:rectProfile(-h,-h,h,h),id:"Site"}];
+      if(o.frame==="tiles"&&(o.stagger||o.joint!=="straight"||o.tile==="auto"&&stack.some(s=>s.width!==stack[0].width||s.length!==stack[0].length||s.kerf!==stack[0].kerf)))
+        throw Error("Tile frames need aligned straight seams. Use one grid or a perimeter frame.");
+      let cols=new Set(),rows=new Set();
+      for(const {region,id} of frames){
+        const [x,y,u,v]=stockBounds(region);
+        cols.add(x);rows.add(y);
+        const m=fabMinus(rectProfile(x-a,y-a,u+a,v+a),rectProfile(x-o.gap,y-o.gap,u+o.gap,v+o.gap));
+        let z=0;
+        for(let i=0;i<o.frameCount;i++){
+          const spec=plateSpec(o,"Frame_"+id+"_"+fabNumber(i),"Frame",o.frameStock);
+          const shape=mapProfile(m,([x,y])=>[x/mm,-y/mm]);
+          sheets.push({...spec,shape,bottom:z,paths:cutProfiles(m),tiled:false,units:4,faces:[],lines:[],layers:stack[0].layers,credits:r.credits});
+          z+=spec.thickness;
+        }
+        r.frameHeightMm=z;
+      }
+      r.framedMm=[span+2*a*cols.size,span+2*a*rows.size].map(cadRound);
+      if(frames.length>1)r.warnings.push("Individually framed tiles separate site edges by twice the frame width and gap. Fit as modules.");
+    }
+
+    function prepareStock(job,progress){
+      const {o,mm,span,report:r,sheets}=job;
+      const pieces=[],tiles=[],stock=new Map();
+      const error=s=>r.errors.push(s),note=s=>r.warnings.push(s);
+      progress("Subdividing plates and checking joints");
+      addFrames(job);
+      if(o.stagger&&o.joint!=="straight")note("Dry fit each interlocking layer before bonding.");
+      if(o.toleranceStock>0)note("Worst-case stack variation ±"+cadRound(o.toleranceStock*job.stack.length)+" mm. Check actual stock.");
+      const cuts=(s,shape)=>{
+        const tool=offsetProfile(shape,s.kerf/2,1e5);
+        if(s.kerf&&(shape.length!==tool.length||shape.flat().length!==tool.flat().length||tool.some(p=>!p.every(isSimpleRing))))
+          error(s.id+" kerf would close or merge a profile. Reduce kerf or enlarge the model.");
+        return tool;
+      };
+      function register(s){
+        pieces.push(s);
+        const key=JSON.stringify([s.material,s.thickness,s.width,s.length,s.rotation,s.kerf]);
+        if(!stock.has(key))stock.set(key,[]);
+        stock.get(key).push(s);
+      }
+      let splitFeatures=0;
+      for(const [i,s] of sheets.entries()){
+        s.number=i+1;
+        s.nominal=mapProfile(s.shape,([x,y])=>[cadRound(x*mm),cadRound(-y*mm)]);
+        const tool=cuts(s,s.nominal);
+        const marks=s.paths.filter(p=>p.layer!=="Cut");
+        if(s.kerf)s.paths=[...cutProfiles(tool),...marks];
+        if(!s.nominal.length||!s.paths.length)error(s.id+" has no material.");
+        if(s.role==="Frame"){
+          const check=checkCAD(s,o.tolerance);
+          r.checks.push({id:s.id,thicknessMm:s.thickness,areaMm2:fabArea(s.nominal),components:1,...check});
+          r.errors.push(...check.errors);
+        }
+        if(o.tile==="off"||!s.tiled||!["Terrain","Foundation","Insert"].includes(s.role)){register(s);continue;}
+        let area=0;
+        const cells=tileGrid(job,s,i);
+        for(const {region,id} of cells){
+          const nominal=fabMeet(s.nominal,region);
+          if(!nominal.length)continue;
+          area+=fabArea(nominal);
+          const tile={...s,id:s.id+"_"+id,tile:id,parent:s.id,nominal,shape:mapProfile(nominal,([x,y])=>[x/mm,-y/mm]),paths:cutProfiles(cuts(s,nominal))};
+          // Intersect the strokes with the actual seam polygon, including tabs.
+          const lineClip=fabBoundary([{shape:region}]);
+          for(const p of marks)lineClip(...p.points,(_,a,b)=>{
+            if(cadKey(a)!==cadKey(b))tile.paths.push({...p,points:[a.map(cadRound),b.map(cadRound)]});
+          });
+          const check=checkCAD(tile,o.tolerance);
+          if(check.errors.length||check.counts.duplicates)error(tile.id+" invalid paths "+check.errors.join(", "));
+          if(check.counts.smallProfiles)note(tile.id+" narrow tile fragments.");
+          register(tile);tiles.push(tile);
+        }
+        if(Math.abs(area-fabArea(s.nominal))>Math.max(.0001,area*1e-8))error(s.id+" tile area mismatch");
+        if(s.role==="Terrain"&&cells.length>1){
+          const seams=cells.map(c=>stockBounds(c.region));
+          for(const p of job.parts.filter(p=>!p.local)){
+            const [x,y,u,v]=stockBounds(mapProfile(p.shape,([x,y])=>[x*mm,-y*mm]));
+            if(!seams.some(([a,b,c,d])=>a<=x&&b<=y&&c>=u&&d>=v))splitFeatures++;
+          }
+        }
+      }
+      if(splitFeatures)note("Some parts span seams. Join the underlying tiles before placing buildings and bridges.");
+      if(o.tile!=="off")note("Check seam bearings, edge fragments and registration after tiling.");
+      job.tiles=tiles;job.layouts=[];
+      const lengths=Object.fromEntries(fabOps.map(k=>[k,0]));
+      for(const s of pieces)for(const p of s.paths)lengths[p.layer]+=pathMM(p);
+      r.lengthsMm=lengths;
+      r.tileCount=tiles.length;
+      r.assembledHeightMm=sheets.reduce((h,s)=>Math.max(h,s.bottom+s.thickness),0);
+      let baseline=0,area=0,used=0,offcut=0;
+      for(const group of stock.values()){
+        const {material,thickness,width,length}=group[0];
+        progress("Packing "+group.length+" profiles · "+material);
+        const a=packStock(group,o,"grid");
+        const b=o.nest==="grid"?a:packStock(group,o,o.nest);
+        const pages=b.length>a.length&&a.length?a:b;
+        const m={material,thicknessMm:thickness,width,length,blanks:group.length,sheets:pages.length,baseline:a.length};
+        r.material.push(m);
+        if(!pages.length){
+          note(material+" "+thickness+" mm exceeds stock or margins. No layouts for this group. Tile it or increase stock.");
+          continue;
+        }
+        baseline+=a.length;
+        for(const page of pages){
+          page.id="Stock_"+String(job.layouts.length+1).padStart(3,"0");
+          verifyStock(page,o,error);
+          area+=width*length;used+=page.area;
+          offcut+=page.offcut.area;
+          job.layouts.push(page);
+        }
+      }
+      r.packing={complete:r.material.every(m=>m.sheets>0),sheets:job.layouts.length,baseline,stockMm2:area,partsMm2:used,
+        wasteMm2:cadRound(area-used),reusableStripMm2:offcut,utilisation:area?cadRound(100*used/area):0};
+      if(!r.packing.complete)note("Utilisation excludes any unpacked stock. Review individual plates.");
+    }
+
+    function packingConflict(a,b,spacing,reuse){
+      const [x,y,u,v]=a.box,[l,d,r,t]=b.box;
+      if(x>=r+spacing-1e-7||y>=t+spacing-1e-7||l>=u+spacing-1e-7||d>=v+spacing-1e-7)return false;
+      if(!reuse)return true;
+      const outline=p=>p.buffer??=offsetProfile(p.shape,spacing/2,1e5);
+      return fabArea(fabMeet(outline(a),outline(b)))>1e-6;
+    }
+    function packStock(group,o,strategy){
+      const pages=[],first=group[0],{width,length}=first;
+      const m=o.margin+first.kerf,space=Math.max(.001,o.spacing+first.kerf);
+      const items=group.map(s=>{
+        const box=stockBounds(s.nominal),w=box[2]-box[0],h=box[3]-box[1];
+        return {s,box,w,h};
+      });
+      if(!["grid","assembly"].includes(strategy))items.sort((a,b)=>Math.max(b.h,b.w)-Math.max(a.h,a.w)||b.w*b.h-a.w*a.h);
+      // Bound placement search for large stadia and city blocks with a
+      // sorted shelf pass. Validation still checks the generated geometry.
+      const shelf=items.length>88;
+      let cursor=m,rowY=m,rowHeight=0;
+      for(const {s,box,w,h} of items){
+        const [x,y,u,v]=box;
+        let best=null;
+        if(shelf&&cursor+w>width-m){cursor=m;rowY+=rowHeight+space;rowHeight=0;}
+        if(shelf&&rowY+h>length-m){rowY=m;cursor=m;rowHeight=0;}
+        for(let j=shelf?(cursor===m&&rowY===m?pages.length:pages.length-1):0;j<=pages.length;j++){
+          const page=pages[j],items=page?.items||[];
+          const candidates=shelf?[[cursor,rowY]]:[[m,m]];
+          if(!shelf)for(const it of items){
+            const [a,b,c,d]=it.box;
+            candidates.push([c+space,b],[a,d+space]);
+            if(strategy!=="grid")candidates.push([m,d+space],[c+space,m]);
+            if(o.reuse&&strategy!=="grid")for(const poly of it.shape)for(const hole of poly.slice(1)){
+              const [x,y]=faceBounds({points:hole});candidates.push([x+space,y+space]);
+            }
+          }
+          const seen=new Set();
+          for(const [l,b] of candidates){
+            if(l+w>width-m+1e-7&&l+h>width-m+1e-7)continue;
+            const key=cadKey([l,b]);if(seen.has(key))continue;seen.add(key);
+            for(const angle of strategy==="grid"||!s.rotation?[0]:s.rotation===180?[0,180]:[0,90,180,270]){
+              const swap=angle%180!==0,R=l+(swap?h:w),T=b+(swap?w:h);
+              if(R>width-m+1e-7||T>length-m+1e-7)continue;
+              const score=strategy==="travel"&&items.length?Math.hypot(l-items.at(-1).box[2],b-items.at(-1).box[1]):
+                strategy==="offcut"?R*length+T:T*width+R;
+              if(best&&score>=best.score)continue;
+              const move=([a,c])=>[l+(angle===90?v-c:angle===180?u-a:angle===270?c-y:a-x),
+                b+(angle===90?a-x:angle===180?v-c:angle===270?u-a:c-y)].map(cadRound);
+              const obj={id:s.id,angle,box:[l,b,R,T],centreMm:[(l+R)/2,(b+T)/2],score,j,move};
+              if(o.reuse&&strategy!=="grid")obj.shape=mapProfile(s.nominal,move);
+              if(!shelf&&items.some(it=>packingConflict(obj,it,space,o.reuse&&strategy!=="grid")))continue;
+              best=obj;
+              if(strategy==="grid")break;
+            }
+            if(best&&strategy==="grid")break;
+          }
+          if(best)break;
+        }
+        if(!best)return [];
+        const {move,j,...item}=best;
+        if(shelf){cursor=item.box[2]+space;rowHeight=Math.max(rowHeight,item.box[3]-item.box[1]);}
+        const page=pages[j]??={id:"",kerf:s.kerf,material:s.material,thickness:s.thickness,width,length,layers:s.layers,
+          units:4,credits:s.credits,items:[],paths:[],lines:[],faces:[],area:0,view:[0,0,width,length]};
+        item.shape??=mapProfile(s.nominal,move);
+        item.pathStart=page.paths.length;
+        for(const p of s.paths)page.paths.push({...p,points:p.points.map(move)});
+        item.pathEnd=page.paths.length;
+        page.items.push(item);page.area+=fabArea(s.nominal);
+      }
+      return pages;
+    }
+    function verifyStock(page,o,error){
+      const {items,width,length}=page;
+      let mx=0,my=0;
+      for(const [i,it] of items.entries()){
+        const delta=o.adjust[it.id]||[0,0];
+        if(!delta.every(Number.isFinite)||delta.length!==2)throw Error("Invalid placement");
+        if(delta.some(Boolean)){
+          const move=([x,y])=>[x+delta[0],y+delta[1]];
+          it.shape=mapProfile(it.shape,move);it.box=stockBounds(it.shape);it.centreMm=move(it.centreMm);
+          for(const p of page.paths.slice(it.pathStart,it.pathEnd))p.points=p.points.map(move);
+        }
+        delete it.buffer;
+        for(let j=0;j<i;j++)if(packingConflict(it,items[j],Math.max(.001,o.spacing+page.kerf),o.reuse))
+          error(page.id+" collision or clearance violation at "+it.id);
+        const [a,b,c,d]=it.box;
+        if(Math.min(a,b,width-c,length-d)<o.margin-1e-6)error(page.id+" outside margin");
+        mx=Math.max(mx,c+o.spacing);my=Math.max(my,d+o.spacing);
+      }
+      if(page.paths.some(p=>p.points.some(([x,y])=>Math.min(x,y,width-x,length-y)<-1e-6)))error(page.id+" toolpath outside stock");
+      const right=Math.max(0,width-mx)*length,top=Math.max(0,length-my)*width;
+      page.offcut={side:right>top?"right":"top",area:Math.max(right,top)};
+      for(const it of items)delete it.buffer;
+    }
     // Material arithmetic stays in the same local XY frame as the DEM until
     // the one conversion to millimetres. MultiPolygons include negative rings.
-    const fabMinus=(a,b)=>a.length&&b.length?polygonEngine.difference(a,b):a;
-    const fabMeet=(a,b)=>a.length&&b.length?polygonEngine.intersection(a,b):[];
+    function fabMinus(a,b){
+      if(!a.length||!b.length)return a;
+      try{return polygonEngine.difference(a,b);}catch{return subtractProfiles(a,b);}
+    }
+    function fabMeet(a,b){
+      if(!a.length||!b.length)return [];
+      try{return polygonEngine.intersection(a,b);}catch{return meetProfiles(a,b);}
+    }
     const fabRings=m=>m.flatMap(poly=>poly.map(repairSiteRing));
     const fabInside=(shape,x,y)=>shape.some(([outer,...holes])=>pointInPoly(x,y,outer)&&!holes.some(h=>pointInPoly(x,y,h)));
     const fabArea=m=>m.reduce((s,p)=>s+p.reduce((a,r,i)=>a+(i?-1:1)*Math.abs(signedPolyArea(r)),0),0);
@@ -6922,44 +7411,24 @@ const earTriangles=earTrianglesFactory();
       return [];
     }
 
-    const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,vertical:1,datum:null,
-      treatment:"engrave",depth:3,cutBase:false,waterLine:true,buildings:"engrave",engrave:true,
-      tolerance:.3,pin:0,bridges:false,registration:false,annotations:false,colours:[1,5,3,6,4],weight:5};
-    const fabOps=["Cut","Engrave","Score","Registration","Assembly"];
-    function fabricate(settings={},master=masterSite()){
+    function fabricate(settings={},master=masterSite(),progress=()=>{}){
       const start=performance.now(),o={...fabDefaults,...settings};
-      for(const k of ["scale","stock","width","length","vertical","tolerance","depth"])
-        if(!(o[k]>0&&Number.isFinite(o[k])))throw Error("Enter a positive value for "+k);
-      if(!Number.isFinite(o.pin)||o.pin<0)throw Error("Check pin diameter");
-      if(!Number.isFinite(o.base)||o.base<0)throw Error("Check base thickness");
-      if(o.datum!==null&&!Number.isFinite(o.datum))throw Error("Check elevation datum");
-      const mesh=siteTerrainMesh(master.plate),datum=o.datum??mesh.min;
+      checkFabricationInput(o);
+      const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weights[i]||o.weight]);
+      const plan=stackPlan(o,master,warnings,progress);
+      const {mesh,datum,raw,rows,at,heights,interval}=plan;
       const mm=1000*getMetersPerSlab()/o.scale,span=cadRound(mm*96);
       const point=([x,y])=>[cadRound(x*mm),cadRound(-y*mm)];
-      const interval=o.stock*o.scale/1000/o.vertical;
-      const count=1+Math.floor((mesh.max-datum)/interval+1e-10);
-      if(count<1)throw Error("Datum above site. Lower it to include terrain.");
-      if(count>120||count*state.terrain.gridSize**2>5500000)throw Error("Too many slices. Increase stock thickness or scale denominator.");
-      const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weight]);
-      if(state.terrain.mode!=="real")warnings.push("Custom or demonstration elevations. Confirm source and datum.");
       const faces=kind=>master.layers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>p.type==="poly"));
       const waterFaces=faces("water"),buildings=faces("building"),plate=[[master.plate]];
       const water=fabMeet(waterFaces.map(cadFace),plate);
-      const pocket=o.treatment!=="engrave"&&water.length>0;
-      if(!water.length&&o.treatment!=="engrave")warnings.push("No visible water polygons for the recess.");
+      const pocket=!["engrave","flush"].includes(o.treatment)&&water.length>0;
+      if(!water.length&&!["engrave","flush"].includes(o.treatment))warnings.push("No visible water polygons for the recess.");
       if(waterFaces.some(p=>p.estimatedWidth||p.generalized||p.waterType==="satellite-classified water"))warnings.push("Water includes estimated or generalised boundaries.");
-      const depth=pocket?Math.max(1,Math.ceil(o.depth/o.stock-1e-10)):0;
-      const raw=[];
-      for(let i=0;i<count;i++){
-        const z=datum+i*interval;
-        const part=z<=mesh.min?plate:sliceDEM(z,master.plate);
-        if(!part.length)break;
-        raw.push(part);
-      }
-      if(!raw.length)throw Error("No material intersects this datum.");
-      const sheets=[],stack=[],inserts=[],parts=[],schedule=[];
-      function sheet(id,shape,thickness,z=null){
-        const data={id,shape,thickness,z,paths:[],lines:[],faces:[],layers,units:4,credits:master.credits};
+      const sheets=[],stack=[],terrain=[],inserts=[],parts=[],schedule=[],bridges=[];
+      function sheet(id,shape,thickness,z=null,role="Terrain",bottom=0){
+        const data={...plateSpec(o,id,role,thickness),shape,z,bottom:cadRound(bottom),paths:[],lines:[],faces:[],layers,units:4,credits:master.credits};
+        if(role==="Terrain")data.thickness=thickness;
         for(const ring of fabRings(shape)){
           const points=ring.map(point);
           if(points.length<3)throw Error("Collapsed cut on "+id);
@@ -6967,53 +7436,118 @@ const earTriangles=earTrianglesFactory();
         }
         sheets.push(data);return data;
       }
-      if(o.base)stack.push(sheet("Base_Plate",o.cutBase?fabMinus(plate,water):plate,o.base));
+      const code=fabNumber;
+      let foundation=0;
+      if(o.base)for(let i=0;i<o.baseCount;i++){
+        const s=sheet("Base_Plate"+(i?"_"+code(i):""),o.cutBase?fabMinus(plate,water):plate,o.base,null,"Foundation",foundation);
+        stack.push(s);foundation+=s.thickness;
+      }
       if(o.cutBase&&o.base)warnings.push("Structural base is explicitly cut through at water.");
-      const code=i=>String(i+1).padStart(2,"0");
-      const terrain=[];
-      for(let i=0;i<raw.length;i++){
-        // Remove at most the top N plies at every mapped water position.
-        const remove=pocket?fabMinus(water,raw[i+depth]||[]):[];
-        const shape=fabMinus(raw[i],remove);
-        if(!shape.length)break;
-        const s=sheet("Terrain_"+code(i),shape,o.stock,cadRound(datum+i*interval));
-        stack.push(s);terrain.push(s);
+      const decks=o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)?cadTransport(master.bridgeLayers,master.plate):null;
+      const deckShape=decks?fabMeet([...decks.road,...decks.footpath],plate):[];
+      const protectedLand=buildings.length&&Object.values(o.relief).some(Boolean)?fabMeet(buildings.map(cadFace),plate):[];
+      let available=fabMinus(fabMinus(plate,water),protectedLand);
+      const masks=[];
+      if(Object.values(o.relief).some(Boolean)){
+        const order=["road","footpath","parking","plaza","beach","green"];
+        const last=order.findLast(k=>o.relief[k]);
+        for(const k of order){
+          const polys=faces(k).map(cadFace);
+          const shape=o.relief[k]?fabMeet(polys,available):[];
+          if(o.relief[k]&&shape.length)masks.push([shape,o.relief[k]]);
+          if(k===last)break;
+          if(k!=="road"||last!=="footpath")available=fabMinus(available,polys);
+        }
+        warnings.push("Surface offsets are model dimensions. Check thin kerbs at this scale.");
+      }
+      let sockets=[];
+      if(o.buildings==="cut"){
+        const interior=buildings.filter(b=>b.points.every(q=>projectToBoundary(q,master.plate).distance>1e-5));
+        if(interior.length<buildings.length)warnings.push("Edge buildings remain engraved to protect the outer cut.");
+        sockets=fabMeet(interior.map(cadFace),plate);
+      }
+      // Each mask applies downwards from the local exposed elevation. The
+      // shoreline itself stays mapped. Only the design shelves are offset.
+      const depth=pocket?Math.ceil(o.depth/o.stock-1e-10):0;
+      const bankCuts=[],bankEdges=[];
+      const inset=o.treatment==="insert";
+      const insertT=plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness;
+      const upper=["above","both"].includes(o.bank),lower=["below","both"].includes(o.bank);
+      if(pocket){
+        warnings.push("Water depths and bank offsets are fabrication settings. No measured bathymetry.");
+        if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
+        if(o.treatment==="open")bankCuts.push([water,Infinity]);
+        else{
+          bankCuts.push([water,o.depth]);
+          const shelf=(delta,z)=>{
+            let m=offsetProfile(water,delta/mm);
+            m=fabMeet(m,plate);
+            if(!m.length||m.length<water.length)warnings.push("Some narrow channels end within an offset. Inspect the profile.");
+            if(m.length){bankCuts.push([m,z]);bankEdges.push(m);}
+          };
+          if(upper)for(let j=1;j<=o.upper;j++)shelf(o.upperWidth*j,o.depth*(o.upper-j+1)/(o.upper+1));
+          if(o.bed&&lower)for(let j=1;j<=o.lower;j++)shelf(-o.lowerWidth*j,o.depth+o.bed*j/o.lower);
+          else if(o.bed)bankCuts.push([water,o.depth+o.bed]);
+          if(lower&&!o.bed)warnings.push("Set a positive bed depth for submerged steps.");
+          if(inset&&o.bed)warnings.push("Check insert bearing on the submerged shoulder. Opaque inserts hide lower shelves.");
+          if(o.mode==="flat"&&inset)bankCuts.push([water,o.depth+insertT]);
+          if(inset&&o.mode!=="flat")warnings.push("Terrain inserts occupy the lowest removed ply. The finished surface is one insert thickness above the pocket floor.");
+        }
+      }
+      progress("Resolving relief and bank boundaries");
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i],top=heights[i];
+        let shape=raw[i];
+        for(const [mask,shift] of masks){
+          const ref=at(top-shift);
+          if(shift<0)shape=fabMinus(shape,fabMinus(mask,ref));
+          else if(ref.length)shape=fabMeet([...shape,...fabMeet(mask,ref)],plate);
+        }
+        for(const [mask,d] of bankCuts)shape=fabMinus(shape,fabMinus(mask,at(top+d)));
+        if(sockets.length)shape=fabMinus(shape,fabMinus(sockets,raw[i+1]||[]));
+        if(masks.length||upper||lower||sockets.length){
+          const clean=cleanCutProfile(shape,mm,warnings);
+          if(Math.abs(fabArea(clean)-fabArea(shape))*mm**2>Math.max(.005,span**2*1e-6))errors.push(row.id+" boundary repair exceeds area tolerance.");
+          shape=clean;
+        }
+        if(!shape.length){
+          if(i<plan.gradeCount-1)errors.push(row.id+" has no remaining material. Inspect disconnected levels.");
+          continue;
+        }
+        const s=sheet(row.id,shape,row.thickness,row.z,"Terrain",foundation+row.bottom);
+        s.level=i;terrain.push(s);stack.push(s);
+        if(!(i%8))progress("Resolving plate "+(i+1)+" / "+rows.length);
       }
       if(!terrain.length)throw Error("No terrain remains. Check water, datum and material thickness.");
-      if(pocket){
-        warnings.push("Recess is a fabrication choice, limited by local stack thickness. No bathymetry.");
-        if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
-        if(o.treatment==="insert"){
-          if(depth===1||!raw[depth-1]||fabArea(fabMinus(fabMeet(water,raw[0]),raw[1]||[]))>1e-6)
-            warnings.push("An insert can finish flush where only one ply is removed.");
-          // One insert per supporting level, including water over the base.
-          for(let i=0;i<raw.length;i++){
-            const band=fabMinus(i===0?raw[0]:raw[i+depth-1]||[],raw[i+depth]||[]);
-            const piece=fabMeet(water,band);
-            if(piece.length)inserts.push(sheet("Water_Insert"+(i?"_"+code(i):""),piece,o.stock,cadRound(datum+i*interval)));
+      if(inset&&pocket){
+        // Take the material opening immediately above each supporting level.
+        // On flat sites a transparent pane can span the deeper inner shelves.
+        let remaining=water;
+        for(let i=terrain.length-1;i>=0&&(o.mode!=="flat"||remaining.length);i--){
+          const s=terrain[i],under=terrain[i-1];
+          if(o.mode==="flat"&&s.bottom+insertT>foundation+heights[plan.gradeCount-1]-o.depth+1e-6)continue;
+          let piece;
+          if(o.mode!=="flat"&&!o.bed&&!upper&&!masks.length){
+            const max=at(heights[s.level]+o.depth);
+            const min=s.level?at(heights[s.level-1]+o.depth):raw[0];
+            piece=fabMeet(water,fabMinus(min,max));
+          }else{
+            piece=fabMinus(remaining,s.shape);
+            if(under&&o.mode!=="flat")piece=fabMeet(piece,under.shape);
           }
-          warnings.push("Inserts use one ply. Allow clearance and check any step between pieces.");
+          if(!piece.length)continue;
+          const id="Water_Insert"+(inserts.length?"_"+code(inserts.length):"");
+          const part=sheet(id,piece,insertT,s.z,"Insert",s.bottom);
+          part.seat=under?.id||stack.filter(s=>s.role==="Foundation").at(-1)?.id;
+          if(o.mode!=="flat"&&part.thickness>s.thickness+1e-6)warnings.push(id+" stands above its pocket ply.");
+          inserts.push(part);remaining=fabMinus(remaining,piece);
         }
+        if(remaining.length&&fabArea(remaining)*mm*mm>.0001)warnings.push("Not all water could receive a supported insert.");
       }
-      if(o.buildings==="parts"&&buildings.length){
-        const footprints=fabMeet(buildings.map(cadFace),plate);
-        if(footprints.length)parts.push(sheet("Buildings",footprints,o.stock));
-        buildings.forEach((p,i)=>{
-          const h=cadRound((p.h||0)*getMetersPerSlab()),base=terrainBuildingDatum(p,true);
-          schedule.push([i+1,...point(p.points[0]),h,p.estimatedHeight?"estimated":"source or unspecified",Math.max(1,Math.round(h*1000/o.scale/o.stock)),cadRound((base.max-base.min)*getMetersPerSlab())]);
-        });
-        warnings.push("One footprint ply. Touching footprints are combined. Check sloping seats and height schedule before repeating.");
-      }
-      if(o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)){
-        const deck=cadTransport(master.bridgeLayers,master.plate);
-        const shapes=polygonEngine.union([...deck.road,...deck.footpath]);
-        if(shapes.length){
-          parts.push(sheet("Bridges",shapes,o.stock));
-          warnings.push("Bridge outlines use tagged transport widths. Check span, end support and clearance.");
-        }
-      }
-      const pins=o.pin>0?pilotPair(stack,master,o,mm):[];
-      const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,o.pin/(2*mm),48)]);
+      const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
+      makeComponents(ctx);
+      const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
+      const pilotCuts=pins.map(([x,y])=>[canopyRing(x,y,(o.pin+o.pinGap)/(2*mm),48)]);
       if(pins.length){
         for(const s of stack.slice(0,2)){
           s.shape=fabMinus(s.shape,pilotCuts);
@@ -7023,15 +7557,23 @@ const earTriangles=earTrianglesFactory();
       }else if(o.pin>0)warnings.push("Pilot holes withheld. Check foundation, thickness, feature clearance and cover.");
       const split=fabBoundary(terrain),unique=uniqueStrokes();
       let outside=0,hidden=0,misaligned=0,loose=0,unsupported=0,smallMarks=0;
+      const drawn=new WeakMap();
+      let duplicateMarks=0;
       const addMark=(s,a,b,layer)=>{
+        if(!drawn.has(s))drawn.set(s,new Set());
+        if(layer==="Registration"?!s.register:!s.engrave)return;
         const points=[point(a),point(b)];
         if(cadKey(points[0])===cadKey(points[1]))return;
+        const key=cadEdge(...points);
+        if(drawn.get(s).has(key)){duplicateMarks++;return;}
+        drawn.get(s).add(key);
         if(Math.hypot(...points[0].map((x,i)=>x-points[1][i]))<o.tolerance)smallMarks++;
         s.paths.push({layer,points,closed:false});
       };
       for(const l of master.layers){
         const building=l.kind==="building",isWater=l.kind==="water";
-        if(building?o.buildings==="omit":isWater?!o.waterLine:!o.engrave)continue;
+        if((o.relief[l.kind]||0)!==0)continue;
+        if(building?o.buildings==="omit"||(!o.buildingGuide&&parts.length):isWater?!o.waterLine||o.treatment==="flush":!o.engrave||o.marks[l.kind]===false)continue;
         const src=isWater?water.map(([points,...holes])=>({points,holes,type:"poly"})):l.primitives;
         for(const p of src){
           const rings=p.type==="line"?[[[p.x1,p.y1],[p.x2,p.y2]]]:p.points?cadFace(p):[];
@@ -7044,11 +7586,19 @@ const earTriangles=earTrianglesFactory();
           }
         }
       }
+      const trace=(a,b)=>unique(a,b,(x,y)=>split(x,y,(s,u,v)=>addMark(s,u,v,"Engrave")));
+      if(o.contours)for(const c of cachedContours)trace([c.x1,c.y1],[c.x2,c.y2]);
+      if(o.bankLines)for(const m of bankEdges)for(const r of fabRings(m))r.forEach((a,j)=>trace(a,r[(j+1)%r.length]));
+      progress("Checking support and engraving");
       for(let i=0;i<stack.length;i++){
         const s=stack[i],under=stack[i-1];
         if(i){
           const excess=fabMinus(s.shape,under.shape);
-          if(fabArea(i===2?fabMinus(excess,pilotCuts):excess)*mm*mm>1e-5)misaligned++;
+          const overhang=fabArea(i===2?fabMinus(excess,pilotCuts):excess)*mm*mm;
+          if(overhang>1e-5){
+            if(overhang<.001)warnings.push(s.id+" has a sub-0.001 mm² contact discrepancy.");
+            else misaligned++;
+          }
         }
         if(s.shape.length>1)loose+=s.shape.length-1;
         if(o.registration&&i){
@@ -7059,8 +7609,7 @@ const earTriangles=earTrianglesFactory();
         }
       }
       for(const part of inserts){
-        const i=Math.round((part.z-datum)/interval);
-        const support=i?terrain[i-1]:stack.find(s=>s.id==="Base_Plate");
+        const support=stack.find(s=>s.id===part.seat);
         if(!support||fabArea(fabMinus(part.shape,support.shape))*mm*mm>1e-5)unsupported++;
       }
       if(misaligned)errors.push(misaligned+" layers extend beyond their support.");
@@ -7071,45 +7620,117 @@ const earTriangles=earTrianglesFactory();
       let totalArea=0,paths=0;
       for(const s of sheets){
         const check=checkCAD(s,o.tolerance);
-        if(s.paths.some(p=>p.points.some(([x,y])=>Math.max(Math.abs(x),Math.abs(y))>span/2+1e-5)))
+        if(!s.local&&s.paths.some(p=>p.points.some(([x,y])=>Math.max(Math.abs(x),Math.abs(y))>span/2+1e-5)))
           errors.push(s.id+" profile outside site frame");
         const area=cadRound(fabArea(s.shape)*mm*mm);
-        const next=terrain[terrain.indexOf(s)+1];
+        const next=terrain.includes(s)?terrain[terrain.indexOf(s)+1]:null;
         const passes=new Set();
+        const reject=new Set();
         for(const path of s.paths){
           for(let j=0;j<path.points.length-(path.closed?0:1);j++){
             const key=cadEdge(path.points[j],path.points[(j+1)%path.points.length]);
-            if(passes.has(key))errors.push(s.id+" repeated pass");
+            if(passes.has(key)){if(!path.closed)reject.add(path);else errors.push(s.id+" repeated pass");}
             passes.add(key);
           }
           if(path.layer==="Cut")continue;
           const [a,b]=path.points;
           for(const f of [.1,.5,.9]){
             const x=(a[0]+f*(b[0]-a[0]))/mm,y=-(a[1]+f*(b[1]-a[1]))/mm;
-            if(!fabInside(s.shape,x,y)){outside++;break;}
-            if(path.layer!=="Registration"&&next&&fabInside(next.shape,x,y)){hidden++;break;}
+            if(!fabInside(s.shape,x,y)){
+              if(!path.closed&&fabRings(s.shape).some(r=>projectToBoundary([x,y],r).distance*mm<.00001))reject.add(path);
+              else outside++;
+              break;
+            }
+            if(path.layer!=="Registration"&&next&&fabInside(next.shape,x,y)){
+              if(fabRings(next.shape).some(r=>projectToBoundary([x,y],r).distance*mm<.00001))reject.add(path);
+              else hidden++;
+              break;
+            }
           }
         }
+        if(reject.size){s.paths=s.paths.filter(p=>!reject.has(p));duplicateMarks+=reject.size;}
         checks.push({id:s.id,thicknessMm:s.thickness,levelM:s.z,components:s.shape.length,areaMm2:area,...check});
         totalArea+=area;paths+=s.paths.length;
         errors.push(...check.errors.map(v=>s.id+" "+v));
         warnings.push(...check.warnings.map(v=>s.id+" "+v.replace("smallProfiles","narrow profiles")));
       }
+      if(duplicateMarks)warnings.push(duplicateMarks+" duplicate or cut-coincident marks excluded at tool precision.");
       if(outside||hidden)errors.push("Review engraving locations. Outside "+outside+", covered "+hidden);
       if(o.annotations)warnings.push("Assembly marks appear on the guide and layout only. Disable Assembly before machining.");
-      const perSheet=Math.floor((o.width+4)/(span+4))*Math.floor((o.length+4)/(span+4));
-      if(!perSheet)warnings.push("Model frame exceeds stock. Select larger stock or a smaller model before cutting.");
-      const sizes=[...new Set(sheets.map(s=>s.thickness))];
-      const material=sizes.map(t=>({thicknessMm:t,blanks:sheets.filter(s=>s.thickness===t).length,
-        sheets:perSheet?Math.ceil(sheets.filter(s=>s.thickness===t).length/perSheet):null}));
-      const report={version:"1.4.1",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(o.base+terrain.length*o.stock)],
-        heightBasis:"Terrain including foundation. Separate building plies excluded.",settings:o,datumM:datum,intervalM:interval,
-        terrainLayers:terrain.length,grid:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
-        rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material,paths,loose,misaligned,unsupported,
+      const height=Math.max(...stack.map(s=>s.bottom+s.thickness));
+      const report={version:"1.4.1",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(height)],
+        heightBasis:"Site stack including foundations, excluding separate components.",settings:o,datumM:datum,intervalM:interval,
+        verticalFactors:plan.factors,depths:plan.depths,cachedSections:plan.hits,padding:plan.padding,
+        terrainLayers:terrain.length,grid:o.mode==="flat"?0:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
+        rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material:[],paths,loose,misaligned,unsupported,
         engravingSamplesOutside:outside,engravingSamplesHidden:hidden,smallMarks,checks,reference:master.reference,
-        sourceCounts:master.sourceCounts,credits:master.credits,warnings:[...new Set(warnings)],errors:[...new Set(errors)],
-        durationMs:Math.round(performance.now()-start)};
-      return {sheets,terrain,stack,inserts,parts,report,schedule,span,o};
+        sourceCounts:master.sourceCounts,credits:master.credits,warnings,errors};
+      const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm};
+      prepareStock(job,progress);
+      report.warnings=[...new Set(warnings)];report.errors=[...new Set(errors)];
+      report.durationMs=Math.round(performance.now()-start);
+      return job;
+    }
+    /*fab-end*/
+    // The worker reads only the compiled program. Imported project strings,
+    // locations and manufacturing settings are always structured messages.
+    const workshopSource=document.currentScript?.textContent||"";
+    function workshopCode(){
+      const between=(a,b)=>workshopSource.split(a)[1].split(b)[0];
+      return [
+        '"use strict";',between("/*clip-start*/","/*clip-end*/"),
+        'const polygonEngine=('+polygonEngineFactory.toString()+')();',
+        'let state,cachedContours,master,job;',
+        'const presentationLayers=()=>state.layers,sourceCredits=()=>state.credits.slice();',
+        'const getUnifiedRoadSurfaces=()=>{throw Error("Transport union failed. Check the source geometry.")};',
+        ...[clamp,signedPolyArea,ensureCCW,pointInPoly,projectToBoundary,canopyRing,makeSiteIndex,masterSite,
+          cadTransport,checkCAD,getMetersPerSlab,siteTerrainMesh,sampleTerrainM,clipPolyToTerrainGrid,
+          clipPolygonToConvex,buildClipPolygon,repairSiteRing,polygonParts,isSimpleRing].map(f=>f.toString()),
+        ...Object.entries({cadRound,cadKey,cadEdge,cadSitePlate,cadFace,faceBounds}).map(([k,f])=>"const "+k+"="+f+";"),
+        between("/*fab-start*/","/*fab-end*/"),
+        'self.onmessage='+workshopMessage.toString()+';'
+      ].join("\n");
+    }
+    function workshopMessage({data}){
+      const progress=message=>self.postMessage({message});
+      try{
+        if(data.site){
+          state=data.site;cachedContours=data.site.contours;master=null;
+          progress("Preparing mapped boundaries");master=masterSite();
+        }
+        if(!master)throw Error("Refresh the site and try again.");
+        job=fabricate(data.o,master,progress);
+        self.postMessage({job});
+      }catch(e){self.postMessage({error:e.message||String(e)});}
+    }
+    function fabricationSession(){
+      let worker,signature,abort;
+      const close=()=>{
+        worker?.terminate();worker=null;signature=null;
+        abort?.(new Error("Calculation cancelled."));abort=null;
+      };
+      function run(o,key,progress){
+        if(abort)close();
+        return new Promise((resolve,reject)=>{
+          if(!worker){
+            const url=URL.createObjectURL(new Blob([workshopCode()],{type:"text/javascript"}));
+            try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
+          }
+          abort=reject;
+          worker.onerror=e=>{abort=null;close();reject(Error(e.message||"Worker failed. Recalculate from the saved settings."));};
+          worker.onmessage=({data})=>{
+            if(data.message)return progress(data.message);
+            abort=null;
+            if(data.error){signature=null;reject(Error(data.error));}
+            else{signature=key;resolve(data.job);}
+          };
+          const {siteRadiusM,siteClipShape,geoLat,geoLon,terrain}=state;
+          const site=key===signature?null:{siteRadiusM,siteClipShape,geoLat,geoLon,terrain,
+            layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
+          worker.postMessage({site,o});
+        });
+      }
+      return {run,close};
     }
     // Stacked model serializers. SVG uses the exact stock coordinates with
     // only the SVG Y reversal. No printer or viewport transform is involved.

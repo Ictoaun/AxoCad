@@ -1,3 +1,4 @@
+    /*fab-start*/
     // XY is still in slab coordinates here. Integer offsets let openings
     // contract as outer rings expand, including islands in negative space.
     const profileGrid=1e7;
@@ -118,4 +119,17 @@
         if(!changed.size)break;
       }
       return tris;
+    }
+
+    function cleanCutProfile(m,mm,warnings){
+      // Numeric repair only. A boolean result can fold back on itself within
+      // a fraction of a micron along two nearly identical source segments.
+      const scale=Math.max(1e6,Math.round(mm*1e5));
+      const weld=shape=>shape.map(poly=>poly.map(r=>{
+        const path=clipPaths([[r]],scale)[0];
+        return ClipperLib.Clipper.CleanPolygon(path,3).map(q=>[q.X/scale,q.Y/scale]);
+      }).filter((r,i)=>i===0||r.length>=3)).filter(p=>p[0].length>=3);
+      const cleaned=weld(profileOp(1,weld(m),[],scale));
+      if(cleaned.flat().length!==m.flat().length)warnings.push("Resolved collapsed or touching paths within the tool coordinate grid. Compare small details with the master plan.");
+      return cleaned;
     }
