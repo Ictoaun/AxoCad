@@ -51,14 +51,14 @@
           </section>
           <section data-stage="plates" hidden>
             <h3>Layers &amp; materials</h3>
-            <p class="hint">Bottom to top. Select a number to inspect the part. Edit stock directly or use Details for colour, splitting and bulk changes.</p>
-            <div id="fab-table"></div>
+            <p class="hint">Select a numbered layer or component to inspect it. Edit several rows together or use Details for colour, stock size and group changes.</p>
+            <div id="fab-plate-tools"></div><div id="fab-table"></div>
           </section>
           <section data-stage="sheets" hidden>
             <h3>Cutting sheets</h3>
-            <p class="hint">Stock sizes are in millimetres. Tiling divides the site without changing its scale.</p>
+            <p class="hint">Set the default stock size. Select a nested sheet and use Stock to change its material or dimensions.</p>
             <div id="fab-stock-settings"></div>
-            <div id="fab-stock-list"></div>
+            <div id="fab-sheet-tools"></div><div id="fab-stock-list"></div>
           </section>
           <section data-stage="export" hidden>
             <h3>Export &amp; checks</h3>
@@ -93,7 +93,7 @@
             </div>
             <div class="studio-pick">
               <label id="fab-slice" hidden>Section position<input type="range" id="fab-section" min="-49" max="49" value="0"></label>
-              <div class="row"><select id="fab-select" aria-label="Preview or export"></select><button id="fab-edit">Details</button></div>
+              <div class="row"><button id="fab-prev-item" aria-label="Previous item">‹</button><select id="fab-select" aria-label="Preview or export"></select><button id="fab-next-item" aria-label="Next item">›</button><button id="fab-edit">Details</button></div>
               <p class="hint" id="fab-caption"></p>
             </div>
           </div>

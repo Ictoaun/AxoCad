@@ -736,6 +736,13 @@
       .studio-head {display:flex}
       .step-nav {flex:1}
     }
+    .studio-filter {display:flex;gap:6px;margin:10px 0}
+    .studio-filter input {flex:1;min-width:0}
+    #fab-controls .studio-filter select {width:29%;padding-inline:4px}
+    .studio .sheet-buttons {grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));max-height:260px;overflow:auto;padding:2px}
+    .studio .sheet-buttons button {white-space:normal;overflow-wrap:anywhere;font-size:11px}
+    .studio #fab-select {min-width:0}
+    #fab-prev-item,#fab-next-item {font-size:17px;padding:4px 9px}
 </style>
 </head>
 <body>
@@ -776,14 +783,14 @@
           </section>
           <section data-stage="plates" hidden>
             <h3>Layers &amp; materials</h3>
-            <p class="hint">Bottom to top. Select a number to inspect the part. Edit stock directly or use Details for colour, splitting and bulk changes.</p>
-            <div id="fab-table"></div>
+            <p class="hint">Select a numbered layer or component to inspect it. Edit several rows together or use Details for colour, stock size and group changes.</p>
+            <div id="fab-plate-tools"></div><div id="fab-table"></div>
           </section>
           <section data-stage="sheets" hidden>
             <h3>Cutting sheets</h3>
-            <p class="hint">Stock sizes are in millimetres. Tiling divides the site without changing its scale.</p>
+            <p class="hint">Set the default stock size. Select a nested sheet and use Stock to change its material or dimensions.</p>
             <div id="fab-stock-settings"></div>
-            <div id="fab-stock-list"></div>
+            <div id="fab-sheet-tools"></div><div id="fab-stock-list"></div>
           </section>
           <section data-stage="export" hidden>
             <h3>Export &amp; checks</h3>
@@ -818,7 +825,7 @@
             </div>
             <div class="studio-pick">
               <label id="fab-slice" hidden>Section position<input type="range" id="fab-section" min="-49" max="49" value="0"></label>
-              <div class="row"><select id="fab-select" aria-label="Preview or export"></select><button id="fab-edit">Details</button></div>
+              <div class="row"><button id="fab-prev-item" aria-label="Previous item">‹</button><select id="fab-select" aria-label="Preview or export"></select><button id="fab-next-item" aria-label="Next item">›</button><button id="fab-edit">Details</button></div>
               <p class="hint" id="fab-caption"></p>
             </div>
           </div>
@@ -7023,7 +7030,7 @@ const earTriangles=earTrianglesFactory();
       if(cleaned.flat().length!==m.flat().length)warnings.push("Resolved collapsed or touching paths within the tool coordinate grid. Compare small details with the master plan.");
       return cleaned;
     }
-    const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,baseCount:1,vertical:1,datum:null,
+    const fabDefaults={scale:500,stock:3,width:1000,length:700,sheetStock:{},base:3,baseCount:1,vertical:1,datum:null,
       mode:"auto",count:8,interval:2,levels:"",plies:"",reserve:0,contours:false,
       treatment:"engrave",depth:3,bed:0,bank:"none",upper:2,lower:2,upperWidth:1,lowerWidth:1,
       bankLines:false,insertStock:0,transparent:true,cutBase:false,waterLine:true,
@@ -7052,6 +7059,31 @@ const earTriangles=earTrianglesFactory();
       return data;
     }
 
+    function activeFabricationOptions(settings){
+      const o={...fabDefaults,...settings};
+      const reset=(inactive,...keys)=>{if(inactive)for(const key of keys)o[key]=fabDefaults[key];};
+      reset(!o.base,"baseCount","cutBase");
+      reset(!o.pin,"pinGap");
+      reset(o.mode!=="flat","reserve");
+      reset(o.mode!=="count","count");
+      reset(o.mode!=="interval","interval");
+      reset(!["auto","custom"].includes(o.mode),"vertical");
+      reset(o.frame==="off","frameStock","frameCount","border","gap");
+      reset(o.tile!=="grid","rows","cols","avoidSeams");
+      reset(o.tile!=="size","tileWidth","tileLength");
+      reset(o.tile==="off","seamX","seamY","joint","jointGap");
+      reset(o.frame==="tiles"||o.tile==="off","stagger");
+      reset(o.joint==="straight","tab");
+      reset(!o.bridges,"deck","bridgeStyle");
+      reset(o.bridgeStyle!=="piers","pier");
+      reset(["piers","deck"].includes(o.bridgeStyle),"rail");
+      reset(!["parts","stacked"].includes(o.buildings),"buildingStock");
+      reset(!["insert","recess"].includes(o.treatment),"bank","bed","depth","bankLines");
+      reset(o.treatment!=="insert","insertStock");
+      reset(!["above","both"].includes(o.bank),"upper","upperWidth");
+      reset(!["below","both"].includes(o.bank),"lower","lowerWidth");
+      return o;
+    }
     function checkFabricationInput(o){
       for(const k of ["scale","stock","width","length","vertical","tolerance","interval","depth","frameStock","buildingStock","deck","rail","pier","border","tab","tileWidth","tileLength"])
         if(!Number.isFinite(o[k])||o[k]<=0)throw Error("Enter a positive value for "+k);
@@ -7357,6 +7389,17 @@ const earTriangles=earTrianglesFactory();
         return tool;
       };
       function register(s){
+        // Sheet numbers move when nesting changes. Follow the actual pieces,
+        // invalidating assignments if the plate spec or subdivision changes.
+        s.stockKey=JSON.stringify([s.material,s.colour,s.thickness,s.width,s.length,s.kerf,s.rotation,
+          s.parent||null,stockBounds(s.nominal),cadRound(fabArea(s.nominal))]);
+        const spec=o.sheetStock?.[s.id];
+        if(spec?.key===s.stockKey){
+          const {material,colour,width,length}=spec;
+          if(typeof material!=="string"||!material.trim()||!/^#[0-9a-f]{6}$/i.test(colour)||
+            ![width,length].every(v=>Number.isFinite(v)&&v>0))throw Error("Invalid cutting sheet for "+s.id);
+          Object.assign(s,{material,colour,width,length});
+        }else if(spec)note("Some sheet assignments no longer match the parts. Check the stock schedule.");
         pieces.push(s);
         const key=JSON.stringify([s.material,s.thickness,s.width,s.length,s.rotation,s.kerf]);
         if(!stock.has(key))stock.set(key,[]);
@@ -7417,8 +7460,8 @@ const earTriangles=earTrianglesFactory();
       r.tileCount=tiles.length;
       r.physicalPaths=pieces.reduce((a,s)=>a+s.paths.length,0);
       r.profileCount=sheets.length;
-      r.physicalPlates=sheets.map(s=>({id:s.id,position:s.number,material:s.material,thicknessMm:s.thickness,bottomMm:s.bottom,kerfMm:s.kerf}));
-      r.tileProfiles=tiles.map(t=>({id:t.id,plate:t.parent,areaMm2:fabArea(t.nominal),boundsMm:stockBounds(t.nominal)}));
+      r.physicalPlates=sheets.map(s=>({id:s.id,position:s.number,material:s.material,colour:s.colour,thicknessMm:s.thickness,bottomMm:s.bottom,kerfMm:s.kerf}));
+      r.tileProfiles=tiles.map(t=>({id:t.id,plate:t.parent,material:t.material,colour:t.colour,thicknessMm:t.thickness,areaMm2:fabArea(t.nominal),boundsMm:stockBounds(t.nominal)}));
       r.assembledHeightMm=sheets.reduce((h,s)=>Math.max(h,s.bottom+s.thickness),0);
       let baseline=0,area=0,used=0,offcut=0;
       for(const group of stock.values()){
@@ -7427,7 +7470,7 @@ const earTriangles=earTrianglesFactory();
         const a=packStock(group,o,"grid");
         const b=o.nest==="grid"?a:packStock(group,o,o.nest);
         const pages=b.length>a.length&&a.length?a:b;
-        const m={material,thicknessMm:thickness,width,length,blanks:group.length,sheets:pages.length,baseline:a.length};
+        const m={material,colours:[...new Set(group.map(s=>s.colour))],thicknessMm:thickness,width,length,blanks:group.length,sheets:pages.length,baseline:a.length};
         r.material.push(m);
         if(!pages.length){
           note(material+" "+thickness+" mm exceeds stock or margins. No layouts for this group. Tile it or increase stock.");
@@ -7494,7 +7537,7 @@ const earTriangles=earTrianglesFactory();
               if(best&&score>=best.score)continue;
               const move=([a,c])=>[l+(angle===90?v-c:angle===180?u-a:angle===270?c-y:a-x),
                 b+(angle===90?a-x:angle===180?v-c:angle===270?u-a:c-y)].map(cadRound);
-              const obj={id:s.id,angle,box:[l,b,R,T],centreMm:[(l+R)/2,(b+T)/2],score,j,move};
+              const obj={id:s.id,colour:s.colour,stockKey:s.stockKey,angle,box:[l,b,R,T],centreMm:[(l+R)/2,(b+T)/2],score,j,move};
               if(o.reuse&&strategy!=="grid")obj.shape=mapProfile(s.nominal,move);
               if(!shelf&&items.some(it=>packingConflict(obj,it,space,o.reuse&&strategy!=="grid")))continue;
               best=obj;
@@ -7696,11 +7739,7 @@ const earTriangles=earTrianglesFactory();
     }
 
     function fabricate(settings={},master=masterSite(),progress=()=>{}){
-      const start=performance.now(),o={...fabDefaults,...settings};
-      // Preserve the user's inactive controls in their project. Hidden depth
-      // and bank controls must never change a flush surface or an open cut.
-      if(!["insert","recess"].includes(o.treatment))Object.assign(o,{bank:"none",bed:0,bankLines:false});
-      if(o.mode!=="flat")o.reserve=0;
+      const start=performance.now(),o=activeFabricationOptions(settings);
       checkFabricationInput(o);
       const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weights[i]||o.weight]);
       const plan=stackPlan(o,master,warnings,progress);
@@ -8000,6 +8039,7 @@ const earTriangles=earTrianglesFactory();
       try{
         if(data.packageName){
           if(!job)throw Error("Recalculate before exporting.");
+          if(data.o)job.o.includeDWG=job.report.settings.includeDWG=data.o.includeDWG;
           progress("Encoding profiles and assembly guide");
           const bytes=fabPackage(job,data.packageName,data.extra);
           self.postMessage({bytes},[bytes.buffer]);return;
@@ -8040,7 +8080,7 @@ const earTriangles=earTrianglesFactory();
           worker.postMessage({site,o,packageName,extra});
         });
       }
-      return {run,close,pack:(name,extra,progress)=>run(null,signature,progress,name,extra)};
+      return {run,close,pack:(name,extra,progress,options=null)=>run(options,signature,progress,name,extra)};
     }
     /*serial-start*/
     // Stacked model serializers. SVG uses the exact stock coordinates with
@@ -8184,9 +8224,9 @@ const earTriangles=earTrianglesFactory();
       const stock=[];
       for(const s of job.layouts){
         put("Layouts/"+s.id+".dxf",planDXF(s));put("Layouts/"+s.id+".svg",profileSVG(s,job.span));
-        for(const item of s.items)stock.push([s.id,s.material,s.thickness,s.width,s.length,item.id,...item.centreMm,item.angle]);
+        for(const item of s.items)stock.push([s.id,s.material,s.thickness,s.width,s.length,item.id,...item.centreMm,item.angle,item.colour]);
       }
-      put("Layouts/Placement.csv",csv([["sheet","material","stock_mm","width","length","profile","centre_x_mm","centre_y_mm","rotation_ccw"],...stock]));
+      put("Layouts/Placement.csv",csv([["sheet","material","stock_mm","width","length","profile","centre_x_mm","centre_y_mm","rotation_ccw","colour"],...stock]));
       put("Layouts/Utilisation.csv",csv([["sheet","material","stock_mm2","used_mm2","waste_mm2","largest_edge","strip_mm2"],...job.layouts.map(s=>[s.id,s.material,s.width*s.length,s.area,s.width*s.length-s.area,s.offcut.side,s.offcut.area])]));
       put(name+"_All.dxf",planDXF(combinedDrawing(job)));
       put(name+"_Assembly_Guide.pdf",guidePDF(job,name));
@@ -8213,7 +8253,8 @@ const earTriangles=earTrianglesFactory();
       const single=[...sheets,...tiles,...layouts].find(s=>s.id===id);
       const explode=id==="explode",cut=id==="section"||id==="water";
       const size=Math.max(...r.framedMm,span),gap=explode?size*.105:0;
-      const rows=single?[single]:sheets.filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
+      const divided=new Set(tiles.map(t=>t.parent));
+      const rows=single?[single]:[...sheets.filter(s=>!divided.has(s.id)),...tiles].filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
       const baseLevel=s=>s.role==="Insert"?s.bottom+.00001:s.bottom;
       const body=[];
       const line=(p,close=true)=>"M"+p.map(q=>q.map(k=>+k.toFixed(4)).join(",")).join("L")+(close?"Z":"");
@@ -8225,7 +8266,10 @@ const earTriangles=earTrianglesFactory();
         const k=Math.max(c-a,d-b),pad=.04*k;stroke=k/950;
         view=[a-pad,-d-pad,c-a+pad*2,d-b+pad*2];
         if(single.items)body.push('<rect width="'+c+'" height="'+d+'" y="'+(-d)+'" fill="#fff" stroke="#94a3b8"/>');
-        body.push('<path d="'+single.paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(single)+'/>');
+        for(const piece of single.items||[single]){
+          const paths=single.items?single.paths.slice(piece.pathStart,piece.pathEnd):single.paths;
+          body.push('<path d="'+paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(piece)+'/>' );
+        }
         for(const [op,ink] of [["Engrave","#435352"],["Score","#ae6038"],["Registration","#a54487"]])
           body.push('<path fill="none" d="'+single.paths.filter(p=>p.layer===op).map(plotPath).join("")+'" stroke="'+ink+'"/>');
       }else if(cut){
@@ -8287,7 +8331,7 @@ const earTriangles=earTrianglesFactory();
       minimal:{mode:"flat",scale:1000,stock:1,base:0},
       urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,parking:-1},bridges:true},
       river:{mode:"flat",scale:2500,stock:1,base:3,depth:4,bed:3,bank:"both",treatment:"insert",insertStock:1,
-        relief:{road:-1,footpath:-1},bridges:true,width:800,length:600},
+        relief:{road:-1,footpath:-1},bridges:true},
       terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"},
       exhibition:{mode:"count",count:6,stock:2,base:3,frame:"site",scale:2500,tile:"grid",registration:true}
     };
@@ -8331,12 +8375,12 @@ const earTriangles=earTrianglesFactory();
       const fields=(g,rows,show)=>{for(const [k,label] of Object.entries(rows))field(g,k,label,null,show);};
       let g=group();
       field(g,"mode","Terrain",{flat:"Flat ground",auto:"Follow terrain · stock thickness",count:"Choose layer count",interval:"Contour interval",levels:"Select elevations",custom:"Custom ply stack"},null,true);
-      fields(g,{scale:"Scale  1 to",span:"Site width (mm)",stock:"Layer thickness (mm)",base:"Base (mm) · 0 off"});
+      fields(g,{scale:"Scale (1 to)",span:"Site width (mm)",stock:"Layer thickness (mm)",base:"Base (mm) · 0 off"});
 
       field(g,"count","Terrain layers",null,d=>d.mode==="count");
       field(g,"interval","Interval · m",null,d=>d.mode==="interval");
       field(g,"levels","Levels · metres, ascending",null,d=>d.mode==="levels",true).placeholder="0, 2, 5, 8";
-      field(g,"plies","Thicknesses · bottom to top",null,d=>d.mode==="custom",true).placeholder="1, 2, 1";
+      field(g,"plies","Ply mm · bottom to top",null,d=>d.mode==="custom",true).placeholder="1, 2, 1";
       field(g,"datum","Datum · m",null,d=>d.mode!=="flat").placeholder="Site minimum";
       field(g,"vertical","Vertical factor",null,d=>["auto","custom"].includes(d.mode));
       const estimate=document.createElement("p");estimate.className="hint";estimate.id="fab-estimate";
@@ -8351,10 +8395,10 @@ const earTriangles=earTrianglesFactory();
         const c=field(g,"trace-"+k,"Engrave",null,d=>!d.relief[k]&&d.engrave);
         c.type="checkbox";c.parentElement.className="chk-row";c.parentElement.prepend(c);
       }
-      g=group("Water & bank profile","Depths are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
+      g=group("Water & bank profile","Depths in mm are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
       const pocket=d=>["insert","recess"].includes(d.treatment);
       field(g,"treatment","Water",{engrave:"Engrave",flush:"Flush",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
-      field(g,"depth","Surface drop",null,pocket);
+      field(g,"depth","Surface drop (mm)",null,pocket);
       field(g,"bankPreset","Bank preset",{custom:"Custom",natural:"Natural river",steep:"Steep bank",shallow:"Shallow",canal:"Canal",wall:"Retaining wall",lake:"Lake / pond",coast:"Coast",beach:"Beach"},pocket);
       field(g,"bank","Steps",{none:"Vertical",above:"Above water",below:"Below water",both:"Both"},pocket);
       fields(g,{upper:"Upper steps",upperWidth:"Run per step"},d=>pocket(d)&&["both","above"].includes(d.bank));
@@ -8363,7 +8407,7 @@ const earTriangles=earTrianglesFactory();
       fields(g,{insertStock:"Insert · 0 = ply",transparent:"Clear insert"},d=>d.treatment==="insert");
       fields(g,{waterLine:"Water outline"},d=>d.treatment!=="flush");
       field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0,true);
-      g=group("Buildings & bridges","Bridge designs represent the mapped span. Dry fit supports and trim to bearing height. Block mode schedules full-height blanks.");
+      g=group("Buildings & bridges","Dimensions in mm. Bridge designs represent the mapped span. Dry fit supports and trim to bearing height. Block mode schedules full-height blanks.");
       field(g,"buildings","Buildings",{engrave:"Engrave",score:"Score",cut:"Cut sockets",parts:"One ply",blocks:"Block blanks",stacked:"Stacked massing",omit:"Omit"});
       fields(g,{buildingStock:"Building ply"},d=>["stacked","parts"].includes(d.buildings));
       field(g,"buildingGuide","Trace seats",null,d=>["parts","blocks","stacked"].includes(d.buildings));
@@ -8375,8 +8419,8 @@ const earTriangles=earTrianglesFactory();
       field(g,"pier","Pier stock",null,d=>bridge(d)&&d.bridgeStyle==="piers");
       destination=el("stock-settings");
       g=group();
-      fields(g,{width:"Sheet width (mm)",length:"Sheet length (mm)"});
-      g=group("Tiles & framing","Seams divide the site at the original scale. Shifts move the grid east and north and can create partial tiles. Auto shift checks buildings and decks on unshifted axes. An external frame adds to the finished size.");
+      fields(g,{width:"Sheet width (mm)",length:"Sheet height (mm)"});
+      g=group("Tiles & framing","Dimensions in mm. Seams divide the site at the original scale. Shifts move the grid east and north and can create partial tiles. Auto shift checks buildings and decks on unshifted axes. An external frame adds to the finished size.");
       field(g,"tile","Subdivision",{off:"Single site",auto:"Fit stock",grid:"Rows / columns",size:"Tile size"});
       const tiled=d=>d.tile!=="off";
       fields(g,{tileWidth:"Width",tileLength:"Length"},d=>d.tile==="size");
@@ -8388,12 +8432,12 @@ const earTriangles=earTrianglesFactory();
       field(g,"tab","Tab depth",null,d=>tiled(d)&&d.joint!=="straight");
       field(g,"frame","Perimeter",{off:"No frame",site:"Site frame",tiles:"Tile frames"});
       fields(g,{border:"Border width",frameStock:"Frame ply",frameCount:"Frame layers",gap:"Inside gap"},d=>d.frame!=="off");
-      g=group("Stock & nesting","Sheet sizes are per material. Kerf is the measured full cut width. Use zero when your cutter compensates. Plate settings appear after calculation.");
+      g=group("Stock & nesting","All dimensions in mm. Sheet sizes are per material. Kerf is the measured full cut width. Use zero when your cutter compensates. Plate settings appear after calculation.");
       fields(g,{spacing:"Part spacing",margin:"Edge margin",kerf:"Kerf",tolerance:"Min. detail",toleranceStock:"Ply variation ±"});
       field(g,"rotation","Grain / rotation",{0:"Lock",90:"Quarter turns",180:"Half turns"});
       field(g,"nest","Priority",{waste:"Sheet count",offcut:"Save offcut",travel:"Short travel",assembly:"Assembly order",grid:"Unoptimised"});
       field(g,"reuse","Use cutouts",null,d=>d.nest!=="grid");
-      g=group("Registration & pens","Pilots are concealed under the next layer. Registration traces and assembly markers use separate operations.");
+      g=group("Registration & pens","Dimensions in mm. Pilots are concealed under the next layer. Registration traces and assembly markers use separate operations.");
       fields(g,{pin:"Pilot Ø · 0 off",pinGap:"Hole clearance",registration:"Placement",annotations:"Layout marks"});
       fabOps.forEach((op,i)=>{
         field(g,"pen"+i,op,{1:"Red",2:"Yellow",3:"Green",4:"Cyan",5:"Blue",6:"Magenta",7:"Black"});
@@ -8434,6 +8478,8 @@ const earTriangles=earTrianglesFactory();
         const info=o.mode==="flat"?"Keep terrain flat and adjust roads or water below.":!dem?"Load elevations in Analysis → Terrain or choose Flat ground.":
           "DEM "+t.minM.toFixed(2)+" to "+t.maxM.toFixed(2)+" m. "+(o.mode==="count"?"About "+((t.maxM-(o.datum??t.minM))/o.count).toFixed(2)+" m per level.":o.mode==="auto"?(o.stock*o.scale/1000/o.vertical).toFixed(3)+" m per default ply.":"Review vertical scale after calculation.");
         el("estimate").textContent=info+(o.mode!=="flat"&&o.treatment==="insert"?" Terrain insert tops sit one insert thickness above the cut floor.":"");
+        const materials=[...new Set([...Object.values(fabMaterials).map(v=>v[0]),...Object.keys(o.library)])];
+        el("materials").replaceChildren(...materials.map(v=>new Option(v,v)));
         state.fabrication=structuredClone(o);
       }
       let timer,step="model",lastView="plan",tablePage=0;
@@ -8459,6 +8505,7 @@ const earTriangles=earTrianglesFactory();
         }
         el("preset").value=preset;
         tablePage=0;lastView="plan";
+        for(const m of managers){m.filter.value="";m.order.selectedIndex=0;m.scope.selectedIndex=0;}
         synchronise();queuePreview();
       }
       function queuePreview(){
@@ -8486,8 +8533,8 @@ const earTriangles=earTrianglesFactory();
         try{
           if(!value)return set(fabricationPresets.minimal,"minimal");
           const d={...fabDefaults,...value};
-          checkFabricationInput(d);
-          for(const k of ["marks","materials","overrides","adjust","library","relief"])if(!d[k]||typeof d[k]!=="object")throw Error();
+          checkFabricationInput(activeFabricationOptions(d));
+          for(const k of ["sheetStock","marks","materials","overrides","adjust","library","relief"])if(!d[k]||typeof d[k]!=="object")throw Error();
           if(!Array.isArray(d.colours)||!Array.isArray(d.weights))throw Error();
           set(d);
         }catch{set(fabricationPresets.minimal,"minimal");status.textContent="Invalid fabrication settings. Defaults restored.";}
@@ -8547,10 +8594,10 @@ const earTriangles=earTrianglesFactory();
         for(const button of card.querySelectorAll("[data-view]"))button.setAttribute("aria-pressed",button.dataset.view===id);
         for(const row of card.querySelectorAll("[data-item]"))row.setAttribute("aria-pressed",row.dataset.item===id);
         el("edit").disabled=!s;
-        el("edit").textContent=s?.items?"Adjust parts":"Details";
+        el("edit").textContent=s?.items?"Stock":"Details";
         el("caption").textContent=s?(s.name||s.id)+" · "+s.material+" · "+s.thickness+" mm · "+s.width+" × "+s.length+" stock"+(s.items?" · "+(s.area*100/s.width/s.length).toFixed(1)+"% used":" · z "+s.bottom+" mm"+(s.z!=null?" · "+s.z.toFixed(2)+" m DEM":"")):
           ({water:"Water profile · adjust the section position to cross a river or lake.",section:"Section at physical scale · south to north.",explode:"Exploded view · vertical spacing is for clarity.",plan:"Assembled model · visible site layers at 1:"+job.o.scale})[id];
-        gate();
+        updateArrows();gate();
       }
       el("section").oninput=preview;
       el("accept").onchange=gate;
@@ -8565,11 +8612,11 @@ const earTriangles=earTrianglesFactory();
         box.hidden=false;
         const plate=s.tile?job.sheets.find(p=>p.id===s.parent):s;
         editPlate(box,plate.original?job.sheets.find(p=>p.id===plate.original):plate,draft,()=>{
-          el("preset").value="custom";synchronise();build(s.id);
+          el("preset").value="custom";synchronise();build(s.id,s.items?.[0]?.id);
         });
         box.scrollIntoView({block:"nearest"});
       };
-      const build=async(reselect="plan")=>{
+      const build=async(reselect="plan",piece=null)=>{
         if(busy){
           stop();status.textContent="Cancelled. Settings kept.";
           el("empty").querySelector("p").textContent="Use Update preview to try again.";return;
@@ -8594,7 +8641,8 @@ const earTriangles=earTrianglesFactory();
             for(const s of group)opts.append(new Option((s.number?s.number+" · ":"")+(s.tile?s.id:s.name||s.id)+" · "+s.thickness+" mm",s.id));
             select.append(opts);
           }
-          select.value=reselect;if(!select.value)select.value="plan";
+          select.value=piece?job.layouts.find(p=>p.items.some(i=>i.id===piece))?.id:reselect;
+          if(!select.value)select.value=step==="sheets"&&job.layouts.length?job.layouts[0].id:"plan";
           result.hidden=false;el("empty").hidden=true;el("checks").hidden=false;el("wait").hidden=true;
           el("next").disabled=false;drawTable();drawStock();preview();
         }catch(e){
@@ -8621,8 +8669,8 @@ const earTriangles=earTrianglesFactory();
         el("next").textContent="Next · "+({model:"Layers",plates:"Sheets",sheets:"Export"})[step]+" →";
         el("wait").hidden=!!job||!["plates","export"].includes(step);
         if(!job)return;
-        if(step==="sheets"&&job.layouts.length)choose(job.layouts[0].id);
-        if(step==="plates"&&!selection())choose("explode");
+        if(step==="sheets"&&job.layouts.length)choose((stock.list()[0]||job.layouts[0]).id);
+        if(step==="plates"&&(!selection()||selection().items))choose("explode");
         if(step==="model"&&selection())choose("plan");
       }
       el("next").onclick=()=>setStep(steps[steps.indexOf(step)+1]);
@@ -8644,8 +8692,8 @@ const earTriangles=earTrianglesFactory();
         }
         const blocked=r.errors.length,notice=r.warnings.length;
         status.dataset.state=blocked?"error":notice?"warn":"ok";
-        status.textContent=blocked?blocked+" errors · Review in Export":notice?notice+" warnings · Review in Export":"Checks complete";
-        el("issues").textContent=blocked+" errors · "+notice+" warnings";
+        status.textContent=blocked?blocked+(blocked===1?" error":" errors")+" · Review in Export":notice?notice+(notice===1?" warning":" warnings")+" · Review in Export":"Checks complete";
+        el("issues").textContent=blocked+(blocked===1?" error":" errors")+" · "+notice+(notice===1?" warning":" warnings");
         const notes=el("notes");notes.replaceChildren();
         for(const msg of r.errors)add(notes,"p",msg,"error-note");
         if(!p.complete)add(notes,"p","Incomplete layout. Increase stock size or tile oversized parts before cutting.","error-note");
@@ -8662,7 +8710,7 @@ const earTriangles=earTrianglesFactory();
         rows.hidden=!rows.childElementCount;
       }
       function clearPending(){
-        pending.clear();el("select").disabled=false;el("edit").disabled=false;
+        pending.clear();for(const m of managers)m.disable(false);el("select").disabled=false;el("edit").disabled=false;
         for(const btn of card.querySelectorAll("[data-step],[data-view],#fab-next"))btn.disabled=false;
       }
       function applyTable(){
@@ -8678,15 +8726,62 @@ const earTriangles=earTrianglesFactory();
           if(material.value.trim()!==s.material)next.material=material.value.trim();
           if(!thickness.disabled&&+thickness.value!==s.thickness)next.thickness=+thickness.value;
           draft.overrides[id]=next;
+          clearSheetAssignments(draft,id);
         }
         clearPending();el("preset").value="custom";synchronise();build(lastView);
       }
+      // Searching or changing the view never starts a geometry calculation.
+      function manager(key,items,draw){
+        const tools=add(el(key+"-tools"),"div","","studio-filter");
+        const filter=add(tools,"input",""),order=add(tools,"select",""),scope=add(tools,"select","");
+        filter.type="search";filter.id="fab-"+key+"-filter";
+        filter.placeholder=key==="sheet"?"Sheet, material or part":"Find a layer or part";
+        filter.setAttribute("aria-label",filter.placeholder);order.setAttribute("aria-label","Sort "+key+"s");
+        scope.setAttribute("aria-label","Show "+key+" group");
+        for(const [k,v] of Object.entries({number:"Number ↑",reverse:"Number ↓",material:"Material",thickness:"Thickness"}))order.add(new Option(v,k));
+        scope.add(new Option("Show all",""));
+        if(key==="plate")for(const [k,v] of Object.entries({layers:"Stack",parts:"Components",...Object.fromEntries(Object.keys(fabMaterials).map(k=>[k,k]))}))scope.add(new Option(v,k));
+        else scope.hidden=true;
+        function list(){
+          const q=filter.value.trim().toLowerCase(),g=scope.value;
+          const rows=items().filter(s=>{
+            const layer=["Terrain","Foundation","Frame"].includes(s.role);
+            if(g&&!(g==="layers"?layer:g==="parts"?!layer:s.role===g))return false;
+            return !q||[s.id,s.name,s.number,s.material,s.role,s.thickness,...(s.items||[]).map(p=>p.id)].join(" ").toLowerCase().includes(q);
+          });
+          if(order.value==="reverse")rows.reverse();
+          if(order.value==="material")rows.sort((a,b)=>a.material.localeCompare(b.material));
+          if(order.value==="thickness")rows.sort((a,b)=>a.thickness-b.thickness);
+          return rows;
+        }
+        filter.oninput=scope.onchange=order.onchange=()=>{
+          if(!job)return;
+          tablePage=0;draw();const rows=list();
+          if(rows.length)choose(rows[0].id);else updateArrows();
+        };
+        return {filter,order,scope,list,disable:v=>[filter,order,scope].forEach(n=>n.disabled=v)};
+      }
+      const plates=manager("plate",()=>job.sheets,drawTable),stock=manager("sheet",()=>job.layouts,drawStock);
+      const managers=[plates,stock];
+      function adjacent(){
+        const s=selection(),list=s?.items?stock.list():s?.tile?job.tiles:plates.list();
+        return {list,index:list.indexOf(s)};
+      }
+      function updateArrows(){
+        const {list,index}=adjacent();
+        for(const [k,d] of [["prev-item",-1],["next-item",1]]){
+          const b=el(k);b.hidden=index<0;b.disabled=pending.size>0||!list[index+d];
+          b.onclick=()=>{const item=list[index+d];if(!item)return;
+            if(!item.items&&!item.tile){tablePage=Math.floor((index+d)/32);drawTable();}
+            choose(item.id);};
+        }
+      }
       function drawTable(){
         const root=el("table");root.replaceChildren();
-        const pager=add(root,"div","","studio-heading"),size=32,total=job.sheets.length;
+        const pager=add(root,"div","","studio-heading"),size=32,rows=plates.list(),total=rows.length;
         tablePage=Math.min(tablePage,Math.max(0,Math.ceil(total/size)-1));
         const first=size*tablePage;
-        add(pager,"strong",total+" layers & parts");
+        add(pager,"strong",total+(total===1?" item":" items"));
         if(total>size){
           const actions=add(pager,"div","","row");
           for(const [title,delta] of [["Previous",-1],["Next",1]]){
@@ -8697,7 +8792,7 @@ const earTriangles=earTrianglesFactory();
         }
         const grid=add(root,"div","","plate-grid");
         for(const column of ["Part","Material","mm"])add(grid,"small",column);
-        for(const s of job.sheets.slice(first,first+size)){
+        for(const s of rows.slice(first,first+size)){
           const name=add(grid,"button",String(s.number).padStart(2,"0")+"  "+s.name);
           name.dataset.item=s.id;name.title=s.name+" · "+s.bottom+" mm above base";
           name.style.setProperty("--material",s.colour);name.onclick=()=>choose(s.id);
@@ -8706,13 +8801,13 @@ const earTriangles=earTrianglesFactory();
             input.setAttribute("aria-label",s.id+" "+title);input.title=s.name+" · "+title;return input;
           };
           const material=edit("text",s.material,"material"),thickness=edit("number",s.thickness,"thickness");
-          thickness.step="any";thickness.min="0.001";
+          material.setAttribute("list","fab-materials");thickness.step="any";thickness.min="0.001";
           if(s.original||s.split||s.role==="Terrain"&&draft.mode==="custom"){
             thickness.disabled=true;thickness.title=s.split?"Change total thickness in Details":"Edit the custom thickness list in Model";
           }
           material.disabled=!!s.original;
           material.oninput=thickness.oninput=()=>{
-            pending.set(s.id,{material,thickness,s});
+            pending.set(s.id,{material,thickness,s});for(const m of managers)m.disable(true);updateArrows();
             el("edit-area").hidden=true;
             for(const b of card.querySelectorAll("[data-step],[data-view],#fab-select,#fab-edit,#fab-next"))b.disabled=true;
             status.textContent="Layer edits pending";el("build").textContent="Apply changes";undo.hidden=false;
@@ -8724,18 +8819,22 @@ const earTriangles=earTrianglesFactory();
       function drawStock(){
         const root=el("stock-list"),r=job.report,p=r.packing;
         root.replaceChildren();
-        add(root,"h4",p.sheets+" sheets · "+r.tileCount+" tile profiles");
+        add(root,"h4",p.sheets+(p.sheets===1?" sheet":" sheets")+(r.tileCount?" · "+r.tileCount+" tile profiles":""));
+        if(Object.keys(draft.sheetStock).length){
+          const reset=add(root,"button","Reset sheet assignments");
+          reset.onclick=()=>{draft.sheetStock={};synchronise();build(lastView);};
+        }
         if(!p.complete)add(root,"p","Some parts exceed stock size. Try Fit stock under Tiles & framing.","error-note");
         add(root,"p","Simple layout "+p.baseline+" sheets · "+(p.wasteMm2/1e6).toFixed(3)+" m² waste","hint");
         if(job.o.avoidSeams&&job.o.tile==="grid")add(root,"p","Seam shift E / N · "+r.seamShiftMm.map(v=>+v.toFixed(2)).join(" / ")+" mm","hint");
         for(const m of r.material)add(root,"p",m.material+" · "+m.thicknessMm+" mm · "+m.sheets+" sheets","stock-detail");
         if(job.layouts.length){
           const list=add(root,"div","","sheet-buttons");
-          for(const page of job.layouts.slice(0,24)){
-            const b=add(list,"button",page.id.replace("Stock_","")+" · "+(100*page.area/page.width/page.length).toFixed(0)+"%");
+          for(const page of stock.list()){
+            const b=add(list,"button",page.id.replace("Stock_","")+" · "+page.material+" · "+page.thickness+" mm · "+(100*page.area/page.width/page.length).toFixed(0)+"%");
             b.dataset.item=page.id;b.title=page.material;b.onclick=()=>choose(page.id);
           }
-          if(job.layouts.length>24)add(root,"p","Use the preview menu to inspect the remaining sheets.","hint");
+          if(!list.childElementCount)add(root,"p","No matching sheets.","hint");
         }
       }
 
@@ -8762,7 +8861,7 @@ const earTriangles=earTrianglesFactory();
                 if(skipped.length)extra["DWG_Exceptions.txt"]=AxoZip.strToU8(skipped.join("\n"));
               }
               if(run!==serial)return;
-              const bytes=await session.pack(base,extra,t=>status.textContent=t);
+              const bytes=await session.pack(base,extra,t=>status.textContent=t,{includeDWG:job.o.includeDWG});
               if(run!==serial)return;
               status.textContent=caption+(skipped.length?"\n"+skipped.length+" DWGs omitted. See DWG_Exceptions.txt.":"");
               downloadBlob(bytes,file+"_Fabrication.zip","application/zip");
@@ -8789,6 +8888,9 @@ const earTriangles=earTrianglesFactory();
       };
     }
 
+    function clearSheetAssignments(o,id){
+      for(const key of Object.keys(o.sheetStock))if(key===id||key.startsWith(id+"_R")||key.startsWith(id+"_Ply_"))delete o.sheetStock[key];
+    }
     function editPlate(box,s,o,apply){
       box.replaceChildren();box.className="grid-2";
       const entries={};
@@ -8806,8 +8908,27 @@ const earTriangles=earTrianglesFactory();
         const b=document.createElement("button");b.textContent=label;b.onclick=fn;box.append(b);
       }
       if(s.items){
+        const material=control("material","Sheet material",s.material);
+        material.setAttribute("list","fab-materials");
+        const colour=control("colour","Colour",s.colour),width=control("width","Width (mm)",s.width),length=control("length","Height (mm)",s.length);
+        const info=document.createElement("p");info.className="hint wide";box.append(info);
+        info.textContent="Repack these "+s.items.length+" pieces. Thickness ("+s.thickness+" mm) and kerf stay with the layer. Check both for your stock.";
+        material.onchange=()=>{
+          const record=o.library[material.value];
+          if(record){width.value=record.width;length.value=record.length;colour.value=record.colour;}
+        };
+        button("Apply stock",()=>{
+          if(!material.value.trim()||!(+width.value>0&&+length.value>0)){info.textContent="Enter a material and positive dimensions.";return;}
+          const inset=2*(o.margin+s.kerf);
+          if(s.items.some(({box})=>box[2]-box[0]+inset>+width.value+1e-6||box[3]-box[1]+inset>+length.value+1e-6)){
+            info.textContent="A part exceeds this stock at its current rotation. Adjust layer stock or tiling first.";return;
+          }
+          for(const p of s.items)o.sheetStock[p.id]={key:p.stockKey,material:material.value.trim(),colour:colour.value,width:+width.value,length:+length.value};
+          apply();
+        });
+        button("Use layer stock",()=>{for(const p of s.items)delete o.sheetStock[p.id];apply();});
         const id=control("part","Part",s.items[0].id,Object.fromEntries(s.items.map(p=>[p.id,p.id])));
-        const x=control("x","Move east",0),y=control("y","Move north",0);
+        const x=control("x","East (mm)",0),y=control("y","North (mm)",0);
         id.onchange=()=>{[x.value,y.value]=o.adjust[id.value]||[0,0];};id.onchange();
         button("Apply & check",()=>{o.adjust[id.value]=[+x.value,+y.value];apply();});return;
       }
@@ -8816,7 +8937,7 @@ const earTriangles=earTrianglesFactory();
       const list=document.getElementById("fab-materials");
       list.replaceChildren(...[...new Set([...Object.values(fabMaterials).map(v=>v[0]),...Object.keys(o.library)])].map(v=>new Option(v,v)));
       material.setAttribute("list",list.id);
-      for(const [k,t] of Object.entries({thickness:"Thickness",colour:"Colour",width:"Sheet width",length:"Sheet length",kerf:"Kerf",
+      for(const [k,t] of Object.entries({thickness:"Thickness (mm)",colour:"Colour",width:"Stock width (mm)",length:"Stock height (mm)",kerf:"Kerf (mm)",
         engrave:"Engrave",register:"Register",tiled:"Tile this plate"}))control(k,t,s[k]);
       control("rotation","Rotation",s.rotation,{0:"Locked",90:"Quarter turns",180:"Half turns"});
       if(["Terrain","Foundation"].includes(s.role)){
@@ -8826,7 +8947,7 @@ const earTriangles=earTrianglesFactory();
       if(s.role==="Terrain"&&o.mode==="custom")entries.thickness.disabled=true;
       material.onchange=()=>{
         const record=Object.hasOwn(o.library,material.value)?o.library[material.value]:null;
-        if(record)for(const [key,value] of Object.entries(record))if(entries[key])entries[key].value=value;
+        if(record)for(const [key,value] of Object.entries(record))if(entries[key]&&!entries[key].disabled)entries[key].value=value;
       };
       const collect=()=>{
         const result={};
@@ -8838,6 +8959,7 @@ const earTriangles=earTrianglesFactory();
       const update=kind=>{
         const data=collect();
         if((data.split!==undefined&&(!Number.isSafeInteger(data.split)||data.split<1))||!data.material||!data.name||![data.thickness,data.width,data.length].every(v=>v>0)||data.kerf<0){note.textContent="Check the name, stock and kerf.";return;}
+        if(kind!=="library")clearSheetAssignments(o,s.id);
         if(kind==="one")o.overrides[s.id]=data;
         else if(kind==="library"){
           const {colour,width,length,kerf,rotation,thickness}=data;

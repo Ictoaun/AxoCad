@@ -1,4 +1,4 @@
-    const fabDefaults={scale:500,stock:3,width:600,length:400,base:3,baseCount:1,vertical:1,datum:null,
+    const fabDefaults={scale:500,stock:3,width:1000,length:700,sheetStock:{},base:3,baseCount:1,vertical:1,datum:null,
       mode:"auto",count:8,interval:2,levels:"",plies:"",reserve:0,contours:false,
       treatment:"engrave",depth:3,bed:0,bank:"none",upper:2,lower:2,upperWidth:1,lowerWidth:1,
       bankLines:false,insertStock:0,transparent:true,cutBase:false,waterLine:true,
@@ -27,6 +27,31 @@
       return data;
     }
 
+    function activeFabricationOptions(settings){
+      const o={...fabDefaults,...settings};
+      const reset=(inactive,...keys)=>{if(inactive)for(const key of keys)o[key]=fabDefaults[key];};
+      reset(!o.base,"baseCount","cutBase");
+      reset(!o.pin,"pinGap");
+      reset(o.mode!=="flat","reserve");
+      reset(o.mode!=="count","count");
+      reset(o.mode!=="interval","interval");
+      reset(!["auto","custom"].includes(o.mode),"vertical");
+      reset(o.frame==="off","frameStock","frameCount","border","gap");
+      reset(o.tile!=="grid","rows","cols","avoidSeams");
+      reset(o.tile!=="size","tileWidth","tileLength");
+      reset(o.tile==="off","seamX","seamY","joint","jointGap");
+      reset(o.frame==="tiles"||o.tile==="off","stagger");
+      reset(o.joint==="straight","tab");
+      reset(!o.bridges,"deck","bridgeStyle");
+      reset(o.bridgeStyle!=="piers","pier");
+      reset(["piers","deck"].includes(o.bridgeStyle),"rail");
+      reset(!["parts","stacked"].includes(o.buildings),"buildingStock");
+      reset(!["insert","recess"].includes(o.treatment),"bank","bed","depth","bankLines");
+      reset(o.treatment!=="insert","insertStock");
+      reset(!["above","both"].includes(o.bank),"upper","upperWidth");
+      reset(!["below","both"].includes(o.bank),"lower","lowerWidth");
+      return o;
+    }
     function checkFabricationInput(o){
       for(const k of ["scale","stock","width","length","vertical","tolerance","interval","depth","frameStock","buildingStock","deck","rail","pier","border","tab","tileWidth","tileLength"])
         if(!Number.isFinite(o[k])||o[k]<=0)throw Error("Enter a positive value for "+k);

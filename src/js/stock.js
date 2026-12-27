@@ -103,6 +103,17 @@
         return tool;
       };
       function register(s){
+        // Sheet numbers move when nesting changes. Follow the actual pieces,
+        // invalidating assignments if the plate spec or subdivision changes.
+        s.stockKey=JSON.stringify([s.material,s.colour,s.thickness,s.width,s.length,s.kerf,s.rotation,
+          s.parent||null,stockBounds(s.nominal),cadRound(fabArea(s.nominal))]);
+        const spec=o.sheetStock?.[s.id];
+        if(spec?.key===s.stockKey){
+          const {material,colour,width,length}=spec;
+          if(typeof material!=="string"||!material.trim()||!/^#[0-9a-f]{6}$/i.test(colour)||
+            ![width,length].every(v=>Number.isFinite(v)&&v>0))throw Error("Invalid cutting sheet for "+s.id);
+          Object.assign(s,{material,colour,width,length});
+        }else if(spec)note("Some sheet assignments no longer match the parts. Check the stock schedule.");
         pieces.push(s);
         const key=JSON.stringify([s.material,s.thickness,s.width,s.length,s.rotation,s.kerf]);
         if(!stock.has(key))stock.set(key,[]);
@@ -163,8 +174,8 @@
       r.tileCount=tiles.length;
       r.physicalPaths=pieces.reduce((a,s)=>a+s.paths.length,0);
       r.profileCount=sheets.length;
-      r.physicalPlates=sheets.map(s=>({id:s.id,position:s.number,material:s.material,thicknessMm:s.thickness,bottomMm:s.bottom,kerfMm:s.kerf}));
-      r.tileProfiles=tiles.map(t=>({id:t.id,plate:t.parent,areaMm2:fabArea(t.nominal),boundsMm:stockBounds(t.nominal)}));
+      r.physicalPlates=sheets.map(s=>({id:s.id,position:s.number,material:s.material,colour:s.colour,thicknessMm:s.thickness,bottomMm:s.bottom,kerfMm:s.kerf}));
+      r.tileProfiles=tiles.map(t=>({id:t.id,plate:t.parent,material:t.material,colour:t.colour,thicknessMm:t.thickness,areaMm2:fabArea(t.nominal),boundsMm:stockBounds(t.nominal)}));
       r.assembledHeightMm=sheets.reduce((h,s)=>Math.max(h,s.bottom+s.thickness),0);
       let baseline=0,area=0,used=0,offcut=0;
       for(const group of stock.values()){
@@ -173,7 +184,7 @@
         const a=packStock(group,o,"grid");
         const b=o.nest==="grid"?a:packStock(group,o,o.nest);
         const pages=b.length>a.length&&a.length?a:b;
-        const m={material,thicknessMm:thickness,width,length,blanks:group.length,sheets:pages.length,baseline:a.length};
+        const m={material,colours:[...new Set(group.map(s=>s.colour))],thicknessMm:thickness,width,length,blanks:group.length,sheets:pages.length,baseline:a.length};
         r.material.push(m);
         if(!pages.length){
           note(material+" "+thickness+" mm exceeds stock or margins. No layouts for this group. Tile it or increase stock.");
@@ -240,7 +251,7 @@
               if(best&&score>=best.score)continue;
               const move=([a,c])=>[l+(angle===90?v-c:angle===180?u-a:angle===270?c-y:a-x),
                 b+(angle===90?a-x:angle===180?v-c:angle===270?u-a:c-y)].map(cadRound);
-              const obj={id:s.id,angle,box:[l,b,R,T],centreMm:[(l+R)/2,(b+T)/2],score,j,move};
+              const obj={id:s.id,colour:s.colour,stockKey:s.stockKey,angle,box:[l,b,R,T],centreMm:[(l+R)/2,(b+T)/2],score,j,move};
               if(o.reuse&&strategy!=="grid")obj.shape=mapProfile(s.nominal,move);
               if(!shelf&&items.some(it=>packingConflict(obj,it,space,o.reuse&&strategy!=="grid")))continue;
               best=obj;

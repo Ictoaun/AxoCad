@@ -723,3 +723,10 @@
       .studio-head {display:flex}
       .step-nav {flex:1}
     }
+    .studio-filter {display:flex;gap:6px;margin:10px 0}
+    .studio-filter input {flex:1;min-width:0}
+    #fab-controls .studio-filter select {width:29%;padding-inline:4px}
+    .studio .sheet-buttons {grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));max-height:260px;overflow:auto;padding:2px}
+    .studio .sheet-buttons button {white-space:normal;overflow-wrap:anywhere;font-size:11px}
+    .studio #fab-select {min-width:0}
+    #fab-prev-item,#fab-next-item {font-size:17px;padding:4px 9px}

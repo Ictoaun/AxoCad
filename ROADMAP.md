@@ -1,8 +1,12 @@
 # Research and engineering roadmap
 
-## v1.4.1 manual review
+## v1.4.2 — Fabrication studio
 
-Keep [the fabrication suite](docs/FABRICATION_1_4_1.md) on its review branch until the owner approves. Check Nairn bridge seats, clear insert support and thin islands, a tiled joint and a material coupon. Inspect DAE face boundaries in the intended importer and measure the AutoCAD calibration drawing. Keep the immutable baseline and the approved main branch unchanged.
+Four stages with numbered stock review and landscape defaults. Continue physical fit checks for bridge seats, thin islands, clear inserts and tiled joints. Keep independent CAD import checks and compare saved projects against earlier reports.
+
+## Development sequence
+
+Review mapping quality and source provenance in v1.5.0. Build 3D printing and hybrid manufacturing on the same coordinates in v1.5.1. Each development release requires separate review before merging.
 
 ## Candidates after acceptance
 

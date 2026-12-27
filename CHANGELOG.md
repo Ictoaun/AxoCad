@@ -1,3 +1,10 @@
+# AxoCad v1.4.2 — Interface and fabrication refinement
+
+- Added a four-step studio with automatic background previews, cancellable jobs and filtered, sortable inspection of individual layers, components, tiles and nested sheets.
+- New presets default to landscape 1000 × 700 mm. Kept project-specific dimensions, grain settings and custom stock.
+- Added pending edit protection, batch plate changes, per-sheet stock reassignment, per-part colour previews and tile-aware assembled and section previews.
+- Prevented inactive fabrication fields affecting calculations. Fixed the worker package ignoring a late DWG choice. Added mobile sizing, project and ZIP checks.
+
 # AxoCad v1.4.1 — Architectural fabrication suite (development)
 
 - Consolidated physical model settings, previews and manufacturing packages. Retained separate true-scale CAD, 3D and presentation outputs.
