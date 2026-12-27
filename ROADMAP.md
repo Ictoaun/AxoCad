@@ -6,7 +6,7 @@ Four stages with numbered stock review and landscape defaults. Continue physical
 
 ## Development sequence
 
-Review mapping quality and source provenance in v1.5.0. Build 3D printing and hybrid manufacturing on the same coordinates in v1.5.1. Each development release requires separate review before merging.
+Review [v1.5.0 mapping tests](docs/GEOGRAPHY_1_5_0.md), unresolved roof-only parts and source permissions. Build 3D printing and hybrid manufacturing on the same coordinates in v1.5.1. Each development release requires separate review before merging.
 
 ## Candidates after acceptance
 

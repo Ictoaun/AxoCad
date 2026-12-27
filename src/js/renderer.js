@@ -83,7 +83,9 @@
       let cx = 0, cy = 0; pts.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= pts.length; cy /= pts.length;
       let ang = 0;
       if (Number.isFinite(roofDir)) {
-        const rad = (roofDir * Math.PI) / 180;
+        // U follows the ridge. Positive V descends in screen Y, while
+        // OSM bearings are clockwise from geographic north.
+        const rad = ((roofDir-180) * Math.PI) / 180;
         ang = Math.atan2(Math.sin(rad), Math.cos(rad));
       } else {
         let sumSin = 0, sumCos = 0;

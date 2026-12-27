@@ -1,3 +1,8 @@
+# AxoCad v1.5.0 — Geographical Intelligence (review)
+
+- Reconciled building parts, relation members, thin channels and dimension tags. Added source references, local terrain gap handling and a geographical quality download.
+- Added a reproducible [six-site comparison](docs/GEOGRAPHY_1_5_0.md) and reviewed ten sources. No new paid or live data dependency.
+
 # AxoCad v1.4.2 — Interface and fabrication refinement
 
 - Added a four-step studio with automatic background previews, cancellable jobs and filtered, sortable inspection of individual layers, components, tiles and nested sheets.

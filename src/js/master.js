@@ -62,7 +62,8 @@
         reference:{origin:"Site centre, east X, north Y",latitude:state.geoLat,longitude:state.geoLon,
           projection:"Local site approximation. Use GeoJSON for geographic coordinates.",terrainSource:state.terrain.sourceLabel||null,
           verticalOriginM:state.terrain.heightsM?state.terrain.minM:null},
-        sourceCounts:{visible:features.length,estimatedHeights:features.filter(p=>p.estimatedHeight).length,
+        sourceCounts:{visible:features.length,sourceReferences:features.filter(p=>p.sourceRef).length,buildingParts:features.filter(p=>p.buildingPart).length,estimatedRoofs:features.filter(p=>p.estimatedRoof).length,
+          interpolatedTerrainNodes:state.terrain.interpolatedNodes||0,acquisition:state.siteEvidence||null,estimatedHeights:features.filter(p=>p.estimatedHeight).length,
           estimatedWidths:features.filter(p=>p.estimatedWidth).length,estimatedCover:features.filter(p=>p.estimatedCover).length}};
     }
 

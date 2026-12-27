@@ -76,37 +76,37 @@
     // Query and import use the same vocabulary. Linear features take precedence over materials.
     const coverRules = {
       green: {
-        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
+        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|market_garden|plant_nursery_field|agroforestry|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
         natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
-        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|grassland_with_trees",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|tree_rows|hedgerow|tree_group|orchards|deciduous_forest|evergreen_forest|grassland_with_trees",
         leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
         garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
-        "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment",
+        "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment|allotment_garden|kitchen_garden|residential_garden",
         "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
         "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
         wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|wet_meadow", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
       },
       water: {
         natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
-        water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|yes",
+        water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
-      beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|courtyard|pedestrian|square|hardscape|hard_standing|paved_area",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+      beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
+      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
         surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
         "surface:material":"concrete|asphalt|paving_stones|paved"}
     };
     const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
       [k,Object.entries(rules).map(([key,values])=>[key,new RegExp("^("+values+")$","i")])]));
     const matchesCover = (t,k) => coverTests[k].some(([key,re])=> t[key] && re.test(t[key]));
-    const channels = "river|canal|stream|ditch|drain|brook|tidal_channel|flowline|creek|mill_leat|leat";
+    const channels = "river|canal|stream|ditch|drain|brook|tidal_channel|flowline|creek|mill_leat|leat|watercourse|side_channel";
     const channelTest = new RegExp("^("+channels+")$","i");
     const pathTest = /^(footway|path|cycleway|steps|bridleway|corridor|pedestrian|track|via_ferrata|trail|hiking|footpath|bridalway|boardwalk|ladder)$/i;
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
-      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
+      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
@@ -138,7 +138,7 @@
       if(filters.footpaths){
         add('["footway"][!"highway"]',local,["way"]);
         add('["cycleway"][!"highway"]',local,["way"]);
-        for(const tag of ['["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
+        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
           add(tag,local,["way"]);
       }
       if(filters.green){
@@ -146,7 +146,7 @@
         add('["natural"~"^(tree|shrub)$"]',box(radiusM+18),["node"]);
         add('["natural"~"^(tree_row|hedge)$"]',box(radiusM+18),["way"]);
         add('["barrier"="hedge"]',box(radiusM+10),["way"]);
-        add('["landcover"="tree_row"]',local,["way"]);
+        add('["landcover"~"^(tree_row|hedgerow)$"]',local,["way"]);
       }
       if(filters.water){
         add('["natural"="coastline"]',wide,["way"]);
@@ -301,7 +301,12 @@
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
-        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
+        replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
+            detailed:!!usedDetailed,vectorTiles:tileData?.length||0,
+            duplicates:counts.duplicates||0,repaired:counts.repairedAreas||0,partRepairs:counts.partRepairs||0,
+            rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
+            satellite:raster?{provider:raster.provider,agree:raster.agree,single:raster.single,conflict:raster.conflict,unknown:raster.unknown,ambiguous:raster.ambiguous}:null
+          },siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
         setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);
@@ -311,3 +316,34 @@
       }
     }
 
+
+    // Counts describe source evidence, not surveyed positional accuracy.
+    function geographicalReport(){
+      const layers=state.layers,scope=state.siteEvidence,t=state.terrain;
+      const categories=layers.map(l=>{
+        const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
+          estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
+        const sources=new Set(),refs=new Set();
+        for(const p of l.primitives){
+          for(const id of p.sourceIds||[])sources.add(id);
+          if(p.sourceRef)refs.add(p.sourceRef);
+          if(p.estimatedHeight)r.estimatedHeights++;
+          if(p.estimatedWidth)r.estimatedWidths++;
+          if(p.estimatedRoof)r.estimatedRoofs++;
+          if(p.generalized)r.generalised++;
+          if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
+          if(p.heightBasis==="conflict")r.conflicting++;
+          else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof)r.estimated++;
+          else if(p.sourceIds?.includes("osm"))r.mapped++;
+          else r.unknown++;
+        }
+        r.sourceIds=[...sources];r.references=[...refs];return r;
+      });
+      const total=k=>categories.reduce((n,r)=>n+r[k],0);
+      const summary=total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
+        (scope?.satellite?scope.satellite.conflict+" conflicting satellite cells. ":"")+
+        coverageNote(layers,state.siteRadiusM,state.siteClipShape);
+      return {version:"__AXO_VERSION__",site:state.docName,summary,scope:"All loaded layers. A mapped feature with an inferred dimension counts as estimated. Raster cells are separate from feature counts. No independent survey.",accuracyM:null,
+        categories,acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
+          gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null}:null};
+    }
