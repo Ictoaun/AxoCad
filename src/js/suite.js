@@ -546,6 +546,10 @@
           downloadBlob(format==="dwg"?await encodeDWG(data):format==="svg"?profileSVG(data,job.span):planDXF(data),file+"_"+data.id+"."+format);
         }catch(e){status.textContent=e.message;}
       };
+      setupPrinting(el("method"),()=>{
+        if(pending.size||busy&&job){status.textContent="Finish the current edits or package first.";return false;}
+        stop();session.close();return true;
+      },()=>{setStep("model");queuePreview();});
       restore(state.fabrication);
       document.getElementById("geo-check").onclick=()=>{
         const report=geographicalReport();

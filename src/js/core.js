@@ -65,7 +65,7 @@
       docName: "SAMPLE_SITE_PLAN.DXF",
       diagramTitle: "SAMPLE SITE PLAN",
       diagramSub: "3D Site Analysis & Topography Study",
-      dataSources: [],siteEvidence:null,
+      dataSources: [],siteEvidence:null,printSettings:null,
       siteRadiusM: 120,
       siteClipShape: "square",
       geoLat: 57.5867,
