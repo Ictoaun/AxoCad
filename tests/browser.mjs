@@ -1,3 +1,4 @@
+import {interfaceChecks} from './interface-checks.mjs';
 import {suiteChecks} from './suite-checks.mjs';
 import {fabricationChecks} from './fabrication-checks.mjs';
 import {outputChecks} from "./output-checks.mjs";
@@ -308,6 +309,8 @@ try{
  check('1:1 DWG dimensions, physical mesh, sliced DEMs, CNC paths and six site packages');
  const suitePage=await open('dist/AxoCAD.html');results.suite=await suiteChecks(suitePage);await suitePage.close();
  check('flat and hybrid relief, bank steps, stock, tiling, kerf, worker cancellation and 130 real sections');
+ const interfacePage=await open('dist/AxoCAD.html');await interfaceChecks(interfacePage,out);await interfacePage.close();
+ check('studio navigation, stock assignment, phone layouts, worker downloads and batch changes');
  assert.deepEqual(errors,[],'uncaught browser errors');
  check('no unexpected browser errors');
 }finally{

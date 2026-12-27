@@ -140,9 +140,9 @@
       const stock=[];
       for(const s of job.layouts){
         put("Layouts/"+s.id+".dxf",planDXF(s));put("Layouts/"+s.id+".svg",profileSVG(s,job.span));
-        for(const item of s.items)stock.push([s.id,s.material,s.thickness,s.width,s.length,item.id,...item.centreMm,item.angle]);
+        for(const item of s.items)stock.push([s.id,s.material,s.thickness,s.width,s.length,item.id,...item.centreMm,item.angle,item.colour]);
       }
-      put("Layouts/Placement.csv",csv([["sheet","material","stock_mm","width","length","profile","centre_x_mm","centre_y_mm","rotation_ccw"],...stock]));
+      put("Layouts/Placement.csv",csv([["sheet","material","stock_mm","width","length","profile","centre_x_mm","centre_y_mm","rotation_ccw","colour"],...stock]));
       put("Layouts/Utilisation.csv",csv([["sheet","material","stock_mm2","used_mm2","waste_mm2","largest_edge","strip_mm2"],...job.layouts.map(s=>[s.id,s.material,s.width*s.length,s.area,s.width*s.length-s.area,s.offcut.side,s.offcut.area])]));
       put(name+"_All.dxf",planDXF(combinedDrawing(job)));
       put(name+"_Assembly_Guide.pdf",guidePDF(job,name));
@@ -169,7 +169,8 @@
       const single=[...sheets,...tiles,...layouts].find(s=>s.id===id);
       const explode=id==="explode",cut=id==="section"||id==="water";
       const size=Math.max(...r.framedMm,span),gap=explode?size*.105:0;
-      const rows=single?[single]:sheets.filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
+      const divided=new Set(tiles.map(t=>t.parent));
+      const rows=single?[single]:[...sheets.filter(s=>!divided.has(s.id)),...tiles].filter(s=>!s.local&&!hidden.has(s.role)).sort((a,b)=>a.bottom-b.bottom);
       const baseLevel=s=>s.role==="Insert"?s.bottom+.00001:s.bottom;
       const body=[];
       const line=(p,close=true)=>"M"+p.map(q=>q.map(k=>+k.toFixed(4)).join(",")).join("L")+(close?"Z":"");
@@ -181,7 +182,10 @@
         const k=Math.max(c-a,d-b),pad=.04*k;stroke=k/950;
         view=[a-pad,-d-pad,c-a+pad*2,d-b+pad*2];
         if(single.items)body.push('<rect width="'+c+'" height="'+d+'" y="'+(-d)+'" fill="#fff" stroke="#94a3b8"/>');
-        body.push('<path d="'+single.paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(single)+'/>');
+        for(const piece of single.items||[single]){
+          const paths=single.items?single.paths.slice(piece.pathStart,piece.pathEnd):single.paths;
+          body.push('<path d="'+paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(piece)+'/>' );
+        }
         for(const [op,ink] of [["Engrave","#435352"],["Score","#ae6038"],["Registration","#a54487"]])
           body.push('<path fill="none" d="'+single.paths.filter(p=>p.layer===op).map(plotPath).join("")+'" stroke="'+ink+'"/>');
       }else if(cut){

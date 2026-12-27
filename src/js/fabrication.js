@@ -132,11 +132,7 @@
     }
 
     function fabricate(settings={},master=masterSite(),progress=()=>{}){
-      const start=performance.now(),o={...fabDefaults,...settings};
-      // Preserve the user's inactive controls in their project. Hidden depth
-      // and bank controls must never change a flush surface or an open cut.
-      if(!["insert","recess"].includes(o.treatment))Object.assign(o,{bank:"none",bed:0,bankLines:false});
-      if(o.mode!=="flat")o.reserve=0;
+      const start=performance.now(),o=activeFabricationOptions(settings);
       checkFabricationInput(o);
       const warnings=[...master.notes],errors=[],layers=fabOps.map((name,i)=>[name,o.colours[i],o.weights[i]||o.weight]);
       const plan=stackPlan(o,master,warnings,progress);

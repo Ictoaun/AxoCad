@@ -108,7 +108,7 @@ export async function fabricationChecks(page,out){
   assert.deepEqual(report.report.errors,[]);assert.deepEqual(report.round.errors,[]);
   assert.equal(report.round.intervalM,.75);
   await page.click('[data-tab=io]');
-  await page.click('#fab-card > summary');
+  await page.click('#fab-open');
   await page.selectOption('#fab-preset','urban');
   assert.equal(await page.locator('#fab-count').isVisible(),false);
   assert.equal(await page.locator('#fab-levels').isVisible(),false);
@@ -118,11 +118,12 @@ export async function fabricationChecks(page,out){
   await page.fill('#fab-span','480');
   await page.locator('#fab-settings details').filter({hasText:'Water & bank profile'}).locator('summary').click();
   await page.selectOption('#fab-treatment','insert');
-  await page.click('#fab-build');
+
   await page.waitForSelector('#fab-result:not([hidden])');
   await page.selectOption('#fab-select','Terrain_01');
+  await page.click('[data-step=export]');
   if(await page.isVisible('#fab-accept'))await page.check('#fab-accept');
-  await page.locator('#sidebar').screenshot({path:resolve(out,'fabrication.png')});
+  await page.locator('#fab-card').screenshot({path:resolve(out,'fabrication.png')});
   const download=async format=>{
     const waiting=page.waitForEvent('download');
     await page.click('[data-fab='+format+']');
@@ -136,11 +137,13 @@ export async function fabricationChecks(page,out){
   const ply=DwgReader.readFromStream(Uint8Array.from(await download('dwg')).buffer);
   assert.equal(ply.header.insUnits,4);
   assert.ok([...ply.modelSpace.entities].filter(p=>p.layer.name==='Cut').every(p=>p.isClosed));
+  await page.click('[data-step=plates]');
   await page.click('#fab-edit');
   await page.locator('#fab-edit-area label').filter({hasText:'Material'}).locator('input').fill('Grey card');
   await page.locator('#fab-edit-area button').filter({hasText:'Apply to plate'}).click();
   await page.waitForSelector("#fab-result:not([hidden])");
   assert.match(await page.locator('#fab-caption').innerText(),/Grey card/);
+  await page.click('#fab-close');
   await page.evaluate(()=>{const t=JSON.stringify(state);parseAnyJSON(t);});
   assert.equal(await page.evaluate(()=>state.fabrication.overrides.Terrain_01.material),'Grey card');
   const locations={};

@@ -24,6 +24,7 @@
       try{
         if(data.packageName){
           if(!job)throw Error("Recalculate before exporting.");
+          if(data.o)job.o.includeDWG=job.report.settings.includeDWG=data.o.includeDWG;
           progress("Encoding profiles and assembly guide");
           const bytes=fabPackage(job,data.packageName,data.extra);
           self.postMessage({bytes},[bytes.buffer]);return;
@@ -64,5 +65,5 @@
           worker.postMessage({site,o,packageName,extra});
         });
       }
-      return {run,close,pack:(name,extra,progress)=>run(null,signature,progress,name,extra)};
+      return {run,close,pack:(name,extra,progress,options=null)=>run(options,signature,progress,name,extra)};
     }
