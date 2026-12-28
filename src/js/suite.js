@@ -392,7 +392,7 @@
         for(const d of r.depths){
           const name=({rail:"Rails",road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
           add(rows,"p",name+" · "+mm(d.min)+(d.max!==d.min?" to "+mm(d.max):"")+" mm"+
-            (d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
+            (d.requested==="one ply"?" (one ply)":d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
         }
         rows.hidden=!rows.childElementCount;
       }

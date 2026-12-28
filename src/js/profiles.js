@@ -43,10 +43,44 @@
       return fromTree(tree,scale);
     }
 
-    // Resolve the visible skin once, from mapped boundaries. Bridges take
-    // priority only where a tagged transport deck actually crosses water.
+    // A bridge is an additional surface. Do not subtract its footprint
+    // from the channel, ground-level transport or terrain beneath.
+    function bridgeProfiles(layers,plate){
+      const groups=new Map();
+      for(const l of layers)if(["road","rail","footpath"].includes(l.kind))for(const p of l.primitives){
+        if(!p.bridge||p.referenceOnly)continue;
+        const grade=Number.isFinite(p.grade)?p.grade:1,key=l.kind+"/"+grade;
+        if(!groups.has(key))groups.set(key,{layer:l,grade,items:[]});
+        groups.get(key).items.push(p);
+      }
+      const profiles=[];
+      for(const {layer,grade,items} of [...groups.values()].sort((a,b)=>a.grade-b.grade)){
+        const shape=cadTransport([{...layer,primitives:items}],plate)[layer.kind];
+        for(const poly of shape)profiles.push({layer,poly,grade});
+      }
+      return profiles;
+    }
+
+    // Estimate elevation from the highest intersecting DEM vertex. The
+    // small separation distinguishes overlapping surfaces in a drawing,
+    // and is never used as a surveyed height or manufacturing dimension.
+    function deckSurfaces(layers,plate,sample,dem){
+      const done=[];
+      for(const entry of bridgeProfiles(layers,plate)){
+        const ring=entry.poly[0];
+        let z=-Infinity;
+        const probe=r=>{for(const q of r)z=Math.max(z,sample(...q));};
+        probe(ring);
+        if(dem)for(const piece of clipPolyToTerrainGrid(ring,state.terrain.gridSize))probe(piece);
+        for(const prev of done)if(prev.grade<entry.grade&&polygonEngine.intersection([prev.poly],[entry.poly]).length)z=Math.max(z,prev.z);
+        entry.z=z+.02/getMetersPerSlab();
+        done.push(entry);
+      }
+      return done;
+    }
+
     function surfacePartition(master){
-      const priority=['water','road','footpath','parking','plaza','beach','green'];
+      const priority=['water','rail','road','footpath','parking','plaza','beach','green'];
       let available=[[master.plate]];
       const groups=[];
       const take=(layer,shapes,fill)=>{
@@ -56,11 +90,7 @@
         available=polygonEngine.difference(available,shapes);
         groups.push({layer,region,fill});
       };
-      if(master.bridgeLayers?.some(l=>l.primitives.length)){
-        const decks=cadTransport(master.bridgeLayers,master.plate);
-        for(const l of master.bridgeLayers)take(l,decks[l.kind]);
-      }
-      for(const kind of priority)for(const l of master.layers.filter(l=>l.kind===kind)){
+      for(const kind of priority)for(const l of (master.ground||master.layers).filter(l=>l.kind===kind)){
         const batches=new Map();
         for(const p of l.primitives)if(p.type==="poly"){
           const key=kind==="green"&&!l.customColor?p.fill:"";

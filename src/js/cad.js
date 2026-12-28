@@ -47,7 +47,7 @@
       for(const name of Object.values(cadKinds))layers.set(name,7);
 
       for(const l of [...visible].sort((a,b)=>Number(b.kind==="building")-Number(a.kind==="building"))){
-        const transport=l.kind==="road"||l.kind==="footpath";
+        const transport=["rail","road","footpath"].includes(l.kind);
         const name=cadKinds[l.kind]||cadLayerName(l.name);
         let areas=l.primitives.filter(p=>p.type==="poly"&&p.points?.length>=3);
         if(l.kind==="water")areas=mergedFootprints(areas);

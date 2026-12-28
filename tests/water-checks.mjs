@@ -166,7 +166,7 @@ export async function waterChecks(page,out){
   for(const r of result.nairn){
     assert.equal(r.dryMouth,0);
     assert.ok(r.parity&&r.valid&&r.directPreserved);
-    assert.deepEqual(r.layers,['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Buildings']);
+    assert.deepEqual(r.layers,['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Rails','Buildings']);
     assert.ok(r.riverSamples>400&&r.riverGaps===0,JSON.stringify(r));
     if(r.radius===680&&r.shape==='square')assert.equal(r.fallbackArea,0);
     assert.equal(r.satelliteArea,0,JSON.stringify(r));

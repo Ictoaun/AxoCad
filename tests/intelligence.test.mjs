@@ -14,7 +14,7 @@ const way=(id,tags,x,y,w,h)=>({id,type:'way',tags,geometry:[[x,y],[x+w,y],[x+w,y
 test('a building part replaces only its actual footprint',()=>{
  const c=app(),base=way(1,{building:'house'},0,0,20,10),part=way(2,{'building:part':'yes',height:4},0,0,4,10);
  const site=c.parseOSMElements([base,part,part],0,0,48);
- const buildings=site.layers[7].primitives;
+ const buildings=site.layers.find(l=>l.kind==='building').primitives;
  assert.equal(site.counts.duplicates,1);
  assert.equal(site.counts.partRepairs,1);
  assert.equal(buildings.length,2);

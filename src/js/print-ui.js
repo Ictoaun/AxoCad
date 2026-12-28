@@ -109,14 +109,17 @@
       field(m,"water","Water",{off:"Flush",recess:"Recess",insert:"Recess + insert"},regular);
       field(m,"depth","Water drop (mm)",null,()=>regular()&&o.water!=="off");
       field(m,"buildings","Buildings",{integrated:"Integrated",separate:"Separate",omit:"Omit"});
+      const tracks=()=>state.layers.some(l=>l.visible&&l.kind==="rail"&&l.primitives.some(p=>!p.referenceOnly&&!p.bridge));
+      field(m,"tracks","Rail relief",{integrated:"Integrated",separate:"Separate",omit:"Off"},tracks);
+      field(m,"trackHeight","Relief (mm)",null,()=>tracks()&&o.tracks!=="omit");
       field(m,"bridges","Print bridge decks");
       field(m,"deck","Deck (mm)",null,()=>o.bridges);
       field(t,"rows","Rows");field(t,"cols","Columns");
       field(t,"keys","Alignment keys",null,()=>o.rows*o.cols>1);
       for(const [key,title] of Object.entries({width:"Bed width",length:"Bed height (Y)",height:"Build height (Z)",spacing:"Spacing",minimum:"Min. feature",clearance:"Fit clearance"}))
         field(v,key,title,null,()=>key!=="clearance"||regular()&&(o.water==="insert"||o.keys&&o.cols*o.rows>1));
-      for(const [role,name] of Object.entries({terrain:"Terrain",building:"Buildings",bridge:"Bridge decks",water:"Inserts"}))
-        field(el("materials"),role+"Stock",name,null,()=>({terrain:regular(),building:o.buildings==="separate"||!regular()&&o.buildings!=="omit",bridge:o.bridges,water:regular()&&o.water==="insert"})[role]);
+      for(const [role,name] of Object.entries({terrain:"Terrain",building:"Buildings",bridge:"Bridge decks",rail:"Tracks",water:"Inserts"}))
+        field(el("materials"),role+"Stock",name,null,()=>({terrain:regular(),building:o.buildings==="separate"||!regular()&&o.buildings!=="omit",bridge:o.bridges,rail:tracks()&&(o.tracks==="separate"||!regular()&&o.tracks!=="omit"),water:regular()&&o.water==="insert"})[role]);
       const button=(list,title,active,fn)=>{
         const b=document.createElement("button");b.textContent=title;b.setAttribute("aria-pressed",active);b.onclick=fn;list.append(b);
       };
@@ -127,6 +130,8 @@
         const hybrid=o.method==="hybrid";
         if(!o.parts||typeof o.parts!=="object"||Array.isArray(o.parts))o.parts={};
         el("tiles").hidden=hybrid;el("hybrid").hidden=!hybrid;
+        el("tracks").options[0].disabled=hybrid;
+        if(hybrid&&o.tracks==="integrated")el("tracks").value="separate";
         el("buildings").options[0].disabled=hybrid;
         if(hybrid&&o.buildings==="integrated")el("buildings").value="separate";
         for(const f of fields)f.wrap.hidden=!f.visible();
@@ -185,14 +190,19 @@
         }catch(e){canvas.width=1;msg("Preview unavailable · "+e.message);}
       }
       new ResizeObserver(redraw).observe(el("canvas").parentElement);
+      function filteredParts(){
+        const q=el("search").value.toLowerCase(),order=el("order").value;
+        return job.parts.filter(p=>(p.id+" "+p.material+" "+p.role+" bed "+p.bed).toLowerCase().includes(q))
+          .sort((a,b)=>order==="bed"?a.bed-b.bed:String(a[order]).localeCompare(String(b[order]),undefined,{numeric:true}));
+      }
       function listParts(){
         if(!job)return;
-        const q=el("search").value.toLowerCase(),list=el("list");
+        const list=el("list");
         list.replaceChildren();
-        for(const p of job.parts)if((p.id+" "+p.material).toLowerCase().includes(q))
+        for(const p of filteredParts())
           button(list,p.id+" · "+p.material,p.id===id,()=>{id=p.id;show("part");});
       }
-      el("search").oninput=listParts;
+      el("order").onchange=el("search").oninput=listParts;
       function show(view){
         if(!job)return;
         if(view!==mode||view==="part")fit();mode=view;const pick=el("pick"),bed=view==="bed",p=job.parts.find(p=>p.id===id);
@@ -224,11 +234,13 @@
         const material=el("material").value.trim();
         if(!material){el("status").textContent="Enter a material name.";return;}
         const token=run,picked=id;
+        const ids=el("batch").checked?filteredParts().map(p=>p.id):[picked];
+        if(!ids.length){el("status").textContent="No matching parts.";return;}
         busy=true;gate();el("status").textContent="Updating print beds…";
         try{
-          const packed=await session.assign(picked,material);
+          const packed=await session.assign(ids,material);
           if(run!==token)return;
-          o.parts[picked]={material};sync();job.beds=packed.beds;job.report=packed.report;
+          for(const key of ids)o.parts[key]={...o.parts[key],material};el("batch").checked=false;sync();job.beds=packed.beds;job.report=packed.report;
           job.parts.forEach((p,i)=>Object.assign(p,packed.report.parts[i]));
           page=job.parts.find(p=>p.id===picked).bed||1;
           el("accept").checked=false;metrics();show("part");
@@ -246,7 +258,7 @@
         clear();const token=run;
         busy=true;el("build").textContent="Cancel";msg("Preparing model…");
         try{
-          const next=await session.run({...o,buildings:el("buildings").value},state.fabrication,t=>msg(t));
+          const next=await session.run({...o,tracks:tracks()?el("tracks").value:"omit",buildings:el("buildings").value},state.fabrication,t=>msg(t));
           if(token!==run)return;
           job=next;page=Math.min(bedPage,job.beds.length)||1;id=job.parts.find(p=>p.id===(keep||previous))?.id||job.parts[0].id;
           const r=job.report;

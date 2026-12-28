@@ -13,7 +13,7 @@ export async function interfaceChecks(page,out){
   const text=selector=>page.locator(selector).innerText();
   const extent=()=>page.evaluate(()=>[...document.querySelectorAll('#fab-card,.studio-head,.studio-body,.studio-tools,#fab-controls,.studio-foot,#fab-metrics,.studio-pick')]
     .filter(e=>e.clientWidth>0&&e.scrollWidth-e.clientWidth>2).map(e=>[e.id||e.className,e.clientWidth,e.scrollWidth]));
-  assert.equal(await count('#layer-list .layer-head'),8);
+  assert.equal(await count('#layer-list .layer-head'),9);
   assert.equal(await count('.layer-options:visible'),0);
   await click('.layer-toggle');
   assert.equal(await count('.layer-options:visible'),1);

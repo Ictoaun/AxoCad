@@ -60,7 +60,7 @@
       return {
         buildings,
         // Building parts are part of the single Buildings category and are never
-        // exposed as a separate filter in the simplified eight-layer workflow.
+        // exposed as a separate filter in the simplified nine-layer workflow.
         bldgParts: buildings,
         roads: document.getElementById("flt-roads").checked,
         footpaths: document.getElementById("flt-paths").checked,
@@ -70,7 +70,9 @@
         green: document.getElementById("flt-green").checked,
         beaches: document.getElementById("flt-beach").checked,
         water: document.getElementById("flt-water").checked,
-        rail: false
+        rails: document.getElementById("flt-rails").checked,
+        inactiveRails: document.getElementById("flt-inactive").checked,
+        buriedRails: document.getElementById("flt-buried").checked
       };
     }
     // Query and import use the same vocabulary. Linear features take precedence over materials.
@@ -132,6 +134,11 @@
       const clauses=[];
       const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
       if(filters.buildings){add('["building"]'); if(filters.bldgParts!==false)add('["building:part"]');}
+      if(filters.rails){
+        add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
+        if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
+      }
+      if(filters.plazas||filters.footpaths)add('["railway"="platform"]');
       if(filters.roads||filters.footpaths||filters.plazas){
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
       }
@@ -199,7 +206,7 @@
       const reqId=activeRequestId;activeFetchCtrl=new AbortController();const signal=activeFetchCtrl.signal;
       const current=()=>reqId===activeRequestId&&!signal.aborted;
       const needsSurface=filters.green||filters.water||filters.beaches||filters.parking||filters.plazas;
-      const queryFilters=needsSurface?ALL_SITE_FILTERS:filters;
+      const queryFilters=needsSurface?{...ALL_SITE_FILTERS,buriedRails:filters.buriedRails,inactiveRails:filters.inactiveRails}:filters;
       // Always retain mapped footprints as exclusion masks, even when their display
       // layer was deselected. This prevents estimated grass painting over hidden houses.
       const cacheKey=mirrors[0].url+JSON.stringify([lat,lon,reqR,shape,queryFilters]);
@@ -307,7 +314,7 @@
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
             satellite:raster?{provider:raster.provider,agree:raster.agree,single:raster.single,conflict:raster.conflict,unknown:raster.unknown,ambiguous:raster.ambiguous}:null
           },siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
-        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
+        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+(counts.rails||0)+" rail lines, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);
       }catch(error){
@@ -323,16 +330,23 @@
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
           estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
+        if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
           for(const id of p.sourceIds||[])sources.add(id);
           if(p.sourceRef)refs.add(p.sourceRef);
+          if(l.kind==="rail"){
+            if(p.referenceOnly)r.referencesOnly++;
+            if(p.bridge)r.bridges++;
+            const key=["active","disused","abandoned","construction","proposed"].includes(p.railStatus)?p.railStatus:"unspecified";
+            r.statuses[key]=(r.statuses[key]||0)+1;
+          }
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
           if(p.estimatedRoof)r.estimatedRoofs++;
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
-          if(p.heightBasis==="conflict")r.conflicting++;
+          if(p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
           else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof)r.estimated++;
           else if(p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;

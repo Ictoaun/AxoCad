@@ -136,6 +136,12 @@
     }
     function replaceSceneLayers(newLayers, docName, meta = {}) {
       if(Array.isArray(newLayers))validateLayers(newLayers);
+      // Preserve legacy order, custom names, keyed callouts and visibility.
+      if(newLayers?.length===8&&["building","road","footpath","parking","plaza","green","beach","water"].every(k=>newLayers.some(l=>l.kind===k))){
+        newLayers=newLayers.slice();
+        newLayers.splice(newLayers.findIndex(l=>l.kind==="road")+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
+          desc:"0 Railway tracks",visible:false,opacity:1,extrude:false,solidOnly:false,customColor:false,primitives:[]});
+      }
       if(activeFetchCtrl)cancelActiveFetch(true);
       if(meta.resetTerrain&&state.printSettings)state.printSettings.parts={};
       state.siteEvidence=meta.siteEvidence||null;
@@ -298,7 +304,7 @@
       for(const layer of sampleLayers)if(layer.visible===undefined)Object.assign(layer,{visible:true,opacity:1,extrude:false,solidOnly:layer.kind!=="footpath"});
       const sampleByKind = new Map(sampleLayers.map(layer => [layer.kind, layer]));
       const category = (name, kind, color, fill, desc) => {
-        const layer = sampleByKind.get(kind);
+        const layer = sampleByKind.get(kind)??{kind,color,fill,primitives:[],opacity:1,solidOnly:false,customColor:false,extrude:false};
         layer.name = name;
         if (!layer.desc) layer.desc = `${layer.primitives.length} ${desc}`;
         if (!layer.primitives.length) layer.visible = false;
@@ -312,6 +318,7 @@
         category("Car parks", "parking", "#a68d64", "#e6d7b9", "Car Parks"),
         category("Paths", "footpath", "#7d8794", null, "Paths / Cycleways"),
         category("Roads", "road", "#637184", null, "Road Network"),
+        category("Rails", "rail", "#776282", null, "Railway tracks"),
         category("Buildings", "building", "#0f172a", "#ffffff", "Buildings")
       ];
       state.layers = orderedSampleLayers;

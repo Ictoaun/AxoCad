@@ -1,7 +1,7 @@
     /*print-start*/
     const printDefaults={method:"print",scale:1250,ground:"flat",foundation:3,width:220,length:220,height:250,
       rows:1,cols:1,keys:false,clearance:.15,minimum:.8,spacing:3,water:"recess",depth:1,
-      buildings:"integrated",bridges:true,deck:1,terrainStock:"PLA",buildingStock:"PLA",waterStock:"Clear",bridgeStock:"PLA",parts:{}};
+      buildings:"integrated",tracks:"omit",trackHeight:.8,railStock:"PLA",bridges:true,deck:1,terrainStock:"PLA",buildingStock:"PLA",waterStock:"Clear",bridgeStock:"PLA",parts:{}};
 
     // A shared XY/Z vertex map closes the exact clipped terrain on a level
     // underside. The directed boundary of the top supplies the skirt.
@@ -104,6 +104,9 @@
     function printModel(lib,settings,laser,m,progress){
       const o={...printDefaults,...settings},hybrid=o.method==="hybrid";
       if(hybrid)Object.assign(o,{scale:laser.scale,rows:1,cols:1,foundation:printDefaults.foundation,water:"off",depth:0,keys:false,ground:"flat"});
+      if(o.tracks==="omit")o.trackHeight=printDefaults.trackHeight;
+      if(!["integrated","separate","omit"].includes(o.tracks))throw Error("Choose a railway treatment.");
+      if(hybrid&&o.tracks==="integrated")o.tracks="separate";
       if(!o.bridges)o.deck=printDefaults.deck;
       if(o.water==="off")o.depth=0;
       if(!["print","hybrid"].includes(o.method)||!["flat","dem"].includes(o.ground)||!["recess","insert","off"].includes(o.water)||
@@ -111,7 +114,7 @@
       // Validate only materials used by real parts. Inactive controls must
       // never prevent an otherwise valid manufacturing package.
       if(!o.keys&&o.water!=="insert")o.clearance=0;
-      for(const k of ["scale","width","length","height","minimum","deck","foundation"])
+      for(const k of ["scale","width","length","height","minimum","deck","foundation","trackHeight"])
         if(!(Number.isFinite(o[k])&&o[k]>0))throw Error("Enter positive "+k+" in print settings.");
       for(const k of ["depth","spacing","clearance"])if(!Number.isFinite(o[k])||o[k]<0)throw Error("Check "+k);
       if(![o.rows,o.cols].every(x=>Number.isInteger(x)&&x>0&&x<=32))throw Error("Use 1 to 32 rows and columns.");
@@ -188,7 +191,10 @@
       const integrated=[],baseHeight=dem?z(dem.max):o.foundation;
       if(hybrid){
         progress("Checking laser seats and stock");
-        hybridJob=fabricate({...laser,buildings:o.buildings==="omit"?"omit":"engrave",bridges:laser.bridges&&!o.bridges},m,progress);
+        const actions={...laser.actions};
+        if(o.tracks!=="omit")actions.rail="ignore";
+        hybridJob=fabricate({...laser,actions,buildings:o.buildings==="omit"?"omit":"engrave",
+          printedSeats:o.buildings!=="omit",printDecks:o.bridges,printRails:o.tracks!=="omit",bridges:laser.bridges&&!o.bridges},m,progress);
         if(hybridJob.report.errors.length)throw Error(hybridJob.report.errors[0]);
         if(!hybridJob.report.packing.complete)errors.push("Laser sheets incomplete. Increase stock or tile the site.");
         warnings.push(...hybridJob.report.warnings);
@@ -257,11 +263,50 @@
       if(skipped)errors.push(skipped+" buildings have missing heights or invalid footprints.");
       if(source.estimatedHeights&&o.buildings!=="omit")warnings.push(source.estimatedHeights+" heights are estimated. Buildings use level massing roofs.");
       if(tooThin)warnings.push(tooThin+" building profiles cannot contain a circle of the requested feature size.");
+      if(o.tracks!=="omit"){
+        progress("Resolving railway footprints and seats");
+        const rails=m.ground.filter(l=>l.kind==="rail").flatMap(l=>l.primitives.map(cadFace));
+        const holes=[...mapped("water"),...(o.buildings==="omit"?[]:buildings)].map(cadFace);
+        const land=holes.length&&rails.length?fabMinus(rails,holes):rails;
+        if(rails.length&&!land.length)warnings.push("No exposed on-land track profile. Check water, decks and buildings.");
+        if(o.trackHeight<o.minimum)warnings.push("Rail relief is below the minimum feature setting.");
+        let serial=0;
+        const addTrack=(poly,h)=>{
+          const outline=profile(poly);
+          if(outline.offset(-o.minimum/2).isEmpty())warnings.push("A rail strip is narrower than the minimum feature setting.");
+          let solid;
+          if(hybrid)solid=outline.extrude(o.trackHeight).translate([0,0,h]);
+          else{
+            // The top skin follows the exact closed terrain, including DEM
+            // triangle breaks. Leave a small internal union lap if integrated.
+            const mask=outline.extrude(baseHeight+o.trackHeight+1);
+            solid=terrain.translate([0,0,o.trackHeight]).intersect(mask);
+            if(o.tracks==="integrated"){integrated.push(solid);return;}
+            solid=solid.subtract(terrain);
+          }
+          out(solid,"Rail_"+fabNumber(serial++),"rail",{profileHeightMm:o.trackHeight});
+        };
+        if(hybrid){
+          let remaining=land;
+          for(const seat of [...hybridJob.stack].reverse()){
+            if(!remaining.length)break;
+            const on=fabMeet(remaining,seat.shape);
+            for(const poly of on)addTrack(poly,seat.bottom+seat.thickness);
+            remaining=fabMinus(remaining,seat.shape);
+          }
+          if(remaining.length&&fabArea(remaining)*mm*mm>.001)errors.push("Unsupported railway components. Check the laser openings.");
+        }else for(const poly of land)addTrack(poly);
+        if(rails.length)warnings.push("Rail relief is a model setting. Check elevated spans, thin strips and bearing faces.");
+      }
       if(o.bridges&&m.bridgeLayers.some(l=>l.primitives.length)){
-        const decks=cadTransport(m.bridgeLayers,m.plate);
-        for(const [i,poly] of [...decks.road,...decks.footpath].entries()){
+        const earlier=[];
+        for(const [i,{poly,layer,grade}] of bridgeProfiles(m.bridgeLayers,m.plate).entries()){
           const [low,high]=seat(poly);
-          out(profile(poly).extrude(o.deck).translate([0,0,high]),"Bridge_"+fabNumber(i),"bridge",{seatRange:[low,high]});
+          let level=high;
+          for(const a of earlier)if(a.grade<grade&&fabMeet([a.poly],[poly]).length)level=Math.max(level,a.top);
+          if(o.tracks!=="omit"&&layer.kind==="rail")level+=o.trackHeight;
+          out(profile(poly).extrude(o.deck).translate([0,0,level]),"Bridge_"+fabNumber(i),"bridge",{transport:layer.kind,seatRange:[low,high],grade});
+          earlier.push({poly,grade,top:level+o.deck});
         }
         warnings.push("Tagged bridge decks are separate. Check bearings and supports.");
       }
@@ -398,9 +443,12 @@
       try{
         if(data.assign){
           const {id,material}=data.assign;
-          const p=job.parts.find(p=>p.id===id);
-          if(!p||!material.trim()||/[\x00-\x1F]/.test(material))throw Error("Invalid part or material");
-          p.material=material;job.report.options.parts[id]={material};
+          const ids=new Set(Array.isArray(id)?id:[id]);
+          const parts=job.parts.filter(p=>ids.has(p.id));
+          if(!ids.size||parts.length!==ids.size||!material.trim()||/[\x00-\x1F]/.test(material))throw Error("Invalid part or material");
+          for(const p of parts){
+            p.material=material;job.report.options.parts[p.id]={...job.report.options.parts[p.id],material};
+          }
           job.beds=printPack(job.parts,job.report.options).beds;
           // Neither geometry nor build limits change when reassigning a name.
           self.postMessage({job:{beds:job.beds,report:printReport(job)}});return;
