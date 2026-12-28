@@ -312,6 +312,9 @@
     document.getElementById("btn-map-sat").addEventListener("click", () => switchBasemap("sat"));
     document.getElementById("btn-map-topo").addEventListener("click", () => switchBasemap("topo"));
     document.getElementById("osm-shape").addEventListener("change", syncMapPicker);
+    document.getElementById("flt-buildings").addEventListener("change",syncMapPicker);
+    for(const id of ["osm-lat","osm-lon"])document.getElementById(id).addEventListener("input",syncMapPicker);
+    syncMapPicker();
     document.getElementById("osm-lat").addEventListener("change", syncMapPicker);
     document.getElementById("osm-lon").addEventListener("change", syncMapPicker);
     document.getElementById("osm-server").addEventListener("change", e => { document.getElementById("osm-custom-url-wrap").style.display = e.target.value === "custom" ? "block" : "none"; });

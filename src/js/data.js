@@ -28,6 +28,8 @@
     }
     function switchBasemap(key) { if (!pickerMap || typeof L === "undefined") return; if (pickerTileLayer) pickerMap.removeLayer(pickerTileLayer); pickerTileLayer = L.tileLayer(BASEMAPS[key] || BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap); }
     function syncMapPicker() {
+      const gb=document.getElementById("gb-coverage");
+      if(gb)gb.hidden=!gbFrame(+document.getElementById("osm-lat").value,+document.getElementById("osm-lon").value,500)||!document.getElementById("flt-buildings").checked;
       if (!pickerMap) return;
       const lat = +document.getElementById("osm-lat").value, lon = +document.getElementById("osm-lon").value, rad = +document.getElementById("osm-radius").value || 500, shape = document.getElementById("osm-shape").value || "square";
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
@@ -211,12 +213,15 @@
       // layer was deselected. This prevents estimated grass painting over hidden houses.
       const cacheKey=mirrors[0].url+JSON.stringify([lat,lon,reqR,shape,queryFilters]);
       const cached=osmCache.get(cacheKey),fresh=cached&&Date.now()-cached.time<300000;
-      const diag=[];let tileState=null,coverState=null;
-      const tiles=(fresh&&cached.tiles?Promise.resolve(cached.tiles):readVectorTiles(lat,lon,reqR,signal)).then(v=>(tileState=v,v)).catch(()=>null);
+      const diag=[],tileAudit=fresh&&cached.tiles?cached.tileAudit||{}:{},vectorAudit={},osAudit=[],failedProviders=[];
+      let tileState=null,coverState=null;
+      const frame=filters.buildings&&document.getElementById("gb-buildings")?.checked&&gbFrame(lat,lon,reqR);
+      const tiles=(fresh&&cached.tiles?Promise.resolve(cached.tiles):readVectorTiles(lat,lon,reqR,signal,tileAudit)).then(v=>(tileState=v,v)).catch(()=>null);
       const cover=(filters.green||filters.water?fresh&&cached.raster?Promise.resolve(cached.raster):readFusedCover(lat,lon,reqR,signal):Promise.resolve(null)).then(v=>(coverState=v,v)).catch(()=>null);
       const start=performance.now();
       setFetchingUI(true,"Gathering site data from multiple sources…");
       try{
+        let sourceDate=fresh?cached.sourceDate:null;
         let elements=fresh?cached.elements:null,src=fresh?(cached.source||"OSM")+" (cached)":"",lastErr="No complete OSM response";
         // Bound total detailed-vector retrieval. A healthy regional source is tried first.
         for(const light of [false,true]){
@@ -237,8 +242,11 @@
               const remark=String(parsed.remark||"");
               if(/runtime error|timed?\s*out|timeout|out of memory|query run out|rate limit|too many requests|incomplete result/i.test(remark))throw Error("Incomplete response: "+remark);
               if(!current())return;
+              if(parsed.elements.length&&parsed.elements.every(e=>!e?.geometry?.length&&!e?.members?.length&&e?.type!=="node"))throw Error("Missing geometry");
+              if(!parsed.elements.length&&!light&&tileState?.length)throw Error("Empty primary response with tile evidence");
+              sourceDate=parsed.osm3s?.timestamp_osm_base||null;
               elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
-            }catch(error){lastErr=error.message||"Network error";diag.push("["+m.name+"] "+lastErr);if(!current())return;}
+            }catch(error){lastErr=error.message||"Network error";failedProviders.push({name:m.name,error:lastErr.slice(0,160)});diag.push("["+m.name+"] "+lastErr);if(!current())return;}
             // If detailed search has been unsuccessful for a reasonable time and
             // a complete tile backup is already ready, use it rather than waiting minutes.
             if(tileState?.length&&performance.now()-start>42000)break;
@@ -271,11 +279,31 @@
             result=vector;
             note.push("Generalized OpenFreeMap vector backup used; measurements may be approximate.");
           }else{
-            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters);
+            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit);
             note.push(n?n+" supplementary map areas or features from OpenFreeMap.":"OpenFreeMap cross-check found no additional confident shapes.");
           }
           diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
         }else diag.push("OpenFreeMap vector backup unavailable.");
+        if(tileAudit.failed?.length)note.push("Partial vector coverage · "+tileAudit.failed.length+" of "+tileAudit.requested+" tiles missing.");
+        if(tileAudit.zoom===13)note.push("Reduced vector detail at zoom 13. Check small buildings.");
+        if(frame){
+          for(const area of frame.areas){
+            if(!current())return;
+            const audit={area};osAudit.push(audit);
+            setFetchingUI(true,"Checking OS OpenMap Local · "+area+"…");
+            try{
+              const data=await loadBritishArea(frame,area,signal);
+              if(!current())return;
+              const backup=britishCandidates(frame,data.records,area,data.edition,reqR,shape);
+              const n=supplementMissingBuildings(result,backup,reqR,audit);
+              Object.assign(audit,{bytes:data.size,edition:data.edition,rejected:backup.rejected});
+              note.push("OS "+area+" · "+n+" supplementary building outlines. Generalised blocks, approximate alignment.");
+            }catch(e){
+              if(!current())return;
+              audit.error=e.message;note.push("OS "+area+" unavailable. Existing sources retained.");diag.push("OS "+area+" · "+e.message);
+            }
+          }
+        }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
         else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
         if(filters.green||filters.water)try{note.push(addEstimatedCover(result,raster,reqR,shape,filters));}
@@ -303,13 +331,15 @@
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(!fresh&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
-          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileData,raster,source:src});
+          osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileAudit.failed?.length?null:tileData,tileAudit,raster,source:src,sourceDate});
         }
         const siteLabel=(document.getElementById("osm-search").value||"SITE").trim();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
-            detailed:!!usedDetailed,vectorTiles:tileData?.length||0,
+            detailed:!!detailedHasFeatures,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
+            vectorCoverage:tileAudit,buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
+            warnings:note.slice(),
             duplicates:counts.duplicates||0,repaired:counts.repairedAreas||0,partRepairs:counts.partRepairs||0,
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
             satellite:raster?{provider:raster.provider,agree:raster.agree,single:raster.single,conflict:raster.conflict,unknown:raster.unknown,ambiguous:raster.ambiguous}:null
@@ -329,7 +359,7 @@
       const layers=state.layers,scope=state.siteEvidence,t=state.terrain;
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
-          estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
+          supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
@@ -341,6 +371,8 @@
             const key=["active","disused","abandoned","construction","proposed"].includes(p.railStatus)?p.railStatus:"unspecified";
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
+          if(p.generalized&&!p.estimatedCover)r.supplementary++;
+          if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
           if(p.estimatedRoof)r.estimatedRoofs++;
@@ -358,6 +390,6 @@
         (scope?.satellite?scope.satellite.conflict+" conflicting satellite cells. ":"")+
         coverageNote(layers,state.siteRadiusM,state.siteClipShape);
       return {version:"__AXO_VERSION__",site:state.docName,summary,scope:"All loaded layers. A mapped feature with an inferred dimension counts as estimated. Raster cells are separate from feature counts. No independent survey.",accuracyM:null,
-        categories,acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
+        categories,recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
           gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null}:null};
     }

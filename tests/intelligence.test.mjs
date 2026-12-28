@@ -60,3 +60,30 @@ test('explicit roof rise, small structures, lane and trail evidence',()=>{
  assert.equal(c.classifySite({water:'retention_pond'}).isWaterA,true);
  assert.ok(c.classifySite({wetland:'salt_marsh'}).isGreen);
 });
+
+test('Leicester SK grid alignment, frozen OS gap polygons and idempotent recovery',()=>{
+ const c=app(),f=JSON.parse(readFileSync('tests/fixtures/leicester-terraces-os.json','utf8'));
+ const g=c.gbFrame(f.lat,f.lon,f.radius);
+ assert.equal(g.areas.join(),'SK');
+ // Independent pyproj EPSG 4326 -> 27700 Helmert result, not surveyed accuracy.
+ assert.ok(Math.hypot(g.x-458131.983,g.y-305293.986)<.01);
+ assert.equal(c.gbFrame(-33,151,500),null);
+ const q=c.britishCandidates(g,f.records,f.area,f.edition,500,'square'),a=c.parseOSMElements([],f.lat,f.lon,500);
+ assert.equal(q.rejected,0);
+ assert.equal(c.supplementMissingBuildings(a,q,500),13); // SK 1051151 splits in two at the site edge.
+ assert.equal(c.supplementMissingBuildings(a,q,500),0);
+ const b=a.layers.find(l=>l.kind==='building').primitives;
+ assert.equal(b.filter(p=>p.sourceRef.endsWith("/1051151")).length,2);
+ assert.ok(b.every(p=>p.sourceIds[0]==='osgb'&&p.estimatedHeight&&p.points.every(([x,y])=>Math.max(Math.abs(x),Math.abs(y))<=48.00001)));
+});
+test('no pixel exclusion around shared walls, tiny outhouses, holes or duplicates at any scale',()=>{
+ for(const radius of [120,500,2500]){
+  const c=app(),items=Array.from({length:9},(_,i)=>way(i,{building:'house'},i*4,0,4,9));
+  const first=c.parseOSMElements(items.slice(0,1),0,0,radius);
+  const backup=c.parseOSMElements([...items,way(42,{building:'shed'},20,20,2,2),way(43,{building:'yes'},2,0,3,9)],0,0,radius);
+  const audit={};
+  assert.equal(c.supplementMissingBuildings(first,backup,radius,audit),9);
+  assert.equal(audit.overlaps,2);
+  assert.equal(c.supplementMissingBuildings(first,backup,radius),0);
+ }
+});
