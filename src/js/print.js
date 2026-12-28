@@ -422,7 +422,29 @@
         finally{URL.revokeObjectURL(url);}
         master=masterSite();
         job=printModel(lib,data.options,data.laser,master,progress);
-        self.postMessage({job:{parts:job.parts,beds:job.beds,report:printReport(job)}});
+        const context=[];
+        if(job.laser){
+          // Preview each nominal laser component in its actual seat. Keep
+          // these separate from the print job, bed packing and all encoders.
+          const laser=job.laser;
+          for(const s of laser.sheets){
+            if(s.local||!s.shape.length)continue;
+            const paths=s.shape.flatMap(poly=>poly.map(r=>r.map(([x,y])=>[x*laser.mm,-y*laser.mm])));
+            const solid=new lib.CrossSection(paths,"EvenOdd").extrude(s.thickness).translate([0,0,s.bottom]);
+            if(solid.status()!=="NoError"||solid.isEmpty())throw Error("Cannot show laser component "+s.id);
+            const {vertProperties:v,triVerts:f}=solid.getMesh(),normals=new Float32Array(f.length);
+            for(let i=0;i<f.length;i+=3){
+              const a=f[i]*3,b=f[i+1]*3,c=f[i+2]*3;
+              const x=v[b]-v[a],y=v[b+1]-v[a+1],z=v[b+2]-v[a+2];
+              const X=v[c]-v[a],Y=v[c+1]-v[a+1],Z=v[c+2]-v[a+2];
+              const n=[y*Z-z*Y,z*X-x*Z,x*Y-y*X],d=Math.hypot(...n)||1;
+              normals.set(n.map(q=>q/d),i);
+            }
+            context.push({id:s.id,v,f,normals,lo:[0,0,s.bottom],rgb:s.colour.match(/../g)?.length===3?s.colour.slice(1).match(/../g).map(q=>parseInt(q,16)):[190,173,140]});
+            solid.delete();
+          }
+        }
+        self.postMessage({job:{context,parts:job.parts,beds:job.beds,report:printReport(job)}});
       }catch(e){self.postMessage({error:e.message||String(e)});}
     }
     /*print-end*/

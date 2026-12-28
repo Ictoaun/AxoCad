@@ -751,3 +751,11 @@
       #print-caption {display:none}
       #print-controls {padding:12px}
     }
+
+    #print-canvas {touch-action:none;cursor:grab}
+    #print-canvas:active {cursor:grabbing}
+    #print-message:empty {display:none}
+    #print-message {pointer-events:none}
+    #print-preview .studio-tools {flex-wrap:wrap}
+    #print-nav[hidden] {display:none}
+    @media(max-width:550px){#print-preview .view-switch button{font-size:10px;padding:5px 2px}}
