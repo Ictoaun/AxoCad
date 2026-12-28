@@ -488,13 +488,14 @@
         const railStatus=states.find(k=>type===k||t[k]==="yes"||(!t.railway&&t[k+":railway"]))||"active";
         const extra=transportInfo(t);
         const buried=!!(t.tunnel&&t.tunnel!=="no")||t.location==="underground"||t.indoor==="yes"||
-          (!extra.bridge&&t.location!=="surface"&&(type==="subway"||extra.grade<0));
+          (!extra.bridge&&t.location!=="surface"&&type==="subway");
         const mapped=mappedRoadWidth(t),estimate=parseOsmLengthMeters(t.est_width);
         return {...extra,railway:type,railStatus,buried,referenceOnly:buried||railStatus!=="active",
           service:t.service,usage:t.usage,gauge:t.gauge,widthM:mapped||(estimate>=.3&&estimate<=15?estimate:type==="tram"?2.5:type==="narrow_gauge"?2:3),
           estimatedWidth:!mapped};
       }
       let repairedAreas=0,rejectedAreas=0,duplicates=0,partRepairs=0,conflicts=0,sourceRef;
+      let incompleteRings=0,invalidWays=0,subthreshold=0,hiddenTransport=0;
       const buildingOutlines = [], buildingPartsRaw = [], roads = [], roadAreas = [], footpaths = [], footpathAreas = [], green = [], water = [], waterLines = [], coastlines = [], plazas = [], parking = [], beaches = [], seenIds = new Set();
 
       const buildCandidate = (llPts, innerRingsLL, tags, isPart) => {
@@ -517,7 +518,7 @@
         // not evidence for ground-level slabs. Avoid inventing solid walls.
         if((tags["building:part"]==="roof"||tags.building==="roof")&&metrics.minH===0){conflicts++;return;}
         for(const {points:mPts,holes} of faces){
-          if(Math.abs(signedPolyArea(mPts))<0.05)continue;
+          if(Math.abs(signedPolyArea(mPts))<0.05){subthreshold++;continue;}
           let sx=0,sy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
           for(const [x,y] of mPts){sx+=x;sy+=y;minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
           (isPart?buildingPartsRaw:buildingOutlines).push({mPts,sourceRef,holesSlab:holes.map(h=>h.map(toSlab)),cx:sx/mPts.length,cy:sy/mPts.length,minX,maxX,minY,maxY,metrics,isPart});
@@ -603,7 +604,7 @@
         if (el.id !== undefined) { if (seenIds.has(uid)){duplicates++;return;} seenIds.add(uid); }
         const t = el.tags || {};
         if (el.type === "relation" && ["route","route_master","waterway","boundary"].includes(t.type)) return;
-        if (el.geometry?.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat))) return;
+        if (el.geometry?.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat))){invalidWays++;return;}
         const track=el.type==="way"&&!t.building&&!t["building:part"]?trackInfo(t):null;
         if(track){
           // A former railway may now be a mapped trail. A street-running
@@ -637,8 +638,11 @@
         }
         // Underground pedestrian routes are not surface cutouts either.
         if((t.highway||t["area:highway"]||t.footway||t.cycleway)&&!t.building&&!t["building:part"]&&
-          ((t.tunnel&&t.tunnel!=="no")||t.location==="underground"||
-            (+t.layer<0&&t.location!=="surface"&&!t.bridge)))return;
+          ((t.tunnel&&t.tunnel!=="no")||t.location==="underground"||t.indoor==="yes")){
+          hiddenTransport++;return;
+        }
+        // An open cutting or a towpath under an overpass can have layer=-1.
+        // Relative drawing order alone is not evidence of a tunnel.
         if(t.indoor==="yes"||t.location==="underground"&&t.building)return;
 
         if(el.type==="node" && f.green && /^(tree|shrub)$/.test(t.natural) && Number.isFinite(el.lon)&&Number.isFinite(el.lat)){
@@ -681,7 +685,12 @@
           else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { estimatedWidth:!mappedRoadWidth(t), widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, ...transportInfo(t), w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
         } else if (el.type === "relation" && Array.isArray(el.members)) {
           const outers = stitchRelationRings(el.members, "outer");
-          const inners = stitchRelationRings(el.members, "inner").filter(r => r.closed).map(r => r.pts);
+          const innerChains=stitchRelationRings(el.members,"inner");
+          if(t.type==="multipolygon"){
+            incompleteRings+=outers.filter(r=>!r.closed).length+innerChains.filter(r=>!r.closed).length;
+            if(!outers.length)incompleteRings++;
+          }
+          const inners=innerChains.filter(r=>r.closed).map(r=>r.pts);
           outers.forEach(({ pts, closed }) => {
             const projectedOuter=pts.map(p=>toMeters(...p));
             const myInners = inners.filter(ir => ir.length && pointInPoly(...toMeters(...ir[0]),projectedOuter));
@@ -815,7 +824,7 @@
         makeCategory("Buildings", "building", "Buildings", "#0f172a", "#ffffff", buildings)
       ];
       for(const l of layers)for(const p of l.primitives){p.sourceIds=["osm"];if(!p.source)p.source="OpenStreetMap";}
-      return { layers, counts: { rails:rails.length,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
+      return { layers, counts: { rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
     }
 
     function parseDXF(text, filename) {

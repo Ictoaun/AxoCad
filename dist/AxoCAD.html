@@ -5630,9 +5630,9 @@ const earTriangles=earTrianglesFactory();
 
       let planFaces;
       const drawTransportNetwork = (layer, zAt) => {
-        const isFoot = layer.kind === "footpath",isRail=layer.kind==="rail";
-        const edgeCol = isRail?theme.railSurface:isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
-        const fillCol = isRail?theme.railSurface:isFoot ? (theme.footpathSurface || theme.roadSurface) : theme.roadSurface;
+        const isFoot = layer.kind === "footpath";
+        const edgeCol = isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
+        const fillCol = isFoot ? (theme.footpathSurface || theme.roadSurface) : theme.roadSurface;
         const customFill = layer.customColor ? (layer.fill || layer.color) : null;
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
@@ -5651,7 +5651,7 @@ const earTriangles=earTrianglesFactory();
           return;
         }
         const farLod = !exporting && detail < 0.24;
-        const widthScale = isRail?1:clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
+        const widthScale = clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
         
 
@@ -5683,7 +5683,7 @@ const earTriangles=earTrianglesFactory();
         const simplifyTolerance = (0.045 + 0.74 * (1 - detail)) / Math.max(0.1, unitScale);
         const minWidthPx = isFoot ? 0.70 + 0.68 * detail : 0.58 + 1.10 * detail;
         const maxWidthPx = isFoot ? 0.95 + 6.55 * detail : 1.30 + 13.70 * detail;
-        const defaultWidthM = isRail?3:isFoot ? 1.8 : 4.8;
+        const defaultWidthM = isFoot ? 1.8 : 4.8;
         const candidates = [];
 
         layer.primitives.forEach(p => {
@@ -5698,7 +5698,7 @@ const earTriangles=earTrianglesFactory();
             if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > (exporting?0:0.025)) pts.push(q);
           });
           if (pts.length < 2) return;
-          const drawPts = !isRail&&!exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
+          const drawPts = !exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
           if (drawPts.length < 2) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const screenPts = drawPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -5706,10 +5706,10 @@ const earTriangles=earTrianglesFactory();
           for (let i = 1; i < screenPts.length; i++) lengthPx += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
           const priority = roadPriority(p.highway);
           const minPathPx = (priority >= 6 ? 1.7 : (isFoot ? 0.45 : 2.6)) + (1 - detail) * (priority >= 6 || isFoot ? 0.7 : 1.7);
-          if (!isRail&&!exporting && detail < 0.46 && lengthPx < minPathPx) return;
+          if (!exporting && detail < 0.46 && lengthPx < minPathPx) return;
           const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
           const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
-          const screenWidth = exporting ? widthM*pxPerM : isRail?Math.max(.52,widthM*pxPerM):clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
+          const screenWidth = exporting ? widthM*pxPerM : clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
           candidates.push({ screenPts, width: screenWidth, priority, lengthPx });
         });
 
@@ -5718,7 +5718,7 @@ const earTriangles=earTrianglesFactory();
         const occupied = new Map(), filtered = [];
         // The extra screen-space pass is reserved for genuinely dense, zoomed-out
         // networks; small sites keep the faster direct path rendering.
-        const densityLod = !isRail&&!exporting && detail < 0.72 && candidates.length > 120;
+        const densityLod = !exporting && detail < 0.72 && candidates.length > 120;
         if (densityLod) candidates.sort((a, b) => b.priority - a.priority || b.lengthPx - a.lengthPx);
         const cellSize = 2.15 - 0.55 * detail, sampleStep = Math.max(2.8, cellSize * 1.55);
         const angleDiff = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
@@ -11282,7 +11282,8 @@ const earTriangles=earTrianglesFactory();
     async function readVectorTiles(lat,lon,radius,signal,status={}){
       const plan=vectorTilePlan(lat,lon,radius);
       Object.assign(status,{requested:plan.length,failed:[],retries:0,zoom:plan[0]?.z});
-      if(!plan.length)return null;
+      if(!plan.length){status.error="Outside vector coverage or request exceeds 16 tiles";return null;}
+      if(signal.aborted)return null;
       try{
         if(!vectorTileJSON||Date.now()-vectorTileJSON.time>600000){
           const json=await boundedPayload("https://tiles.openfreemap.org/planet",signal,6500,"json",2*1024*1024);
@@ -11302,7 +11303,7 @@ const earTriangles=earTrianglesFactory();
                   const bytes=await boundedPayload(url,signal,11000);
                   if(!bytes.length)throw Error("Empty tile");
                   data=readMVT(bytes);
-                  if(!data.length)throw Error("No supported tile layers");
+                  if(!data.length||!data.some(l=>l.features?.length))throw Error("No supported tile features");
                   break;
                 }catch(e){
                   if(signal.aborted)return null;
@@ -11581,6 +11582,8 @@ const earTriangles=earTrianglesFactory();
     }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters,audit={}){
       if(!vector)return 0;
+      const routes=["road","footpath","rail"];
+      const before=Object.fromEntries(primary.layers.map(l=>[l.kind,l.primitives.length]));
       const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
       const size=640;
       let added=0;
@@ -11595,6 +11598,12 @@ const earTriangles=earTrianglesFactory();
       }
       if(hadBuildings&&filters.buildings)added+=supplementMissingBuildings(primary,vector,radius,audit);
       added+=supplementMissingTransport(primary,vector,radius,filters);
+      audit.transport=Object.fromEntries(routes.map(kind=>{
+        const n=primary.layers.find(l=>l.kind===kind)?.primitives.length||0;
+        const candidates=vector.layers.find(l=>l.kind===kind)?.primitives.length||0;
+        return [kind,{detailed:before[kind]||0,candidates,added:n-(before[kind]||0),
+          excludedByFilter:!filters[FILTER_FOR_KIND[kind]],referenceGuard:kind==="rail"&&!!primary.counts?.excludedRails}];
+      }));
       let occupied=footprintPixels(primary.layers,radius,size);
       for(const kind of ["parking","plaza","water","beach","green"]){
         if(!filters[FILTER_FOR_KIND[kind]])continue;
@@ -12662,13 +12671,14 @@ const earTriangles=earTrianglesFactory();
         const railStatus=states.find(k=>type===k||t[k]==="yes"||(!t.railway&&t[k+":railway"]))||"active";
         const extra=transportInfo(t);
         const buried=!!(t.tunnel&&t.tunnel!=="no")||t.location==="underground"||t.indoor==="yes"||
-          (!extra.bridge&&t.location!=="surface"&&(type==="subway"||extra.grade<0));
+          (!extra.bridge&&t.location!=="surface"&&type==="subway");
         const mapped=mappedRoadWidth(t),estimate=parseOsmLengthMeters(t.est_width);
         return {...extra,railway:type,railStatus,buried,referenceOnly:buried||railStatus!=="active",
           service:t.service,usage:t.usage,gauge:t.gauge,widthM:mapped||(estimate>=.3&&estimate<=15?estimate:type==="tram"?2.5:type==="narrow_gauge"?2:3),
           estimatedWidth:!mapped};
       }
       let repairedAreas=0,rejectedAreas=0,duplicates=0,partRepairs=0,conflicts=0,sourceRef;
+      let incompleteRings=0,invalidWays=0,subthreshold=0,hiddenTransport=0;
       const buildingOutlines = [], buildingPartsRaw = [], roads = [], roadAreas = [], footpaths = [], footpathAreas = [], green = [], water = [], waterLines = [], coastlines = [], plazas = [], parking = [], beaches = [], seenIds = new Set();
 
       const buildCandidate = (llPts, innerRingsLL, tags, isPart) => {
@@ -12691,7 +12701,7 @@ const earTriangles=earTrianglesFactory();
         // not evidence for ground-level slabs. Avoid inventing solid walls.
         if((tags["building:part"]==="roof"||tags.building==="roof")&&metrics.minH===0){conflicts++;return;}
         for(const {points:mPts,holes} of faces){
-          if(Math.abs(signedPolyArea(mPts))<0.05)continue;
+          if(Math.abs(signedPolyArea(mPts))<0.05){subthreshold++;continue;}
           let sx=0,sy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
           for(const [x,y] of mPts){sx+=x;sy+=y;minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
           (isPart?buildingPartsRaw:buildingOutlines).push({mPts,sourceRef,holesSlab:holes.map(h=>h.map(toSlab)),cx:sx/mPts.length,cy:sy/mPts.length,minX,maxX,minY,maxY,metrics,isPart});
@@ -12777,7 +12787,7 @@ const earTriangles=earTrianglesFactory();
         if (el.id !== undefined) { if (seenIds.has(uid)){duplicates++;return;} seenIds.add(uid); }
         const t = el.tags || {};
         if (el.type === "relation" && ["route","route_master","waterway","boundary"].includes(t.type)) return;
-        if (el.geometry?.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat))) return;
+        if (el.geometry?.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat))){invalidWays++;return;}
         const track=el.type==="way"&&!t.building&&!t["building:part"]?trackInfo(t):null;
         if(track){
           // A former railway may now be a mapped trail. A street-running
@@ -12811,8 +12821,11 @@ const earTriangles=earTrianglesFactory();
         }
         // Underground pedestrian routes are not surface cutouts either.
         if((t.highway||t["area:highway"]||t.footway||t.cycleway)&&!t.building&&!t["building:part"]&&
-          ((t.tunnel&&t.tunnel!=="no")||t.location==="underground"||
-            (+t.layer<0&&t.location!=="surface"&&!t.bridge)))return;
+          ((t.tunnel&&t.tunnel!=="no")||t.location==="underground"||t.indoor==="yes")){
+          hiddenTransport++;return;
+        }
+        // An open cutting or a towpath under an overpass can have layer=-1.
+        // Relative drawing order alone is not evidence of a tunnel.
         if(t.indoor==="yes"||t.location==="underground"&&t.building)return;
 
         if(el.type==="node" && f.green && /^(tree|shrub)$/.test(t.natural) && Number.isFinite(el.lon)&&Number.isFinite(el.lat)){
@@ -12855,7 +12868,12 @@ const earTriangles=earTrianglesFactory();
           else if (isRoad && !isRoadArea && !isParking && f.roads) addPolyline(pts, roads, { estimatedWidth:!mappedRoadWidth(t), widthM: getOsmRoadWidthM({ ...t, highway: highwayClass }), highway: highwayClass, isFootpath: false, ...transportInfo(t), w: /motorway|trunk|primary/.test(highwayClass) ? 1.4 : /secondary|tertiary/.test(highwayClass) ? 1.05 : 0.8 });
         } else if (el.type === "relation" && Array.isArray(el.members)) {
           const outers = stitchRelationRings(el.members, "outer");
-          const inners = stitchRelationRings(el.members, "inner").filter(r => r.closed).map(r => r.pts);
+          const innerChains=stitchRelationRings(el.members,"inner");
+          if(t.type==="multipolygon"){
+            incompleteRings+=outers.filter(r=>!r.closed).length+innerChains.filter(r=>!r.closed).length;
+            if(!outers.length)incompleteRings++;
+          }
+          const inners=innerChains.filter(r=>r.closed).map(r=>r.pts);
           outers.forEach(({ pts, closed }) => {
             const projectedOuter=pts.map(p=>toMeters(...p));
             const myInners = inners.filter(ir => ir.length && pointInPoly(...toMeters(...ir[0]),projectedOuter));
@@ -12989,7 +13007,7 @@ const earTriangles=earTrianglesFactory();
         makeCategory("Buildings", "building", "Buildings", "#0f172a", "#ffffff", buildings)
       ];
       for(const l of layers)for(const p of l.primitives){p.sourceIds=["osm"];if(!p.source)p.source="OpenStreetMap";}
-      return { layers, counts: { rails:rails.length,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
+      return { layers, counts: { rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
     }
 
     function parseDXF(text, filename) {
@@ -13708,6 +13726,11 @@ const earTriangles=earTrianglesFactory();
         catch(error){diag.push("Vector backup validation failed: "+error.message);}
         if(!result)result=parseOSMElements([],lat,lon,reqR,shape,ALL_SITE_FILTERS);
         const detailedHasFeatures=result.layers.some(l=>l.primitives.length);
+        const detailedCounts=Object.fromEntries(result.layers.map(l=>[l.kind,l.primitives.length]));
+        const vectorCounts=Object.fromEntries((vector?.layers||[]).map(l=>[l.kind,l.primitives.length]));
+        if(result.counts.incompleteRings)note.push(result.counts.incompleteRings+" incomplete multipolygon chains. Check boundaries.");
+        if(vector&&detailedHasFeatures&&filters.buildings&&vectorCounts.building>20&&vectorCounts.building>2*detailedCounts.building)
+          note.push("Detailed source has fewer than half as many building pieces as the vector tiles. Check missing blocks or differences in granularity.");
         if(vector){
           if(!detailedHasFeatures){
             // Use the vector backup as mapped geometry when no detailed source is usable.
@@ -13761,7 +13784,7 @@ const earTriangles=earTrianglesFactory();
         if(!layers.some(l=>l.primitives.length)){
           setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
         }
-        if(!detailedHasFeatures&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
+        if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(!fresh&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
@@ -13773,7 +13796,10 @@ const earTriangles=earTrianglesFactory();
         setFetchingUI(false);activeFetchCtrl=null;
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
-            vectorCoverage:tileAudit,buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
+            detailedCounts,vectorCounts,vectorCoverage:tileAudit,
+            exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
+              buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
+            buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
             warnings:note.slice(),
             duplicates:counts.duplicates||0,repaired:counts.repairedAreas||0,partRepairs:counts.partRepairs||0,
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
@@ -13821,11 +13847,18 @@ const earTriangles=earTrianglesFactory();
         r.sourceIds=[...sources];r.references=[...refs];return r;
       });
       const total=k=>categories.reduce((n,r)=>n+r[k],0);
-      const summary=total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
+      const osRows=scope?.buildingRecovery?.osOpenMapLocal;
+      const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0),0):0;
+      const partial=scope?.vectorCoverage?.failed?.length||0;
+      const summary=(osAdded?osAdded+" supplementary OS outlines. ":"")+
+        (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
         (scope?.satellite?scope.satellite.conflict+" conflicting satellite cells. ":"")+
         coverageNote(layers,state.siteRadiusM,state.siteClipShape);
       return {version:"1.5.3",site:state.docName,summary,scope:"All loaded layers. A mapped feature with an inferred dimension counts as estimated. Raster cells are separate from feature counts. No independent survey.",accuracyM:null,
-        categories,recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
+        categories,emptyOrFiltered:categories.filter(r=>!r.total).map(r=>r.layer),
+        completeness:"Unknown. Counts refer to clipped pieces, including parts. Sources can share the same original mapping.",
+        bridgeElevation:"Terrain envelopes and relative grade separation are estimates. Elevation tags require a compatible vertical datum.",
+        recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
           gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null}:null};
     }
     // Use the same standalone functions on either thread. Only trusted source

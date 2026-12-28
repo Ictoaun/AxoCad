@@ -774,7 +774,8 @@
     async function readVectorTiles(lat,lon,radius,signal,status={}){
       const plan=vectorTilePlan(lat,lon,radius);
       Object.assign(status,{requested:plan.length,failed:[],retries:0,zoom:plan[0]?.z});
-      if(!plan.length)return null;
+      if(!plan.length){status.error="Outside vector coverage or request exceeds 16 tiles";return null;}
+      if(signal.aborted)return null;
       try{
         if(!vectorTileJSON||Date.now()-vectorTileJSON.time>600000){
           const json=await boundedPayload("https://tiles.openfreemap.org/planet",signal,6500,"json",2*1024*1024);
@@ -794,7 +795,7 @@
                   const bytes=await boundedPayload(url,signal,11000);
                   if(!bytes.length)throw Error("Empty tile");
                   data=readMVT(bytes);
-                  if(!data.length)throw Error("No supported tile layers");
+                  if(!data.length||!data.some(l=>l.features?.length))throw Error("No supported tile features");
                   break;
                 }catch(e){
                   if(signal.aborted)return null;
@@ -1073,6 +1074,8 @@
     }
     function fuseVectorSurfaces(primary,vector,radius,shape,filters,audit={}){
       if(!vector)return 0;
+      const routes=["road","footpath","rail"];
+      const before=Object.fromEntries(primary.layers.map(l=>[l.kind,l.primitives.length]));
       const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
       const size=640;
       let added=0;
@@ -1087,6 +1090,12 @@
       }
       if(hadBuildings&&filters.buildings)added+=supplementMissingBuildings(primary,vector,radius,audit);
       added+=supplementMissingTransport(primary,vector,radius,filters);
+      audit.transport=Object.fromEntries(routes.map(kind=>{
+        const n=primary.layers.find(l=>l.kind===kind)?.primitives.length||0;
+        const candidates=vector.layers.find(l=>l.kind===kind)?.primitives.length||0;
+        return [kind,{detailed:before[kind]||0,candidates,added:n-(before[kind]||0),
+          excludedByFilter:!filters[FILTER_FOR_KIND[kind]],referenceGuard:kind==="rail"&&!!primary.counts?.excludedRails}];
+      }));
       let occupied=footprintPixels(primary.layers,radius,size);
       for(const kind of ["parking","plaza","water","beach","green"]){
         if(!filters[FILTER_FOR_KIND[kind]])continue;

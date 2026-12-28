@@ -273,6 +273,11 @@
         catch(error){diag.push("Vector backup validation failed: "+error.message);}
         if(!result)result=parseOSMElements([],lat,lon,reqR,shape,ALL_SITE_FILTERS);
         const detailedHasFeatures=result.layers.some(l=>l.primitives.length);
+        const detailedCounts=Object.fromEntries(result.layers.map(l=>[l.kind,l.primitives.length]));
+        const vectorCounts=Object.fromEntries((vector?.layers||[]).map(l=>[l.kind,l.primitives.length]));
+        if(result.counts.incompleteRings)note.push(result.counts.incompleteRings+" incomplete multipolygon chains. Check boundaries.");
+        if(vector&&detailedHasFeatures&&filters.buildings&&vectorCounts.building>20&&vectorCounts.building>2*detailedCounts.building)
+          note.push("Detailed source has fewer than half as many building pieces as the vector tiles. Check missing blocks or differences in granularity.");
         if(vector){
           if(!detailedHasFeatures){
             // Use the vector backup as mapped geometry when no detailed source is usable.
@@ -326,7 +331,7 @@
         if(!layers.some(l=>l.primitives.length)){
           setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
         }
-        if(!detailedHasFeatures&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
+        if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(!fresh&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
@@ -338,7 +343,10 @@
         setFetchingUI(false);activeFetchCtrl=null;
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
-            vectorCoverage:tileAudit,buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
+            detailedCounts,vectorCounts,vectorCoverage:tileAudit,
+            exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
+              buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
+            buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
             warnings:note.slice(),
             duplicates:counts.duplicates||0,repaired:counts.repairedAreas||0,partRepairs:counts.partRepairs||0,
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
@@ -386,10 +394,17 @@
         r.sourceIds=[...sources];r.references=[...refs];return r;
       });
       const total=k=>categories.reduce((n,r)=>n+r[k],0);
-      const summary=total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
+      const osRows=scope?.buildingRecovery?.osOpenMapLocal;
+      const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0),0):0;
+      const partial=scope?.vectorCoverage?.failed?.length||0;
+      const summary=(osAdded?osAdded+" supplementary OS outlines. ":"")+
+        (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
         (scope?.satellite?scope.satellite.conflict+" conflicting satellite cells. ":"")+
         coverageNote(layers,state.siteRadiusM,state.siteClipShape);
       return {version:"__AXO_VERSION__",site:state.docName,summary,scope:"All loaded layers. A mapped feature with an inferred dimension counts as estimated. Raster cells are separate from feature counts. No independent survey.",accuracyM:null,
-        categories,recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
+        categories,emptyOrFiltered:categories.filter(r=>!r.total).map(r=>r.layer),
+        completeness:"Unknown. Counts refer to clipped pieces, including parts. Sources can share the same original mapping.",
+        bridgeElevation:"Terrain envelopes and relative grade separation are estimates. Elevation tags require a compatible vertical datum.",
+        recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
           gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null}:null};
     }

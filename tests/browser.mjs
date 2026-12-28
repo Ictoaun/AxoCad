@@ -1,3 +1,4 @@
+import {retrievalChecks} from "./retrieval-checks.mjs";
 import {symbolChecks} from "./symbol-checks.mjs";
 import {networkChecks} from './network-checks.mjs';
 import {railChecks} from "./rail-checks.mjs";
@@ -309,6 +310,7 @@ try{
  await waterPage.close();
  check('Nairn source fusion, clipping, estuary seams, bridge and island safeguards, worker and export parity');
  const symbols=await open("dist/AxoCAD.html");results.symbols=await symbolChecks(symbols,out);await symbols.close();check("nine-layer sample, normal rail marks and unchanged physical geometry");
+ const recovery=await open("dist/AxoCAD.html");results.recovery=await retrievalChecks(recovery);await recovery.close();check("Leicester recovery, tile retries, OS outage, attribution and project restoration");
  const networks=await open("dist/AxoCAD.html");results.networks=await networkChecks(networks);await networks.close();check("abutments, width transitions, paths, grade and tunnels");
  const outputPage=await open("dist/AxoCAD.html");
  results.output=await outputChecks(outputPage);await outputPage.close();
