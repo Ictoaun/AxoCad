@@ -1,3 +1,9 @@
+# AxoCad v1.5.1 — 3D printing and hybrid fabrication (review)
+
+- Added a separate manufacturing workflow for scaled solid terrain, integrated or loose buildings, bridge decks, recessed water, inserts, keyed tiles and material-specific beds. Preserved laser defaults.
+- Added cancellable offline geometry processing, checked millimetre 3MF assemblies and bed files, local STL/OBJ pairs, a manifest and coordinated hybrid laser packages.
+- Fixed collapsing vertices around circular DEM recesses and coincident edges after STL welding. Added [readback and regression procedures](docs/PRINTING_1_5_1.md) with limitations.
+
 # AxoCad v1.5.0 — Geographical Intelligence (review)
 
 - Reconciled building parts, relation members, thin channels and dimension tags. Added source references, local terrain gap handling and a geographical quality download.

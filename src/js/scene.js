@@ -137,6 +137,7 @@
     function replaceSceneLayers(newLayers, docName, meta = {}) {
       if(Array.isArray(newLayers))validateLayers(newLayers);
       if(activeFetchCtrl)cancelActiveFetch(true);
+      if(meta.resetTerrain&&state.printSettings)state.printSettings.parts={};
       state.siteEvidence=meta.siteEvidence||null;
       state.layers = Array.isArray(newLayers) ? newLayers : [];
       state.docName = docName || "UNTITLED"; state.panX = Number.isFinite(meta.panX)?meta.panX:0; state.panY = Number.isFinite(meta.panY)?meta.panY:10;
