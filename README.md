@@ -1,6 +1,8 @@
-# AxoCad v1.5.2
+# AxoCad v1.5.3
 
-**Development build for review.** Read the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md) for controls, test measurements and limitations.
+**Geographical completeness and network geometry · development build for review.** Open the [standalone app](dist/AxoCAD.html) locally and try the nine-layer demonstration. For Leicester set a 500 m square radius around 52.642282, −1.142321 and select **Fill building gaps · Great Britain** before loading. This optional OS source can involve a large regional download. See the [coverage comparison, railway styling and limits](docs/GEOGRAPHY_1_5_3.md).
+
+In **Layers → Style → Rail symbols**, adjust line weight, mark spacing or length. Presentation marks never enter CAD or fabrication. Read the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md) for controls, test measurements and limitations.
 
 Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and immutable original baseline. Start with the [v1.4.1 fabrication guide](docs/FABRICATION_1_4_1.md) for examples, measurements and manual checks. See the [v1.4.0 CAD notes](docs/CAD_1_4_0.md) for the underlying drawing conventions.
 
@@ -42,7 +44,7 @@ npm run test:browser
 # or, after browser installation:
 npm run test:all
 ```
-`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.2.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
+`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.3.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
 
 CI verifies the built artifact and baseline checksum, exercises actual Chromium, offline fixtures, visual comparisons, geometry, analysis and exports, and uploads test evidence and standalone HTML. Test and release procedures: [quality gates](docs/QUALITY_GATES.md). Review [data sources and licensing](docs/DATA_SOURCES.md) before distribution, especially commercial use. [Geographic fixtures](tests/fixtures/README.md) and [roadmap](ROADMAP.md) document coverage and limitations. No project-wide code licence has been selected.
 

@@ -1,10 +1,17 @@
+# AxoCad v1.5.3 — Geographical completeness and network geometry
+
+- Added optional OS OpenMap Local building recovery in Great Britain, exact interior checks for shared walls, tile-edge polygon reconstruction and acquisition diagnostics.
+- Improved tagged building and network dimensions, ground and bridge separation, connected road outlines and visible path crossings. Retained open paths below overpasses. Check master profiles on their integer grid to preserve tiny valid openings within large networks.
+- Added adjustable projected rail centrelines with transverse marks and a synthetic, offline nine-layer sample. Preserved metric track geometry, legacy projects, nine callouts and the immutable baseline.
+- Added physical area, elevation, project, style, outage and retry regressions. See [measurements and limitations](docs/GEOGRAPHY_1_5_3.md). Fabrication changes remain in the [next stage](ROADMAP.md).
+
 # AxoCad v1.5.2 — Fabrication accuracy, railway mapping and reliability
 
 - Added a ninth Rails layer across import, themes, terrain, callouts, quality reports, CAD, model export, laser, print and project recovery. Retained independent highway use on converted trails and tram streets. Separated tagged decks from the ground beneath them.
 - Replaced signed surface offsets and overlapping trace switches with explicit operations. Added local through-cuts, optional floor marks, stock-aware inlays and raised parts. Check final strokes for ownership after rounding. Added per-profile counts and an independent DXF surface audit.
 - Restored the laser context in hybrid previews, preserved the selected print bed on rebuild and prevented method changes from overwriting integrated buildings. Added depth-tested mesh previews, orbit, pan, zoom, fit, reset, batch materials and inspection of rail components.
 - Refined measured widths, roof rises, smaller tagged structures, mapped trails, water and wetland classifications. Missing grade or survey evidence stays unknown. Added regressions for the Highlands, rail junctions, legacy drawings and mixed stock.
-- See [verification and remaining limits](docs/FABRICATION_1_5_2.md). Owner review is pending.
+- See [verification and remaining limits](docs/FABRICATION_1_5_2.md). Merged in PR 21.
 
 # AxoCad v1.5.1 — 3D printing and hybrid fabrication (review)
 
