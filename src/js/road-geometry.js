@@ -356,8 +356,7 @@
       const key = `${state.siteRadiusM}|${ws.toFixed(2)}|${sig >>> 0}`;
       if (cachedRoadUnion && cachedRoadUnion.key === key) return cachedRoadUnion;
 
-      const selected=groundOnly?roadLayers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})):roadLayers;
-      const faces=cadTransport(selected,cadSitePlate(),ws);
+      const faces=cadTransport(roadLayers,cadSitePlate(),ws,groundOnly);
       const named=polys=>polys.map(([outer,...holes])=>({outer,points:outer,holes}));
       cachedRoadUnion={carriagePolys:named(faces.road),footPolys:named(faces.footpath),key};
       return cachedRoadUnion;

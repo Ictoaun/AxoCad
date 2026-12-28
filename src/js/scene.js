@@ -14,6 +14,9 @@
       setVal("sl-zoom", Math.round(state.zoom * 100)); setTxt("val-zoom", `${Math.round(state.zoom * 100)}%`);
       setVal("sl-lw", state.lineweight); setTxt("val-lw", Number(state.lineweight).toFixed(1));
       setVal("sl-hscale", state.heightScale); setTxt("val-hscale", `${Number(state.heightScale).toFixed(1)}×`);
+      setVal("sl-rail-line", state.railLineWidth); setTxt("val-rail-line", state.railLineWidth+" px");
+      setVal("sl-rail-spacing", state.railSpacing); setTxt("val-rail-spacing", state.railSpacing+" px");
+      setVal("sl-rail-tick", state.railTickLength); setTxt("val-rail-tick", state.railTickLength+" px");
       setVal("sl-road-wscale", state.roadWidthScale); setTxt("val-road-wscale", `${Number(state.roadWidthScale).toFixed(2)}×`);
       setVal("sel-proj", state.projection); setVal("sel-theme", state.theme); setVal("sel-font", state.fontFamily);
       setVal("sel-callout", state.calloutSide); setVal("sel-callout-sort", state.calloutSort || "anchor"); setVal("sel-callout-arrange", state.calloutArrange || "stack"); setVal("sel-png-scale", String(state.pngScale || 2));
@@ -256,13 +259,13 @@
         {
           name: "C-WATR", kind: "water", desc: "River & Quay Edge", color: "#0284c7", fill: "#7bc6ec",
           visible: true, opacity: 1, extrude: false, solidOnly: true,
-          primitives: [{ type: "poly", closed: true, points: [[-50, -34], [-10, -27], [25, -39], [50, -24], [50, -48], [-50, -48]] }]
+          primitives: [{ type: "poly", closed: true, points: [[-48, -34], [-10, -27], [25, -39], [48, -24], [48, -41], [24,-45], [-12,-40], [-48, -44]] }]
         },
         {
           name: "L-PARK", kind: "green", desc: "Parks & Greens", color: "#9fd4ab", fill: "#9fd4ab",
           visible: true, opacity: 1, extrude: false, solidOnly: true,
           primitives: [
-            { type: "poly", closed: true, points: [[-44, -18], [-22, -18], [-22, 6], [-44, 6]] },
+            { type: "poly", closed: true, points: [[-44, -18], [-22, -18], [-22, 1], [-44, 1]] },
             { type: "poly", closed: true, points: [[-4, -16], [18, -16], [18, 4], [-4, 4]] }
           ]
         },
@@ -270,9 +273,11 @@
           name: "C-ROAD", kind: "road", desc: "Unified Street Network", color: "#334155",
           visible: true, opacity: 1, extrude: false, solidOnly: false,
           primitives: [
-            { type: "polyline", widthM: 8.5, w: 1.4, points: [[-48, 14], [48, 14]] },
+            { type: "polyline", widthM: 8.5, w: 1.4, points: [[-48, 14], [13, 14]] },
+            { type: "polyline", widthM: 8.5, w: 1.4, points: [[31, 14], [48, 14]] },
             { type: "polyline", widthM: 6.0, w: 1.0, points: [[-14, -26], [-14, 46]] },
-            { type: "polyline", widthM: 5.5, w: 1.0, points: [[22, -24], [22, 46]] },
+            { type: "polyline", widthM: 5.5, w: 1.0, points: [[22, -24], [22, 5]] },
+            { type: "polyline", widthM: 5.5, w: 1.0, points: [[22, 23], [22, 46]] },
             // Roundabout ring to showcase seamless boolean union with zero overlapping wedges!
             { type: "polyline", widthM: 5.0, w: 0.9, points: [
               [22 + 9, 14], [22 + 6.4, 14 + 6.4], [22, 14 + 9], [22 - 6.4, 14 + 6.4],
@@ -296,11 +301,29 @@
       sampleLayers.push(
         {kind:"parking",color:"#a68d64",fill:"#e6d7b9",primitives:[patch([[-46,18],[-21,18],[-21,42],[-46,42],[-46,39],[-24,39],[-24,23],[-46,23]])]},
         {kind:"plaza",color:"#8a96a5",fill:"#dfe4ec",primitives:[patch([[26,-18],[46,-18],[46,8],[31,8],[26,3]])]},
-        {kind:"beach",color:"#b89a62",fill:"#e7d3a4",primitives:[patch([[-50,-34],[-10,-27],[25,-39],[50,-24],[50,-21],[24,-33],[-10,-22],[-50,-28]])]},
+        {kind:"beach",color:"#b89a62",fill:"#e7d3a4",primitives:[patch([[-48,-34],[-10,-27],[25,-39],[48,-24],[48,-21],[24,-33],[-10,-22],[-48,-28]])]},
         {kind:"footpath",color:"#7d8794",fill:null,primitives:[
-          [[-47,-23],[-12,-20],[24,-28],[46,-19]],[[-34,-21.9],[-34,-10],[-26,-3],[-26,14]],[[7,-24],[0,-18],[0,5],[8,14]]
+          [[-47,-23],[-12,-20],[24,-28],[46,-19]],[[-34,-21.9],[-34,-10],[-20,-3],[-20,14]],[[7,-24],[0,-18],[0,5],[8,14]]
         ].map(points=>({type:"polyline",widthM:2.2,isFootpath:true,highway:"path",points}))}
       );
+      // Purpose-built offline fixture. No features from this scene go into live sites.
+      const street=sampleLayers.find(l=>l.kind==="road").primitives;
+      street.push({type:"polyline",widthM:6,points:[[-14,-48],[-14,-42]]},
+        {type:"polyline",widthM:6,points:[[-14,-42],[-14,-26]],bridge:true,grade:1});
+      const homes=sampleLayers.find(l=>l.kind==="building").primitives;
+      for(let i=0;i<6;i++){
+        const x=-44+i*3.5;
+        homes.push({...patch([[x,3],[x+3.5,3],[x+3.5,9],[x,9]]),h:3.2,roofShape:"gabled",roofH:1});
+      }
+      const tracks=[],track=(points,bridge=false)=>tracks.push({type:"polyline",railway:"rail",widthM:3,
+        grade:bridge?1:0,bridge,points});
+      for(const x of [-10,-8]){
+        track([[x,-48],[x,-42]]);
+        track([[x,-42],[x,-25]],true);
+        track([[x,-25],[x,14],[x,18],[x+.25,22],[x+1,26],[x+1.5,30],[x+1.5,48]]);
+      }
+      track([[-10,18],[-10.8,21],[-13,24],[-17,28],[-19,31],[-20,36],[-20,48]]);
+      sampleLayers.push({kind:"rail",color:"#776282",primitives:tracks,solidOnly:false});
       for(const layer of sampleLayers)if(layer.visible===undefined)Object.assign(layer,{visible:true,opacity:1,extrude:false,solidOnly:layer.kind!=="footpath"});
       const sampleByKind = new Map(sampleLayers.map(layer => [layer.kind, layer]));
       const category = (name, kind, color, fill, desc) => {
@@ -324,7 +347,7 @@
       state.layers = orderedSampleLayers;
       generateProceduralTerrain("coastal", state.terrain.gridSize || 25);
       replaceSceneLayers(orderedSampleLayers, "SAMPLE_SITE_PLAN.DXF", {
-        diagramTitle: "SAMPLE SITE PLAN", diagramSub: "3D Site Analysis & Topography Study",
+        diagramTitle: "SAMPLE SITE PLAN", diagramSub: "Synthetic demonstration · Nine layers · Not surveyed",
         siteRadiusM: 120, siteClipShape: "square", geoLat: 57.5867, geoLon: -3.8689
       });
     }

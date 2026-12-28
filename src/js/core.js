@@ -83,6 +83,7 @@
       lineweight: 1.0,
       heightScale: 1.0,
       roadWidthScale: 1.0,
+      railLineWidth: 1.1, railSpacing: 12, railTickLength: 5,
       theme: "vellum",
       fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       calloutSide: "right",

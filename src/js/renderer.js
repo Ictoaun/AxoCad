@@ -377,6 +377,74 @@
         }
       };
 
+      // Map symbols live exclusively in drawing space. Carry the phase through
+      // bends and DEM subdivisions. Cull colliding marks, never track centrelines.
+      const marks=new Map(),railEnds=new Map();
+      const drawRails=(layer,items,zAt,onDeck=false)=>{
+        const stroke=layer.customColor?layer.color:theme.railSurface;
+        const weight=clamp(state.railLineWidth,.4,3)*clamp(lw,.7,1.5);
+        const step=clamp(state.railSpacing,6,32),half=Math.min(clamp(state.railTickLength,0,12),step*.82)/2;
+        const cell=Math.max(2,half*2+weight*.5);
+        const detailed=half>0&&(exporting||unitScale/getMetersPerSlab()>.17);
+        const free=(x,y)=>{
+          const u=Math.floor(x/cell),v=Math.floor(y/cell);
+          for(let i=u-1;i<=u+1;i++)for(let j=v-1;j<=v+1;j++){
+            const a=marks.get(i+","+j);
+            if(a&&Math.hypot(a.x-x,a.y-y)<cell)return false;
+          }
+          marks.set(u+","+v,{x,y});return true;
+        };
+        const lines=[],ticks=[];
+        for(const p of items){
+          if(p.referenceOnly||p.buried||p.type==="poly")continue;
+          const source=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+          if(source.length<2)continue;
+          const points=[source[0]];
+          for(let i=1;i<source.length;i++){
+            if(draped&&!onDeck)points.push(...terrainSegmentPoints(source[i-1],source[i],state.terrain.gridSize).slice(1));
+            else points.push(source[i]);
+          }
+          const path=points.map(([x,y],i)=>{
+            const joint=!onDeck&&(i===0||i===points.length-1)?railEnds.get(cadKey([x,y])):undefined;
+            return toScreen(x,y,joint??(zAt(x,y)+.1));
+          });
+          lines.push(path);
+          if(!detailed)continue;
+          let next=step/2;
+          for(let i=1;i<path.length;i++){
+            const a=path[i-1],b=path[i],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+            if(!Number.isFinite(d)||d<1e-7)continue;
+            // Bound mark generation to the visible segment at extreme zoom.
+            let lo=0,hi=d;
+            for(const [o,t,limit] of [[a.x,dx/d,W],[a.y,dy/d,H]]){
+              if(Math.abs(t)<1e-10){if(o< -cell||o>limit+cell)hi=-1;continue;}
+              const s=(-cell-o)/t,e=(limit+cell-o)/t;
+              lo=Math.max(lo,Math.min(s,e));hi=Math.min(hi,Math.max(s,e));
+            }
+            for(let k=next+step*Math.max(0,Math.ceil((lo-next)/step));k<=hi;k+=step){
+              const x=a.x+dx*k/d,y=a.y+dy*k/d;
+              if(!free(x,y))continue;
+              const u=half*dy/d,v=half*dx/d;
+              ticks.push([{x:x+u,y:y-v},{x:x-u,y:y+v}]);
+            }
+            next=((next-d)%step+step)%step;
+          }
+        }
+        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*.83]]){
+          if(!paths.length)continue;
+          if(isSvg){
+            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(3)+","+q.y.toFixed(3)).join(" ")).join(" ");
+            svgCollector.push(`<path data-rail="${key}" d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+          }else{
+            targetCtx.save();targetCtx.beginPath();targetCtx.setLineDash([]);
+            for(const r of paths)r.forEach((q,i)=>i?targetCtx.lineTo(q.x,q.y):targetCtx.moveTo(q.x,q.y));
+            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";
+            targetCtx.stroke();targetCtx.restore();
+          }
+        }
+      };
+
+      let planFaces;
       const drawTransportNetwork = (layer, zAt) => {
         const isFoot = layer.kind === "footpath",isRail=layer.kind==="rail";
         const edgeCol = isRail?theme.railSurface:isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
@@ -385,6 +453,19 @@
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
         const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
+        // Match the true-width plan for connected networks. Preserve named
+        // imports and single, very short editable strokes in vector outputs.
+        if(state.showUnifiedRoads&&visibleLayers.filter(l=>l.kind===layer.kind).length===1&&
+            (layer.primitives.length>1||layer.primitives.some(p=>p.type==="poly")||
+             visibleLayers.some(l=>l.kind===layer.kind&&l.primitives.some(p=>p.bridge)))){
+          planFaces??=getUnifiedRoadSurfaces(undefined,!state.explosion);
+          const project=ring=>ring.map(([x,y])=>toScreen(x,y,zAt(x,y)));
+          const edgeWidth=Math.min((isFoot?.27:.47)*lw,pxPerM*(isFoot?.22:.5));
+          for(const face of isFoot?planFaces.footPolys:planFaces.carriagePolys){
+            drawCompoundPoly(project(face.outer),face.holes.map(project),finalFill,edgeCol,edgeWidth);
+          }
+          return;
+        }
         const farLod = !exporting && detail < 0.24;
         const widthScale = isRail?1:clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
@@ -717,6 +798,10 @@
       // The live view uses continuous vector strokes for roads; SDF union is reserved for 3D CAD mesh generation.
 
       const lastRoute=visibleLayers.findLast(l=>["road","rail","footpath"].includes(l.kind));
+      const decks=lastRoute&&(draped||!state.explosion)?visibleDecks(visibleLayers,draped):[];
+      for(const deck of decks)if(deck.layer.kind==="rail")for(const p of deck.members)if(p.points?.length){
+        for(const q of [p.points[0],p.points.at(-1)])railEnds.set(cadKey(q),(draped?0:stackBase)+deck.z+.11);
+      }
       // 3. Draw Layers Bottom-to-Top
       visibleLayers.forEach((layer, idx) => {
         const z = draped ? 0 : stackBase+idx * state.explosion * 0.8;
@@ -791,17 +876,26 @@
             }else{
               targetCtx.beginPath();clip.forEach((p,i)=>i?targetCtx.lineTo(p.x,p.y):targetCtx.moveTo(p.x,p.y));targetCtx.closePath();targetCtx.clip();
             }
-            drawTransportNetwork({...layer,primitives:layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge))},zAt);
-            if(isSvg)svgCollector.push("</g>");
           }
+          const route=layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge));
+          if(layer.kind==="rail")drawRails(layer,route,zAt);
+          else if(!draped)drawTransportNetwork({...layer,primitives:route},zAt);
+          if(!draped&&isSvg)svgCollector.push("</g>");
           if(isSvg)svgCollector.push("</g>");
           if (!isSvg) targetCtx.restore();
           if(assembled&&layer===lastRoute){
-            const decks=visibleDecks(visibleLayers,draped);
-            for(const {layer:l,poly,z:height} of decks){
-              const project=r=>r.map(([x,y])=>toScreen(x,y,(draped?0:stackBase)+height+.11));
-              const fill=terrainFeatureFill(l,{},theme);
-              drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),fill,l.customColor?l.color:theme.roadEdge,.36*lw);
+            const seen=new Set();
+            for(const {layer:l,poly,z:height,members} of decks){
+              const top=(draped?0:stackBase)+height+.11;
+              const project=r=>r.map(([x,y])=>toScreen(x,y,top));
+              if(isSvg)svgCollector.push(`<g opacity="${clamp(Number(l.opacity??1),0,1)}">`);
+              else{targetCtx.save();targetCtx.globalAlpha=l.opacity??1;}
+              if(l.kind==="rail"){
+                const tracks=members.filter(p=>!seen.has(p));
+                drawRails(l,tracks,()=>top-.1,true);
+                tracks.forEach(p=>seen.add(p));
+              }else drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),terrainFeatureFill(l,{},theme),null,0);
+              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
             }
           }
           return;

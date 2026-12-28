@@ -9,12 +9,17 @@
     // Build strips once at source width. Round only bends and free ends.
     // A cap at every segment used to project beyond a narrow continuation
     // and extend decks into their approaches. Preserve crossings per category.
-    function cadTransport(layers,plate,widthScale=1){
+    function cadTransport(layers,plate,widthScale=1,groundOnly=false){
       const result={},mps=getMetersPerSlab();
       for(const kind of ["road","footpath","rail"]){
-        const shapes=[],ends=new Map(),strips=[];
+        const shapes=[],ends=new Map(),strips=[],abutments=new Set();
         for(const l of layers)if(l.kind===kind)for(const p of l.primitives){
           if(p.referenceOnly||p.buried)continue;
+          if(groundOnly&&p.bridge){
+            const ends=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+            if(ends.length){abutments.add(cadKey(ends[0]));abutments.add(cadKey(ends.at(-1)));}
+            continue;
+          }
           if(p.type==="poly"){shapes.push(cadFace(p));continue;}
           const source=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
           if(!source||source.length<2)continue;
@@ -43,7 +48,7 @@
         }
         for(const list of ends.values()){
           const {a,b}=list[0];
-          if(list.length===1&&list[0].bridge)continue;
+          if(list.length===1&&(list[0].bridge||abutments.has(cadKey(a))))continue;
           if(list.length===2){
             const c=list[1].b,dx=b[0]-a[0],dy=b[1]-a[1];
             if(Math.abs(dx*(c[1]-a[1])-dy*(c[0]-a[0]))<1e-8)continue;
@@ -68,7 +73,7 @@
       const mapped=polygons(transport);
       const bridgeLayers=layers.filter(l=>["road","footpath","rail"].includes(l.kind)).map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)}));
       const spans=bridgeLayers.some(l=>l.primitives.length);
-      const ground=spans?polygons(cadTransport(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})),plate)):mapped;
+      const ground=spans?polygons(cadTransport(layers,plate,1,true)):mapped;
       if(spans)notes.push("Tagged decks are separate in 3D. Levels use terrain and mapped constraints where available. Check approach grades.");
       const credits=sourceCredits(state.dataSources);
       if(/^Terrarium/.test(state.terrain.sourceLabel||"")&&state.terrain.heightsM)

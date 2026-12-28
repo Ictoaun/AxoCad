@@ -1165,6 +1165,22 @@
               <label class="chk-row" title="Point trees and shrubs only. Keep forests, hedges and rows."><input id="chk-trees" type="checkbox" checked /><span>Tree dots</span></label>
               <label class="chk-row" title="Hide coarse satellite water for a cleaner vector drawing. The source data stays in the project."><input id="chk-satellite-water" type="checkbox" checked /><span>Satellite water</span></label>
             </div>
+            <details class="fold">
+              <summary>Rail symbols</summary>
+              <p class="hint">Drawing only. Marks follow each track and have no physical scale. Set colour in Layers.</p>
+              <div class="col">
+                <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">1.1 px</span></label>
+                <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.1" value="1.1" />
+              </div>
+              <div class="col">
+                <label for="sl-rail-spacing"><span>Mark spacing</span><span id="val-rail-spacing" class="val-readout">12 px</span></label>
+                <input id="sl-rail-spacing" type="range" min="6" max="32" step="1" value="12" />
+              </div>
+              <div class="col">
+                <label for="sl-rail-tick"><span>Mark length</span><span id="val-rail-tick" class="val-readout">5 px</span></label>
+                <input id="sl-rail-tick" type="range" min="0" max="12" step="1" value="5" />
+              </div>
+            </details>
             <div class="col">
               <label><span>Base Plate Opacity</span><span id="val-plate-opacity" class="val-readout">16%</span></label>
               <input id="sl-plate-opacity" type="range" min="0" max="50" step="2" value="16" />
@@ -2258,6 +2274,7 @@ const PRINT_LIBRARY=["H4sIAAAAAAACA+19a3fjNrLg9/0VMk/WIdtsxZIdpyM17e2He6bvph9rO8
       lineweight: 1.0,
       heightScale: 1.0,
       roadWidthScale: 1.0,
+      railLineWidth: 1.1, railSpacing: 12, railTickLength: 5,
       theme: "vellum",
       fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       calloutSide: "right",
@@ -4506,8 +4523,7 @@ const earTriangles=earTrianglesFactory();
       const key = `${state.siteRadiusM}|${ws.toFixed(2)}|${sig >>> 0}`;
       if (cachedRoadUnion && cachedRoadUnion.key === key) return cachedRoadUnion;
 
-      const selected=groundOnly?roadLayers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})):roadLayers;
-      const faces=cadTransport(selected,cadSitePlate(),ws);
+      const faces=cadTransport(roadLayers,cadSitePlate(),ws,groundOnly);
       const named=polys=>polys.map(([outer,...holes])=>({outer,points:outer,holes}));
       cachedRoadUnion={carriagePolys:named(faces.road),footPolys:named(faces.footpath),key};
       return cachedRoadUnion;
@@ -5545,6 +5561,74 @@ const earTriangles=earTrianglesFactory();
         }
       };
 
+      // Map symbols live exclusively in drawing space. Carry the phase through
+      // bends and DEM subdivisions. Cull colliding marks, never track centrelines.
+      const marks=new Map(),railEnds=new Map();
+      const drawRails=(layer,items,zAt,onDeck=false)=>{
+        const stroke=layer.customColor?layer.color:theme.railSurface;
+        const weight=clamp(state.railLineWidth,.4,3)*clamp(lw,.7,1.5);
+        const step=clamp(state.railSpacing,6,32),half=Math.min(clamp(state.railTickLength,0,12),step*.82)/2;
+        const cell=Math.max(2,half*2+weight*.5);
+        const detailed=half>0&&(exporting||unitScale/getMetersPerSlab()>.17);
+        const free=(x,y)=>{
+          const u=Math.floor(x/cell),v=Math.floor(y/cell);
+          for(let i=u-1;i<=u+1;i++)for(let j=v-1;j<=v+1;j++){
+            const a=marks.get(i+","+j);
+            if(a&&Math.hypot(a.x-x,a.y-y)<cell)return false;
+          }
+          marks.set(u+","+v,{x,y});return true;
+        };
+        const lines=[],ticks=[];
+        for(const p of items){
+          if(p.referenceOnly||p.buried||p.type==="poly")continue;
+          const source=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+          if(source.length<2)continue;
+          const points=[source[0]];
+          for(let i=1;i<source.length;i++){
+            if(draped&&!onDeck)points.push(...terrainSegmentPoints(source[i-1],source[i],state.terrain.gridSize).slice(1));
+            else points.push(source[i]);
+          }
+          const path=points.map(([x,y],i)=>{
+            const joint=!onDeck&&(i===0||i===points.length-1)?railEnds.get(cadKey([x,y])):undefined;
+            return toScreen(x,y,joint??(zAt(x,y)+.1));
+          });
+          lines.push(path);
+          if(!detailed)continue;
+          let next=step/2;
+          for(let i=1;i<path.length;i++){
+            const a=path[i-1],b=path[i],dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);
+            if(!Number.isFinite(d)||d<1e-7)continue;
+            // Bound mark generation to the visible segment at extreme zoom.
+            let lo=0,hi=d;
+            for(const [o,t,limit] of [[a.x,dx/d,W],[a.y,dy/d,H]]){
+              if(Math.abs(t)<1e-10){if(o< -cell||o>limit+cell)hi=-1;continue;}
+              const s=(-cell-o)/t,e=(limit+cell-o)/t;
+              lo=Math.max(lo,Math.min(s,e));hi=Math.min(hi,Math.max(s,e));
+            }
+            for(let k=next+step*Math.max(0,Math.ceil((lo-next)/step));k<=hi;k+=step){
+              const x=a.x+dx*k/d,y=a.y+dy*k/d;
+              if(!free(x,y))continue;
+              const u=half*dy/d,v=half*dx/d;
+              ticks.push([{x:x+u,y:y-v},{x:x-u,y:y+v}]);
+            }
+            next=((next-d)%step+step)%step;
+          }
+        }
+        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*.83]]){
+          if(!paths.length)continue;
+          if(isSvg){
+            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(3)+","+q.y.toFixed(3)).join(" ")).join(" ");
+            svgCollector.push(`<path data-rail="${key}" d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+          }else{
+            targetCtx.save();targetCtx.beginPath();targetCtx.setLineDash([]);
+            for(const r of paths)r.forEach((q,i)=>i?targetCtx.lineTo(q.x,q.y):targetCtx.moveTo(q.x,q.y));
+            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";
+            targetCtx.stroke();targetCtx.restore();
+          }
+        }
+      };
+
+      let planFaces;
       const drawTransportNetwork = (layer, zAt) => {
         const isFoot = layer.kind === "footpath",isRail=layer.kind==="rail";
         const edgeCol = isRail?theme.railSurface:isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
@@ -5553,6 +5637,19 @@ const earTriangles=earTrianglesFactory();
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
         const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
+        // Match the true-width plan for connected networks. Preserve named
+        // imports and single, very short editable strokes in vector outputs.
+        if(state.showUnifiedRoads&&visibleLayers.filter(l=>l.kind===layer.kind).length===1&&
+            (layer.primitives.length>1||layer.primitives.some(p=>p.type==="poly")||
+             visibleLayers.some(l=>l.kind===layer.kind&&l.primitives.some(p=>p.bridge)))){
+          planFaces??=getUnifiedRoadSurfaces(undefined,!state.explosion);
+          const project=ring=>ring.map(([x,y])=>toScreen(x,y,zAt(x,y)));
+          const edgeWidth=Math.min((isFoot?.27:.47)*lw,pxPerM*(isFoot?.22:.5));
+          for(const face of isFoot?planFaces.footPolys:planFaces.carriagePolys){
+            drawCompoundPoly(project(face.outer),face.holes.map(project),finalFill,edgeCol,edgeWidth);
+          }
+          return;
+        }
         const farLod = !exporting && detail < 0.24;
         const widthScale = isRail?1:clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
@@ -5885,6 +5982,10 @@ const earTriangles=earTrianglesFactory();
       // The live view uses continuous vector strokes for roads; SDF union is reserved for 3D CAD mesh generation.
 
       const lastRoute=visibleLayers.findLast(l=>["road","rail","footpath"].includes(l.kind));
+      const decks=lastRoute&&(draped||!state.explosion)?visibleDecks(visibleLayers,draped):[];
+      for(const deck of decks)if(deck.layer.kind==="rail")for(const p of deck.members)if(p.points?.length){
+        for(const q of [p.points[0],p.points.at(-1)])railEnds.set(cadKey(q),(draped?0:stackBase)+deck.z+.11);
+      }
       // 3. Draw Layers Bottom-to-Top
       visibleLayers.forEach((layer, idx) => {
         const z = draped ? 0 : stackBase+idx * state.explosion * 0.8;
@@ -5959,17 +6060,26 @@ const earTriangles=earTrianglesFactory();
             }else{
               targetCtx.beginPath();clip.forEach((p,i)=>i?targetCtx.lineTo(p.x,p.y):targetCtx.moveTo(p.x,p.y));targetCtx.closePath();targetCtx.clip();
             }
-            drawTransportNetwork({...layer,primitives:layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge))},zAt);
-            if(isSvg)svgCollector.push("</g>");
           }
+          const route=layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge));
+          if(layer.kind==="rail")drawRails(layer,route,zAt);
+          else if(!draped)drawTransportNetwork({...layer,primitives:route},zAt);
+          if(!draped&&isSvg)svgCollector.push("</g>");
           if(isSvg)svgCollector.push("</g>");
           if (!isSvg) targetCtx.restore();
           if(assembled&&layer===lastRoute){
-            const decks=visibleDecks(visibleLayers,draped);
-            for(const {layer:l,poly,z:height} of decks){
-              const project=r=>r.map(([x,y])=>toScreen(x,y,(draped?0:stackBase)+height+.11));
-              const fill=terrainFeatureFill(l,{},theme);
-              drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),fill,l.customColor?l.color:theme.roadEdge,.36*lw);
+            const seen=new Set();
+            for(const {layer:l,poly,z:height,members} of decks){
+              const top=(draped?0:stackBase)+height+.11;
+              const project=r=>r.map(([x,y])=>toScreen(x,y,top));
+              if(isSvg)svgCollector.push(`<g opacity="${clamp(Number(l.opacity??1),0,1)}">`);
+              else{targetCtx.save();targetCtx.globalAlpha=l.opacity??1;}
+              if(l.kind==="rail"){
+                const tracks=members.filter(p=>!seen.has(p));
+                drawRails(l,tracks,()=>top-.1,true);
+                tracks.forEach(p=>seen.add(p));
+              }else drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),terrainFeatureFill(l,{},theme),null,0);
+              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
             }
           }
           return;
@@ -6770,12 +6880,17 @@ const earTriangles=earTrianglesFactory();
     // Build strips once at source width. Round only bends and free ends.
     // A cap at every segment used to project beyond a narrow continuation
     // and extend decks into their approaches. Preserve crossings per category.
-    function cadTransport(layers,plate,widthScale=1){
+    function cadTransport(layers,plate,widthScale=1,groundOnly=false){
       const result={},mps=getMetersPerSlab();
       for(const kind of ["road","footpath","rail"]){
-        const shapes=[],ends=new Map(),strips=[];
+        const shapes=[],ends=new Map(),strips=[],abutments=new Set();
         for(const l of layers)if(l.kind===kind)for(const p of l.primitives){
           if(p.referenceOnly||p.buried)continue;
+          if(groundOnly&&p.bridge){
+            const ends=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+            if(ends.length){abutments.add(cadKey(ends[0]));abutments.add(cadKey(ends.at(-1)));}
+            continue;
+          }
           if(p.type==="poly"){shapes.push(cadFace(p));continue;}
           const source=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
           if(!source||source.length<2)continue;
@@ -6804,7 +6919,7 @@ const earTriangles=earTrianglesFactory();
         }
         for(const list of ends.values()){
           const {a,b}=list[0];
-          if(list.length===1&&list[0].bridge)continue;
+          if(list.length===1&&(list[0].bridge||abutments.has(cadKey(a))))continue;
           if(list.length===2){
             const c=list[1].b,dx=b[0]-a[0],dy=b[1]-a[1];
             if(Math.abs(dx*(c[1]-a[1])-dy*(c[0]-a[0]))<1e-8)continue;
@@ -6829,7 +6944,7 @@ const earTriangles=earTrianglesFactory();
       const mapped=polygons(transport);
       const bridgeLayers=layers.filter(l=>["road","footpath","rail"].includes(l.kind)).map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)}));
       const spans=bridgeLayers.some(l=>l.primitives.length);
-      const ground=spans?polygons(cadTransport(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})),plate)):mapped;
+      const ground=spans?polygons(cadTransport(layers,plate,1,true)):mapped;
       if(spans)notes.push("Tagged decks are separate in 3D. Levels use terrain and mapped constraints where available. Check approach grades.");
       const credits=sourceCredits(state.dataSources);
       if(/^Terrarium/.test(state.terrain.sourceLabel||"")&&state.terrain.heightsM)
@@ -11719,6 +11834,9 @@ const earTriangles=earTrianglesFactory();
       setVal("sl-zoom", Math.round(state.zoom * 100)); setTxt("val-zoom", `${Math.round(state.zoom * 100)}%`);
       setVal("sl-lw", state.lineweight); setTxt("val-lw", Number(state.lineweight).toFixed(1));
       setVal("sl-hscale", state.heightScale); setTxt("val-hscale", `${Number(state.heightScale).toFixed(1)}×`);
+      setVal("sl-rail-line", state.railLineWidth); setTxt("val-rail-line", state.railLineWidth+" px");
+      setVal("sl-rail-spacing", state.railSpacing); setTxt("val-rail-spacing", state.railSpacing+" px");
+      setVal("sl-rail-tick", state.railTickLength); setTxt("val-rail-tick", state.railTickLength+" px");
       setVal("sl-road-wscale", state.roadWidthScale); setTxt("val-road-wscale", `${Number(state.roadWidthScale).toFixed(2)}×`);
       setVal("sel-proj", state.projection); setVal("sel-theme", state.theme); setVal("sel-font", state.fontFamily);
       setVal("sel-callout", state.calloutSide); setVal("sel-callout-sort", state.calloutSort || "anchor"); setVal("sel-callout-arrange", state.calloutArrange || "stack"); setVal("sel-png-scale", String(state.pngScale || 2));
@@ -11961,13 +12079,13 @@ const earTriangles=earTrianglesFactory();
         {
           name: "C-WATR", kind: "water", desc: "River & Quay Edge", color: "#0284c7", fill: "#7bc6ec",
           visible: true, opacity: 1, extrude: false, solidOnly: true,
-          primitives: [{ type: "poly", closed: true, points: [[-50, -34], [-10, -27], [25, -39], [50, -24], [50, -48], [-50, -48]] }]
+          primitives: [{ type: "poly", closed: true, points: [[-48, -34], [-10, -27], [25, -39], [48, -24], [48, -41], [24,-45], [-12,-40], [-48, -44]] }]
         },
         {
           name: "L-PARK", kind: "green", desc: "Parks & Greens", color: "#9fd4ab", fill: "#9fd4ab",
           visible: true, opacity: 1, extrude: false, solidOnly: true,
           primitives: [
-            { type: "poly", closed: true, points: [[-44, -18], [-22, -18], [-22, 6], [-44, 6]] },
+            { type: "poly", closed: true, points: [[-44, -18], [-22, -18], [-22, 1], [-44, 1]] },
             { type: "poly", closed: true, points: [[-4, -16], [18, -16], [18, 4], [-4, 4]] }
           ]
         },
@@ -11975,9 +12093,11 @@ const earTriangles=earTrianglesFactory();
           name: "C-ROAD", kind: "road", desc: "Unified Street Network", color: "#334155",
           visible: true, opacity: 1, extrude: false, solidOnly: false,
           primitives: [
-            { type: "polyline", widthM: 8.5, w: 1.4, points: [[-48, 14], [48, 14]] },
+            { type: "polyline", widthM: 8.5, w: 1.4, points: [[-48, 14], [13, 14]] },
+            { type: "polyline", widthM: 8.5, w: 1.4, points: [[31, 14], [48, 14]] },
             { type: "polyline", widthM: 6.0, w: 1.0, points: [[-14, -26], [-14, 46]] },
-            { type: "polyline", widthM: 5.5, w: 1.0, points: [[22, -24], [22, 46]] },
+            { type: "polyline", widthM: 5.5, w: 1.0, points: [[22, -24], [22, 5]] },
+            { type: "polyline", widthM: 5.5, w: 1.0, points: [[22, 23], [22, 46]] },
             // Roundabout ring to showcase seamless boolean union with zero overlapping wedges!
             { type: "polyline", widthM: 5.0, w: 0.9, points: [
               [22 + 9, 14], [22 + 6.4, 14 + 6.4], [22, 14 + 9], [22 - 6.4, 14 + 6.4],
@@ -12001,11 +12121,29 @@ const earTriangles=earTrianglesFactory();
       sampleLayers.push(
         {kind:"parking",color:"#a68d64",fill:"#e6d7b9",primitives:[patch([[-46,18],[-21,18],[-21,42],[-46,42],[-46,39],[-24,39],[-24,23],[-46,23]])]},
         {kind:"plaza",color:"#8a96a5",fill:"#dfe4ec",primitives:[patch([[26,-18],[46,-18],[46,8],[31,8],[26,3]])]},
-        {kind:"beach",color:"#b89a62",fill:"#e7d3a4",primitives:[patch([[-50,-34],[-10,-27],[25,-39],[50,-24],[50,-21],[24,-33],[-10,-22],[-50,-28]])]},
+        {kind:"beach",color:"#b89a62",fill:"#e7d3a4",primitives:[patch([[-48,-34],[-10,-27],[25,-39],[48,-24],[48,-21],[24,-33],[-10,-22],[-48,-28]])]},
         {kind:"footpath",color:"#7d8794",fill:null,primitives:[
-          [[-47,-23],[-12,-20],[24,-28],[46,-19]],[[-34,-21.9],[-34,-10],[-26,-3],[-26,14]],[[7,-24],[0,-18],[0,5],[8,14]]
+          [[-47,-23],[-12,-20],[24,-28],[46,-19]],[[-34,-21.9],[-34,-10],[-20,-3],[-20,14]],[[7,-24],[0,-18],[0,5],[8,14]]
         ].map(points=>({type:"polyline",widthM:2.2,isFootpath:true,highway:"path",points}))}
       );
+      // Purpose-built offline fixture. No features from this scene go into live sites.
+      const street=sampleLayers.find(l=>l.kind==="road").primitives;
+      street.push({type:"polyline",widthM:6,points:[[-14,-48],[-14,-42]]},
+        {type:"polyline",widthM:6,points:[[-14,-42],[-14,-26]],bridge:true,grade:1});
+      const homes=sampleLayers.find(l=>l.kind==="building").primitives;
+      for(let i=0;i<6;i++){
+        const x=-44+i*3.5;
+        homes.push({...patch([[x,3],[x+3.5,3],[x+3.5,9],[x,9]]),h:3.2,roofShape:"gabled",roofH:1});
+      }
+      const tracks=[],track=(points,bridge=false)=>tracks.push({type:"polyline",railway:"rail",widthM:3,
+        grade:bridge?1:0,bridge,points});
+      for(const x of [-10,-8]){
+        track([[x,-48],[x,-42]]);
+        track([[x,-42],[x,-25]],true);
+        track([[x,-25],[x,14],[x,18],[x+.25,22],[x+1,26],[x+1.5,30],[x+1.5,48]]);
+      }
+      track([[-10,18],[-10.8,21],[-13,24],[-17,28],[-19,31],[-20,36],[-20,48]]);
+      sampleLayers.push({kind:"rail",color:"#776282",primitives:tracks,solidOnly:false});
       for(const layer of sampleLayers)if(layer.visible===undefined)Object.assign(layer,{visible:true,opacity:1,extrude:false,solidOnly:layer.kind!=="footpath"});
       const sampleByKind = new Map(sampleLayers.map(layer => [layer.kind, layer]));
       const category = (name, kind, color, fill, desc) => {
@@ -12029,7 +12167,7 @@ const earTriangles=earTrianglesFactory();
       state.layers = orderedSampleLayers;
       generateProceduralTerrain("coastal", state.terrain.gridSize || 25);
       replaceSceneLayers(orderedSampleLayers, "SAMPLE_SITE_PLAN.DXF", {
-        diagramTitle: "SAMPLE SITE PLAN", diagramSub: "3D Site Analysis & Topography Study",
+        diagramTitle: "SAMPLE SITE PLAN", diagramSub: "Synthetic demonstration · Nine layers · Not surveyed",
         siteRadiusM: 120, siteClipShape: "square", geoLat: 57.5867, geoLon: -3.8689
       });
     }
@@ -13940,6 +14078,9 @@ const earTriangles=earTrianglesFactory();
     bindSl("sl-zoom", "val-zoom", v => `${Math.round(v)}%`, v => { zoomBy(v * 0.01/state.zoom); });
     bindSl("sl-lw", "val-lw", v => v.toFixed(1), v => { state.lineweight = v; });
     bindSl("sl-hscale", "val-hscale", v => `${v.toFixed(1)}×`, v => { state.heightScale = v; invalidateTerrainCaches(); updateSiteKPIs(); });
+    bindSl("sl-rail-line", "val-rail-line", v => v+" px", v => { state.railLineWidth = v; });
+    bindSl("sl-rail-spacing", "val-rail-spacing", v => v+" px", v => { state.railSpacing = v; });
+    bindSl("sl-rail-tick", "val-rail-tick", v => v+" px", v => { state.railTickLength = v; });
     bindSl("sl-road-wscale", "val-road-wscale", v => `${v.toFixed(2)}×`, v => { state.roadWidthScale = v; invalidateRoadCache(); });
     bindSl("sl-sun-time", "val-sun-time", v => fmtHours(v), v => { state.sunTime = v; updateSunReadouts(); });
     bindSl("sl-sun-az", "val-sun-az", v => `${Math.round(v)}°`, v => { state.sunManualAz = v; updateSunReadouts(); });

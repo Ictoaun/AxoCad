@@ -56,7 +56,15 @@ export async function interfaceChecks(page,out){
   await field('Base_Plate','thickness').fill('2');
   await field('Terrain_01','material').fill('Card');
   await click('#fab-build');await ready();
+  // The nine-layer sample now includes real deck parts above the stack.
+  assert.match(await text('#fab-metrics'),/120 × 120 × 5/);
+  await stage('model');
+  await page.evaluate(()=>document.querySelector('#fab-bridges').closest('details').open=true);
+  await page.uncheck('#fab-bridges');await ready();
   assert.match(await text('#fab-metrics'),/120 × 120 × 4/);
+  await page.check('#fab-bridges');await ready();
+  assert.match(await text('#fab-metrics'),/120 × 120 × 5/);
+  await stage('plates');
   assert.equal(await field('Terrain_01','material').inputValue(),'Card');
   await page.locator('#fab-card').screenshot({path:resolve(out,'studio-layers.png')});
   await page.fill("#fab-plate-filter","Card");

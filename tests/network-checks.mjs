@@ -13,6 +13,7 @@ export async function networkChecks(page){
    const area=r=>r.reduce((acc,a)=>acc+Math.abs(signedPolyArea(a[0])),0);
    const decks=deckSurfaces([rail],cadSitePlate(),()=>1,false);
    const short=cadTransport([layer("road",[line([[-10,0],[10,0]],8,{bridge:true})])],cadSitePlate());
+   const abut=cadTransport([layer('road',[line([[-48,0],[-10,0]],8),line([[-10,0],[10,0]],8,{bridge:true}),line([[10,0],[48,0]],8)])],cadSitePlate(),1,true);
    const slope=cadTransport([layer('road',[line([[-30,0],[0,0],[30,0]],5),line([[0,0],[30,1.2]],5)])],cadSitePlate());
    const circ=cadTransport([road,foot],buildClipPolygon(48,'circle'));
    const el=(id,tags)=>({type:'way',id,tags,geometry:[{lon:0,lat:0},{lon:.0001,lat:0}]});
@@ -21,13 +22,13 @@ export async function networkChecks(page){
    const a=[tags,0,0,48,"square",ALL_SITE_FILTERS];
    const result=await processSiteInWorker(a,new AbortController().signal);
    const routes=result.layers.find(l=>l.kind==="road").primitives;
-   return {roadArea:area(m.road),pathArea:area(m.footpath),atGrade:fabInside(m.footpath,10,0),
+   return {groundArea:area(abut.road),roadArea:area(m.road),pathArea:area(m.footpath),atGrade:fabInside(m.footpath,10,0),
      endCap:fabInside(m.road,2,5),deckArea:area(short.road),heights:decks.map(p=>p.z),
      acute:slope.road.length===1&&slope.road[0].every(isSimpleRing)&&slope.road[0][0].every(([x,y])=>Math.abs(x)<33&&Math.abs(y)<4),
      circular:[...circ.road,...circ.footpath].every(poly=>poly[0].every(p=>Math.hypot(...p)<48.0001)),
      paths:result.counts.footpaths,roads:routes.length,tag:routes[0]?.deckElevationM,
      parity:JSON.stringify(result)===JSON.stringify(parseOSMElements(...a))};
  });
- assert.deepEqual(r,{roadArea:768,pathArea:96,atGrade:true,endCap:false,deckArea:160,heights:[4,4.02],acute:true,circular:true,paths:0,roads:1,tag:84,parity:true});
+ assert.deepEqual(r,{groundArea:608,roadArea:768,pathArea:96,atGrade:true,endCap:false,deckArea:160,heights:[4,4.02],acute:true,circular:true,paths:0,roads:1,tag:84,parity:true});
  return r;
 }
