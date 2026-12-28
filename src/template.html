@@ -38,7 +38,7 @@
             <label class="col">Starting point
               <select id="fab-preset">
                 <option value="minimal">Flat site</option><option value="urban">Urban relief</option><option value="river">Riverfront</option>
-                <option value="terrain">Terrain</option><option value="exhibition">Tiled exhibition</option><option value="custom">Custom</option>
+                <option value="terrain">Terrain</option><option value="custom">Custom</option>
               </select>
             </label>
             <p id="fab-description" class="hint"></p>
@@ -133,7 +133,9 @@
           <section data-print-pane="1" hidden>
             <h3>Individual parts</h3><p class="hint">Select a part to inspect its mesh and assign its material. Integrated buildings share the terrain material.</p>
             <input id="print-search" type="search" aria-label="Filter parts" placeholder="Find ID or material">
+            <select id="print-order" aria-label="Sort parts"><option value="id">Part number</option><option value="role">Component type</option><option value="bed">Bed</option><option value="material">Material</option></select>
             <div id="print-list"></div>
+            <label class="chk-row"><input type="checkbox" id="print-batch">Apply to all matching parts</label>
             <label class="col">Part material<input id="print-material" list="print-stock" maxlength="60"></label>
             <button id="print-assign">Apply material &amp; repack</button>
           </section>
@@ -155,7 +157,7 @@
         </div>
         <div class="studio-canvas">
           <div id="print-preview">
-            <div class="studio-tools"><div class="view-switch"><button data-pview="assembly">Assembly</button><button data-pview="part">Part</button><button data-pview="bed">Bed</button></div><button id="print-rotate">Rotate 90°</button></div>
+            <div class="studio-tools"><div class="view-switch"><button data-pview="assembly">Assembly</button><button data-pview="explode">Explode</button><button data-pview="part">Part</button><button data-pview="bed">Bed</button></div><div id="print-nav" class="view-switch"><button id="print-rotate" aria-label="Rotate 90 degrees">↻</button><button id="print-fit">Fit</button><button id="print-reset">Reset</button></div></div>
             <div class="studio-figure"><canvas id="print-canvas"></canvas><p id="print-message" role="status"></p></div>
             <div class="studio-pick"><div class="row"><button id="print-prev" aria-label="Previous">‹</button><select id="print-pick" aria-label="Preview selection"></select><button id="print-next" aria-label="Next">›</button></div>
               <p class="hint" id="print-caption"></p></div>
@@ -567,9 +569,10 @@
           </div>
 
           <div class="card">
-            <div class="card-title"><span>Import layers</span><span class="pill-tag">8 categories</span></div>
+            <div class="card-title"><span>Import layers</span><span class="pill-tag">9 categories</span></div>
             <div class="filter-grid">
               <label class="filter-pill"><input id="flt-buildings" type="checkbox" checked /><span>Buildings</span></label>
+              <label class="filter-pill"><input id="flt-rails" type="checkbox" checked /><span>Rails</span></label>
               <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
               <label class="filter-pill"><input id="flt-paths" type="checkbox" checked /><span>Paths</span></label>
               <label class="filter-pill"><input id="flt-carparks" type="checkbox" checked /><span>Car parks</span></label>
@@ -578,6 +581,11 @@
               <label class="filter-pill"><input id="flt-beach" type="checkbox" checked /><span>Beach</span></label>
               <label class="filter-pill"><input id="flt-water" type="checkbox" checked /><span>Water</span></label>
             </div>
+            <details><summary>Rail references</summary>
+              <label class="chk-row"><input type="checkbox" id="flt-buried" /> Underground routes</label>
+              <label class="chk-row"><input type="checkbox" id="flt-inactive" /> Inactive and planned tracks</label>
+              <span class="small-note">Dashed map references only. Excluded from surface models and manufacturing.</span>
+            </details>
             <span class="small-note">Building parts are included with Buildings. Road areas are grouped with Roads, and pedestrian / cycle routes with Paths.</span>
             <div class="grid-2">
               <button type="button" id="btn-osm-select-all" class="btn-sm">Select all</button>

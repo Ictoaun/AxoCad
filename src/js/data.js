@@ -60,7 +60,7 @@
       return {
         buildings,
         // Building parts are part of the single Buildings category and are never
-        // exposed as a separate filter in the simplified eight-layer workflow.
+        // exposed as a separate filter in the simplified nine-layer workflow.
         bldgParts: buildings,
         roads: document.getElementById("flt-roads").checked,
         footpaths: document.getElementById("flt-paths").checked,
@@ -70,7 +70,9 @@
         green: document.getElementById("flt-green").checked,
         beaches: document.getElementById("flt-beach").checked,
         water: document.getElementById("flt-water").checked,
-        rail: false
+        rails: document.getElementById("flt-rails").checked,
+        inactiveRails: document.getElementById("flt-inactive").checked,
+        buriedRails: document.getElementById("flt-buried").checked
       };
     }
     // Query and import use the same vocabulary. Linear features take precedence over materials.
@@ -84,16 +86,16 @@
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment|allotment_garden|kitchen_garden|residential_garden",
         "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
         "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
-        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|wet_meadow", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
+        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|salt_marsh|wet_meadow|reed_bed|marshland", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
       },
       water: {
         natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
-        water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
+        water:"sea|ocean|lake|pond|fishpond|waterhole|water_hole|canal_basin|retention_pond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
         surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
         "surface:material":"concrete|asphalt|paving_stones|paved"}
     };
@@ -106,7 +108,7 @@
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
-      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
+      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
@@ -132,13 +134,18 @@
       const clauses=[];
       const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
       if(filters.buildings){add('["building"]'); if(filters.bldgParts!==false)add('["building:part"]');}
+      if(filters.rails){
+        add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
+        if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
+      }
+      if(filters.plazas||filters.footpaths)add('["railway"="platform"]');
       if(filters.roads||filters.footpaths||filters.plazas){
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
       }
       if(filters.footpaths){
         add('["footway"][!"highway"]',local,["way"]);
         add('["cycleway"][!"highway"]',local,["way"]);
-        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
+        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$"]'])
           add(tag,local,["way"]);
       }
       if(filters.green){
@@ -199,7 +206,7 @@
       const reqId=activeRequestId;activeFetchCtrl=new AbortController();const signal=activeFetchCtrl.signal;
       const current=()=>reqId===activeRequestId&&!signal.aborted;
       const needsSurface=filters.green||filters.water||filters.beaches||filters.parking||filters.plazas;
-      const queryFilters=needsSurface?ALL_SITE_FILTERS:filters;
+      const queryFilters=needsSurface?{...ALL_SITE_FILTERS,buriedRails:filters.buriedRails,inactiveRails:filters.inactiveRails}:filters;
       // Always retain mapped footprints as exclusion masks, even when their display
       // layer was deselected. This prevents estimated grass painting over hidden houses.
       const cacheKey=mirrors[0].url+JSON.stringify([lat,lon,reqR,shape,queryFilters]);
@@ -307,7 +314,7 @@
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
             satellite:raster?{provider:raster.provider,agree:raster.agree,single:raster.single,conflict:raster.conflict,unknown:raster.unknown,ambiguous:raster.ambiguous}:null
           },siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
-        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
+        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+(counts.rails||0)+" rail lines, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);
       }catch(error){
@@ -323,16 +330,23 @@
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
           estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
+        if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
           for(const id of p.sourceIds||[])sources.add(id);
           if(p.sourceRef)refs.add(p.sourceRef);
+          if(l.kind==="rail"){
+            if(p.referenceOnly)r.referencesOnly++;
+            if(p.bridge)r.bridges++;
+            const key=["active","disused","abandoned","construction","proposed"].includes(p.railStatus)?p.railStatus:"unspecified";
+            r.statuses[key]=(r.statuses[key]||0)+1;
+          }
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
           if(p.estimatedRoof)r.estimatedRoofs++;
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
-          if(p.heightBasis==="conflict")r.conflicting++;
+          if(p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
           else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof)r.estimated++;
           else if(p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;

@@ -22,7 +22,7 @@
       // Backward-compatible entry point for scripts using the original
       // flat laser drawing. The plate comes from the shared physical job.
       if(laser){
-        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},reserve:0,treatment:"engrave"},master);
+        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},actions:{},floors:{},reserve:0,treatment:"engrave"},master);
         if(job.report.errors.length)throw Error(job.report.errors.join(", "));
         return job.terrain[0];
       }
@@ -47,7 +47,7 @@
       for(const name of Object.values(cadKinds))layers.set(name,7);
 
       for(const l of [...visible].sort((a,b)=>Number(b.kind==="building")-Number(a.kind==="building"))){
-        const transport=l.kind==="road"||l.kind==="footpath";
+        const transport=["rail","road","footpath"].includes(l.kind);
         const name=cadKinds[l.kind]||cadLayerName(l.name);
         let areas=l.primitives.filter(p=>p.type==="poly"&&p.points?.length>=3);
         if(l.kind==="water")areas=mergedFootprints(areas);

@@ -1,6 +1,6 @@
     // Export coordinates remain in the original 96-unit site frame until
     // serialization. One physical transform, north up, for all drawing formats.
-    const cadKinds={building:"Buildings",road:"C-ROAD",footpath:"C-PATH",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach",water:"Water"};
+    const cadKinds={rail:"Rails",building:"Buildings",road:"C-ROAD",footpath:"C-PATH",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach",water:"Water"};
     const cadRound=x=>+x.toFixed(7);
     const cadKey=q=>q.map(cadRound).join(",");
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
@@ -10,12 +10,13 @@
       // Round caps in model space. Union width-correct outlines before
       // clipping, so an isolated thin path cannot disappear in a raster cell.
       const result={};
-      for(const kind of ["road","footpath"]){
+      for(const kind of ["road","footpath","rail"]){
         const shapes=[];
         for(const l of layers.filter(l=>l.kind===kind))for(const p of l.primitives){
+          if(p.referenceOnly)continue;
           if(p.type==="poly"){shapes.push(cadFace(p));continue;}
           const points=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
-          const w=(p.widthM||(kind==="road"?4.8:1.8))/(2*getMetersPerSlab());
+          const w=(p.widthM||(kind==="road"?4.8:kind==="rail"?3:1.8))/(2*getMetersPerSlab());
           for(let i=1;i<points.length;i++){
             const a=points[i-1],b=points[i],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
             if(cadKey(a)===cadKey(b))continue;
@@ -35,20 +36,25 @@
     }
 
     function masterSite(){
-      const plate=cadSitePlate(),layers=presentationLayers().filter(l=>l.visible),notes=[];
+      const plate=cadSitePlate(),layers=presentationLayers().filter(l=>l.visible).map(l=>l.kind==="rail"?{...l,primitives:l.primitives.filter(p=>!p.referenceOnly)}:l),notes=[];
       let transport;
       try{transport=cadTransport(layers,plate);}
       catch(e){
         const r=getUnifiedRoadSurfaces(1);
-        transport={road:r.carriagePolys.map(p=>[p.outer,...p.holes]),footpath:r.footPolys.map(p=>[p.outer,...p.holes])};
+        transport={rail:cadTransport(layers.filter(l=>l.kind==="rail"),plate).rail,road:r.carriagePolys.map(p=>[p.outer,...p.holes]),footpath:r.footPolys.map(p=>[p.outer,...p.holes])};
         notes.push("Transport union failed. Metric grid fallback used. Inspect narrow paths.");
       }
-      const mapped=layers.map(l=>{
+      const polygons=transport=>layers.map(l=>{
         if(!transport[l.kind])return l;
         const parts=polygonParts(transport[l.kind]);
         if(parts.length!==transport[l.kind].length)notes.push("Check tiny or invalid "+l.kind+" components.");
         return {...l,primitives:parts.map(p=>({...p,type:"poly"}))};
       });
+      const mapped=polygons(transport);
+      const bridgeLayers=layers.filter(l=>["road","footpath","rail"].includes(l.kind)).map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)}));
+      const spans=bridgeLayers.some(l=>l.primitives.length);
+      const ground=spans?polygons(cadTransport(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})),plate)):mapped;
+      if(spans)notes.push("Bridge spans are mapped. Deck levels are schematic where vertical survey data is missing.");
       const credits=sourceCredits(state.dataSources);
       if(/^Terrarium/.test(state.terrain.sourceLabel||"")&&state.terrain.heightsM)
         credits.push("Elevation via Mapzen Terrain Tiles / AWS | github.com/tilezen/joerd/blob/master/docs/attribution.md",
@@ -57,12 +63,13 @@
           "Global SRTM and GMTED2010 courtesy USGS. ETOPO1 courtesy NOAA.");
       const features=layers.flatMap(l=>l.primitives);
       return {layers:mapped,plate,notes,credits,
-        bridgeLayers:layers.filter(l=>l.kind==="road"||l.kind==="footpath").map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)})),
+        bridgeLayers,ground,
         span:96*getMetersPerSlab(),
         reference:{origin:"Site centre, east X, north Y",latitude:state.geoLat,longitude:state.geoLon,
           projection:"Local site approximation. Use GeoJSON for geographic coordinates.",terrainSource:state.terrain.sourceLabel||null,
           verticalOriginM:state.terrain.heightsM?state.terrain.minM:null},
-        sourceCounts:{visible:features.length,sourceReferences:features.filter(p=>p.sourceRef).length,buildingParts:features.filter(p=>p.buildingPart).length,estimatedRoofs:features.filter(p=>p.estimatedRoof).length,
+        sourceCounts:{visible:features.length,railTracks:layers.filter(l=>l.kind==="rail").reduce((n,l)=>n+l.primitives.length,0),
+          bridgeFeatures:features.filter(p=>p.bridge).length,sourceReferences:features.filter(p=>p.sourceRef).length,buildingParts:features.filter(p=>p.buildingPart).length,estimatedRoofs:features.filter(p=>p.estimatedRoof).length,
           interpolatedTerrainNodes:state.terrain.interpolatedNodes||0,acquisition:state.siteEvidence||null,estimatedHeights:features.filter(p=>p.estimatedHeight).length,
           estimatedWidths:features.filter(p=>p.estimatedWidth).length,estimatedCover:features.filter(p=>p.estimatedCover).length}};
     }

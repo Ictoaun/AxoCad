@@ -9,7 +9,7 @@
         contourMajor: "rgba(51,65,85,0.52)", contourMinor: "rgba(100,116,139,0.26)",
         guideColor: "rgba(100,116,139,0.40)", shadowColor: "#0f172a",
         defaultGreen: "#9fd4ab", defaultPlaza: "#dfe4ec", defaultWater: "#7bc6ec", defaultBeach: "#e7d3a4",
-        roadSurface: "#d7dee7", roadEdge: "#718096",
+        railSurface: "#776282", roadSurface: "#d7dee7", roadEdge: "#718096",
         footpathSurface: "#c5b59d", footpathEdge: "#a0aab6",
         compass: "#1e293b", leader: "#475569", calloutBg: "#ffffff",
         calloutBorder: "#cbd5e1", calloutText: "#0f172a", calloutSub: "#475569"
@@ -20,7 +20,7 @@
         contourMajor: "rgba(92,74,56,0.56)", contourMinor: "rgba(128,107,84,0.26)",
         guideColor: "rgba(120,104,84,0.40)", shadowColor: "#3b2e22",
         defaultGreen: "#aac79c", defaultPlaza: "#e1d8c8", defaultWater: "#89b7c9", defaultBeach: "#e8d5ad",
-        roadSurface: "#d9d0c2", roadEdge: "#887a68",
+        railSurface: "#8b6252", roadSurface: "#d9d0c2", roadEdge: "#887a68",
         footpathSurface: "#ccbda6", footpathEdge: "#b0a28f",
         compass: "#4a3a2a", leader: "#6c5844", calloutBg: "#fcf9f2",
         calloutBorder: "#c8b9a1", calloutText: "#2c2218", calloutSub: "#6c5844"
@@ -31,7 +31,7 @@
         contourMajor: "rgba(23,23,23,0.58)", contourMinor: "rgba(82,82,82,0.24)",
         guideColor: "rgba(82,82,82,0.40)", shadowColor: "#171717",
         defaultGreen: "#dcdcdc", defaultPlaza: "#e5e5e5", defaultWater: "#bdbdbd", defaultBeach: "#eeeeee",
-        roadSurface: "#dedede", roadEdge: "#626262",
+        railSurface: "#5b5b5b", roadSurface: "#dedede", roadEdge: "#626262",
         footpathSurface: "#c1c1c1", footpathEdge: "#898989",
         compass: "#171717", leader: "#404040", calloutBg: "#ffffff",
         calloutBorder: "#a3a3a3", calloutText: "#0a0a0a", calloutSub: "#525252"
@@ -42,7 +42,7 @@
         contourMajor: "rgba(186,230,253,0.58)", contourMinor: "rgba(125,211,252,0.24)",
         guideColor: "rgba(125,211,252,0.40)", shadowColor: "#030b18",
         defaultGreen: "#1d5b68", defaultPlaza: "#1b4475", defaultWater: "#0284c7", defaultBeach: "#8b7e52",
-        roadSurface: "#244c73", roadEdge: "#78b9df",
+        railSurface: "#92cff9", roadSurface: "#244c73", roadEdge: "#78b9df",
         footpathSurface: "#345b7d", footpathEdge: "#93c5fd",
         compass: "#bae6fd", leader: "#7dd3fc", calloutBg: "#0d2b52",
         calloutBorder: "rgba(125,211,252,0.5)", calloutText: "#f0f9ff", calloutSub: "#93c5fd"
@@ -53,7 +53,7 @@
         contourMajor: "rgba(148,163,184,0.52)", contourMinor: "rgba(100,116,139,0.26)",
         guideColor: "rgba(148,163,184,0.34)", shadowColor: "#000000",
         defaultGreen: "#1d4b3a", defaultPlaza: "#1f2937", defaultWater: "#0369a1", defaultBeach: "#746445",
-        roadSurface: "#303b4d", roadEdge: "#708198",
+        railSurface: "#bbabcb", roadSurface: "#303b4d", roadEdge: "#708198",
         footpathSurface: "#3d4a5d", footpathEdge: "#8293a9",
         compass: "#e2e8f0", leader: "#94a3b8", calloutBg: "#111827",
         calloutBorder: "#334155", calloutText: "#f1f5f9", calloutSub: "#94a3b8"

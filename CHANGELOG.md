@@ -1,3 +1,11 @@
+# AxoCad v1.5.2 — Fabrication accuracy, railway mapping and reliability
+
+- Added a ninth Rails layer across import, themes, terrain, callouts, quality reports, CAD, model export, laser, print and project recovery. Retained independent highway use on converted trails and tram streets. Separated tagged decks from the ground beneath them.
+- Replaced signed surface offsets and overlapping trace switches with explicit operations. Added local through-cuts, optional floor marks, stock-aware inlays and raised parts. Check final strokes for ownership after rounding. Added per-profile counts and an independent DXF surface audit.
+- Restored the laser context in hybrid previews, preserved the selected print bed on rebuild and prevented method changes from overwriting integrated buildings. Added depth-tested mesh previews, orbit, pan, zoom, fit, reset, batch materials and inspection of rail components.
+- Refined measured widths, roof rises, smaller tagged structures, mapped trails, water and wetland classifications. Missing grade or survey evidence stays unknown. Added regressions for the Highlands, rail junctions, legacy drawings and mixed stock.
+- See [verification and remaining limits](docs/FABRICATION_1_5_2.md). Owner review is pending.
+
 # AxoCad v1.5.1 — 3D printing and hybrid fabrication (review)
 
 - Added a separate manufacturing workflow for scaled solid terrain, integrated or loose buildings, bridge decks, recessed water, inserts, keyed tiles and material-specific beds. Preserved laser defaults.

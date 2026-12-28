@@ -344,7 +344,7 @@
      * boolean-unioned polygon hierarchies! Footpaths are subtracted against carriageways so
      * they terminate cleanly at curb lines without ever overlapping intersections.
      */
-    function getUnifiedRoadSurfaces(physicalWidth) {
+    function getUnifiedRoadSurfaces(physicalWidth,groundOnly=false) {
       const mps = getMetersPerSlab();
       const ws = physicalWidth ?? (state.roadWidthScale || 1.0);
       const roadLayers = state.layers.filter(l => l.visible && (l.kind === "road" || l.kind === "footpath"));
@@ -352,8 +352,8 @@
       // survive coordinate edits, width edits and same-count layer replacement.
       let sig = 2166136261;
       const mix = value => { const str = String(value); for (let i = 0; i < str.length; i++) { sig ^= str.charCodeAt(i); sig = Math.imul(sig, 16777619); } };
-      mix(state.siteRadiusM); mix(state.siteClipShape || "square"); mix(ws);
-      roadLayers.forEach(l => { mix(l.name); mix(l.kind); l.primitives.forEach(p => { mix(p.type); mix(p.widthM || p.w || 0); if (p.type === "line") { mix(p.x1); mix(p.y1); mix(p.x2); mix(p.y2); } else if (Array.isArray(p.points)) p.points.forEach(q => { mix(q[0]); mix(q[1]); }); }); });
+      mix(groundOnly);mix(state.siteRadiusM); mix(state.siteClipShape || "square"); mix(ws);
+      roadLayers.forEach(l => { mix(l.name); mix(l.kind); l.primitives.forEach(p => { mix(p.type);mix(!!p.bridge); mix(p.widthM || p.w || 0); if (p.type === "line") { mix(p.x1); mix(p.y1); mix(p.x2); mix(p.y2); } else if (Array.isArray(p.points)) p.points.forEach(q => { mix(q[0]); mix(q[1]); }); }); });
       const key = `${state.siteRadiusM}|${ws.toFixed(2)}|${sig >>> 0}`;
       if (cachedRoadUnion && cachedRoadUnion.key === key) return cachedRoadUnion;
 
@@ -364,6 +364,7 @@
 
       roadLayers.forEach(l => {
         l.primitives.forEach(p => {
+          if(groundOnly&&p.bridge)return;
           const defaultM = l.kind === "footpath" ? 1.8 : (p.widthM || (p.w ? p.w * 4.4 : 4.8));
           const widthM = (p.widthM || defaultM) * ws;
           const hwSlab = (widthM * 0.5) / mps;
@@ -586,7 +587,7 @@
     }
     function terrainFeatureFill(l,p,theme){
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
-      return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,parking:theme.parkingSurface,plaza:theme.defaultPlaza,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
+      return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,parking:theme.parkingSurface,plaza:theme.defaultPlaza,rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
     function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
@@ -595,14 +596,20 @@
       }
       const buckets=new Map();buckets.plan=[];
       const add=(layer,p)=>buckets.plan.push({layer,p});
-      const union=layers.some(l=>["road","footpath"].includes(l.kind))?getUnifiedRoadSurfaces():null;
+      const union=layers.some(l=>["road","footpath"].includes(l.kind))?getUnifiedRoadSurfaces(undefined,true):null;
       for(const l of layers){
-        for(const p of l.primitives)if(p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
+        if(l.kind==="rail"){
+          const track={...l,primitives:l.primitives.filter(p=>!p.bridge&&!p.referenceOnly)};
+          for(const [points,...holes] of cadTransport([track],cadSitePlate()).rail)add(l,{type:"poly",points,holes});
+          continue;
+        }
+        for(const p of l.primitives)if(!p.bridge&&p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
         if(!union||!["road","footpath"].includes(l.kind))continue;
         const polys=l.kind==="road"?union.carriagePolys:union.footPolys;
         for(const p of polys)add(l,p);
         if(!polys.length){
           for(const p of l.primitives){
+            if(p.bridge)continue;
             const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.type==="polyline"?p.points:null;
             if(!pts)continue;
             const half=(p.widthM||(l.kind==="road"?4.8:1.8))*(state.roadWidthScale||1)/(2*getMetersPerSlab());
@@ -634,7 +641,7 @@
     }
     let drapedTextureCache=null;
     function terrainAreaStyle(layer,p,theme,analysis){
-      const fill=terrainFeatureFill(layer,p,theme),transport=["road","footpath"].includes(layer.kind);
+      const fill=terrainFeatureFill(layer,p,theme),transport=["rail","road","footpath"].includes(layer.kind);
       const dim=analysis&&["green","plaza","parking","beach"].includes(layer.kind);
       const transparent=!transport&&!layer.solidOnly&&layer.kind!=="building";
       return {fill:dim?null:transparent?hexToRgba(fill,0.24):fill,

@@ -1,3 +1,13 @@
+    let deckCache;
+    function visibleDecks(layers,draped){
+      const transport=layers.filter(l=>["rail","road","footpath"].includes(l.kind));
+      const sig=[state.siteRadiusM,state.siteClipShape,draped,state.terrain.heightsM,state.terrain.reliefScale,
+        ...transport.flatMap(l=>[l,l.primitives,l.primitives.length])];
+      if(deckCache?.sig.length===sig.length&&deckCache.sig.every((v,i)=>sig[i]===v))return deckCache.parts;
+      const parts=deckSurfaces(transport,cadSitePlate(),draped?sampleTerrainSlabZ:()=>0,draped);
+      deckCache={parts,sig};return parts;
+    }
+
     // =========================================================================
     // 5. 3D PROJECTION, ROOFS, TRIANGULATION & ARCHITECTURAL RENDERER
     // =========================================================================
@@ -288,8 +298,8 @@
       const visibleLayers = presentationLayers().filter(l => l.visible);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
-        const cover = visibleLayers.filter(l=>["green","water","beach"].includes(l.kind));
-        const priority={green:0,beach:1,water:2};
+        const priority={green:0,beach:1,water:2,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
+        const cover = visibleLayers.filter(l=>Object.hasOwn(priority,l.kind));
         cover.sort((a,b)=>priority[a.kind]-priority[b.kind]);
         let k=0;
         visibleLayers.forEach((layer,i)=>{if(Object.hasOwn(priority,layer.kind)) visibleLayers[i]=cover[k++];});
@@ -368,15 +378,15 @@
       };
 
       const drawTransportNetwork = (layer, zAt) => {
-        const isFoot = layer.kind === "footpath";
-        const edgeCol = isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
-        const fillCol = isFoot ? (theme.footpathSurface || theme.roadSurface) : theme.roadSurface;
+        const isFoot = layer.kind === "footpath",isRail=layer.kind==="rail";
+        const edgeCol = isRail?theme.railSurface:isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
+        const fillCol = isRail?theme.railSurface:isFoot ? (theme.footpathSurface || theme.roadSurface) : theme.roadSurface;
         const customFill = layer.customColor ? (layer.fill || layer.color) : null;
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
         const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
         const farLod = !exporting && detail < 0.24;
-        const widthScale = clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
+        const widthScale = isRail?1:clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
         const lineScale = clamp(lw, 0.75, 1.45);
         
 
@@ -408,7 +418,7 @@
         const simplifyTolerance = (0.045 + 0.74 * (1 - detail)) / Math.max(0.1, unitScale);
         const minWidthPx = isFoot ? 0.70 + 0.68 * detail : 0.58 + 1.10 * detail;
         const maxWidthPx = isFoot ? 0.95 + 6.55 * detail : 1.30 + 13.70 * detail;
-        const defaultWidthM = isFoot ? 1.8 : 4.8;
+        const defaultWidthM = isRail?3:isFoot ? 1.8 : 4.8;
         const candidates = [];
 
         layer.primitives.forEach(p => {
@@ -423,7 +433,7 @@
             if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > (exporting?0:0.025)) pts.push(q);
           });
           if (pts.length < 2) return;
-          const drawPts = !exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
+          const drawPts = !isRail&&!exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
           if (drawPts.length < 2) return;
           const zLift = isFoot ? 0.075 : 0.095;
           const screenPts = drawPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
@@ -431,10 +441,10 @@
           for (let i = 1; i < screenPts.length; i++) lengthPx += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
           const priority = roadPriority(p.highway);
           const minPathPx = (priority >= 6 ? 1.7 : (isFoot ? 0.45 : 2.6)) + (1 - detail) * (priority >= 6 || isFoot ? 0.7 : 1.7);
-          if (!exporting && detail < 0.46 && lengthPx < minPathPx) return;
+          if (!isRail&&!exporting && detail < 0.46 && lengthPx < minPathPx) return;
           const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
           const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
-          const screenWidth = exporting ? widthM*pxPerM : clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
+          const screenWidth = exporting ? widthM*pxPerM : isRail?Math.max(.52,widthM*pxPerM):clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
           candidates.push({ screenPts, width: screenWidth, priority, lengthPx });
         });
 
@@ -443,7 +453,7 @@
         const occupied = new Map(), filtered = [];
         // The extra screen-space pass is reserved for genuinely dense, zoomed-out
         // networks; small sites keep the faster direct path rendering.
-        const densityLod = !exporting && detail < 0.72 && candidates.length > 120;
+        const densityLod = !isRail&&!exporting && detail < 0.72 && candidates.length > 120;
         if (densityLod) candidates.sort((a, b) => b.priority - a.priority || b.lengthPx - a.lengthPx);
         const cellSize = 2.15 - 0.55 * detail, sampleStep = Math.max(2.8, cellSize * 1.55);
         const angleDiff = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
@@ -706,6 +716,7 @@
 
       // The live view uses continuous vector strokes for roads; SDF union is reserved for 3D CAD mesh generation.
 
+      const lastRoute=visibleLayers.findLast(l=>["road","rail","footpath"].includes(l.kind));
       // 3. Draw Layers Bottom-to-Top
       visibleLayers.forEach((layer, idx) => {
         const z = draped ? 0 : stackBase+idx * state.explosion * 0.8;
@@ -765,7 +776,12 @@
           });
         }
 
-        if (layer.kind === "road" || layer.kind === "footpath") {
+        if (["road","footpath","rail"].includes(layer.kind)) {
+          const assembled=draped||!state.explosion;
+          if(layer.kind==="rail")for(const p of layer.primitives)if(p.referenceOnly&&p.points){
+            const pts=p.points.map(([x,y])=>toScreen(x,y,zAt(x,y)+.1));
+            for(let i=1;i<pts.length;i++)drawLine(pts[i-1],pts[i],strokeCol,.85*lw,[3,3]);
+          }
           if(!draped){
             // Trim stroke caps at the actual site boundary, in both output paths.
             const clip=buildClipPolygon(48,state.siteClipShape).map(([x,y])=>toScreen(x,y,zAt(x,y)));
@@ -775,11 +791,19 @@
             }else{
               targetCtx.beginPath();clip.forEach((p,i)=>i?targetCtx.lineTo(p.x,p.y):targetCtx.moveTo(p.x,p.y));targetCtx.closePath();targetCtx.clip();
             }
-            drawTransportNetwork(layer,zAt);
+            drawTransportNetwork({...layer,primitives:layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge))},zAt);
             if(isSvg)svgCollector.push("</g>");
           }
           if(isSvg)svgCollector.push("</g>");
           if (!isSvg) targetCtx.restore();
+          if(assembled&&layer===lastRoute){
+            const decks=visibleDecks(visibleLayers,draped);
+            for(const {layer:l,poly,z:height} of decks){
+              const project=r=>r.map(([x,y])=>toScreen(x,y,(draped?0:stackBase)+height+.11));
+              const fill=terrainFeatureFill(l,{},theme);
+              drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),fill,l.customColor?l.color:theme.roadEdge,.36*lw);
+            }
+          }
           return;
         }
 

@@ -1,4 +1,7 @@
-# AxoCad v1.5.1
+# AxoCad v1.5.2
+
+**Development build for review.** Read the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md) for controls, test measurements and limitations.
+
 Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and immutable original baseline. Start with the [v1.4.1 fabrication guide](docs/FABRICATION_1_4_1.md) for examples, measurements and manual checks. See the [v1.4.0 CAD notes](docs/CAD_1_4_0.md) for the underlying drawing conventions.
 
 [Geographical quality and measured changes](docs/GEOGRAPHY_1_5_0.md) · Check estimated dimensions and missing source evidence before relying on exports.
@@ -6,6 +9,10 @@ Generate architectural site maps, analyse the landscape and export editable 1:1 
 [3D printing and hybrid guide](docs/PRINTING_1_5_1.md) · Open **Fabricate → Manufacturing method** to choose Laser cutting, 3D printing or Laser + 3D printing. Review bed fit, material, minimum features and supports in your slicer. For a hybrid model set up the laser stack first.
 
 ## Fabrication studio
+
+In **Model → Surface treatments**, choose which features to engrave, score, cut or form from separate stock. **Cut one ply** follows the exposed surface. Recesses use whole plies and show the achievable depth. Trace the floor only when you want a second operation there. Water, buildings and bridge components have their own settings.
+
+Use **Parts** to isolate printable meshes, search by role or bed and apply a material to the selected part or matching group. Drag to orbit, Shift-drag to pan and scroll to zoom. **Fit** keeps the viewing direction. **Reset** restores the original view.
 
 New models use **1000 mm wide × 700 mm high** landscape stock. Open a project to keep its own dimensions. Presets reset settings. The model width controls site scale. Changing sheet size changes packing.
 
@@ -21,7 +28,7 @@ New models use **1000 mm wide × 700 mm high** landscape stock. Open a project t
 - For site analysis or presentation, continue using the existing map, layer, camera, callout and sheet workflows.
 
 ## Use
-Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. The eight layers are Buildings, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water. Unclassified surfaces remain neutral rather than fabricated.
+Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. The nine layers are Buildings, Rails, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water. Unclassified surfaces remain neutral rather than fabricated.
 
 Canvas is the default. To try the optional WebGL 2 terrain pass, open **Analysis → 3D Topography → GPU terrain** with a terrain surface visible. The label beside the checkbox shows the active renderer. See [performance results, fallback behaviour and limits](docs/PERFORMANCE.md).
 
@@ -35,7 +42,7 @@ npm run test:browser
 # or, after browser installation:
 npm run test:all
 ```
-`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.1.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
+`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.2.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
 
 CI verifies the built artifact and baseline checksum, exercises actual Chromium, offline fixtures, visual comparisons, geometry, analysis and exports, and uploads test evidence and standalone HTML. Test and release procedures: [quality gates](docs/QUALITY_GATES.md). Review [data sources and licensing](docs/DATA_SOURCES.md) before distribution, especially commercial use. [Geographic fixtures](tests/fixtures/README.md) and [roadmap](ROADMAP.md) document coverage and limitations. No project-wide code licence has been selected.
 

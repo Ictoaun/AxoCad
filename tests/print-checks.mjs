@@ -11,14 +11,43 @@ export async function printChecks(p,out){
  };
  await click('#btn-studio');await p.selectOption("#fab-method","print");await ready();
  assert.match(await p.innerText('#print-metrics'),/192 mm/);
+ const canvas=p.locator('#print-canvas');
+ async function frame(name){
+   await p.waitForFunction(()=>Number(document.querySelector('#print-canvas').dataset.pixels)>50);
+   const pixels=await canvas.evaluate(c=>{
+     const w=c.width,h=c.height,a=c.getContext('2d').getImageData(0,0,w,h).data;
+     let count=0,edge=0;
+     for(let y=0;y<h;y+=3)for(let x=0;x<w;x+=3)if(a[4*(y*w+x)+3]){
+       count++;if(!x||!y||x>=w-3||y>=h-3)edge++;
+     }
+     return {edge,count};
+   });
+   assert.ok(pixels.count>100&&!pixels.edge,JSON.stringify(pixels));
+   return canvas.screenshot({path:resolve(out,'print-'+name+'.png')});
+ }
+ const first=await frame('assembled');
+ await click('#print-rotate');await p.waitForTimeout(100);
+ assert.notDeepEqual(await frame('rotated'),first);
+ await click('#print-reset');await p.waitForTimeout(100);
+ assert.deepEqual(await frame('reset'),first);
+ await p.selectOption("#print-method","hybrid");await ready();await frame("hybrid");
+ await p.selectOption("#print-method","print");await ready();
+ assert.equal(await p.inputValue('#print-buildings'),'integrated');
+ await p.fill('#print-width','150');await p.fill('#print-width','180');
+ await p.fill('#print-width','190');await click('#print-build');await ready();
+ await click('[data-print-step="0"]');
  await p.fill('#print-width','100');await ready();
  assert.match(await p.innerText('#print-status'),/^1 error/);
  await click('[data-print-step="3"]');assert.ok(await p.isDisabled('[data-print-format=zip]'));
  await click('[data-print-step="0"]');await p.fill('#print-width','225');
  await p.selectOption('#print-buildings','separate');await ready();
- await click('#print-continue');await p.fill('#print-material','Resin');await click('#print-assign');await p.waitForFunction(()=>!document.getElementById("print-assign").disabled);await ready();
+ await click('[data-pview="explode"]');await frame('exploded');
+ await click('#print-continue');await p.selectOption('#print-pick','B0001');await p.fill('#print-material','Resin');await click('#print-assign');await p.waitForFunction(()=>!document.getElementById("print-assign").disabled);await ready();
  assert.match(await p.innerText('#print-metrics'),/3 beds/);
  await click('#print-continue');
+ await click('#print-build');await ready();
+ assert.match(await p.innerText('#print-caption'),/top view/);
+ await p.selectOption('#print-pick','1');await click('#print-next');await click('#print-prev');
  await p.locator('#print-studio').screenshot({path:resolve(out,'print-beds.png')});
  await click('#print-continue');
  if(await p.isVisible('#print-accept'))await p.check('#print-accept');
@@ -27,6 +56,8 @@ export async function printChecks(p,out){
  const zip=unzipSync(bytes),r=JSON.parse(strFromU8(zip['Assembly.json']));
  assert.equal(r.parts[0].material,'Resin');
  assert.equal(r.span,192);
+ const selection=await p.inputValue("#print-pick");
+ assert.equal(Number(await canvas.getAttribute("data-triangles")),r.parts.find(p=>p.id===selection).checks.triangles);
  assert.deepEqual(r.errors,[]);
  assert.equal(r.beds.length,3);
  for(const part of r.parts){

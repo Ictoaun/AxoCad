@@ -184,10 +184,10 @@
         if(single.items)body.push('<rect width="'+c+'" height="'+d+'" y="'+(-d)+'" fill="#fff" stroke="#94a3b8"/>');
         for(const piece of single.items||[single]){
           const paths=single.items?single.paths.slice(piece.pathStart,piece.pathEnd):single.paths;
-          body.push('<path d="'+paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(piece)+'/>' );
+          if(!hidden.has("Cut"))body.push('<path d="'+paths.filter(p=>p.layer==="Cut").map(plotPath).join("")+'"'+style(piece)+'/>' );
         }
         for(const [op,ink] of [["Engrave","#435352"],["Score","#ae6038"],["Registration","#a54487"]])
-          body.push('<path fill="none" d="'+single.paths.filter(p=>p.layer===op).map(plotPath).join("")+'" stroke="'+ink+'"/>');
+          body.push('<path fill="none" d="'+single.paths.filter(p=>p.layer===op&&!hidden.has(op)).map(plotPath).join("")+'" stroke="'+ink+'"/>');
       }else if(cut){
         // Intersect every ring at the same model ordinate. Pair crossings by
         // parity so openings, islands and voids remain visible.
@@ -236,7 +236,7 @@
             });
           }
           body.push('<path d="'+sides.join("")+'" fill="'+colour(s)+'" stroke="#526261" stroke-width="'+stroke*.36+'"/><path d="'+caps.join("")+'"'+style(s)+'/>' );
-          const marks=s.paths.filter(p=>["Score","Engrave"].includes(p.layer)).map(p=>line(p.points.map(q=>project(q,top)),false));
+          const marks=s.paths.filter(p=>!hidden.has(p.layer)&&["Registration","Score","Engrave"].includes(p.layer)).map(p=>line(p.points.map(q=>project(q,top)),false));
           if(marks.length)body.push('<path d="'+marks.join("")+'" fill="none" stroke="#596865" stroke-width="'+stroke*.65+'"/>');
         }
       }

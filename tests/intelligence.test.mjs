@@ -14,7 +14,7 @@ const way=(id,tags,x,y,w,h)=>({id,type:'way',tags,geometry:[[x,y],[x+w,y],[x+w,y
 test('a building part replaces only its actual footprint',()=>{
  const c=app(),base=way(1,{building:'house'},0,0,20,10),part=way(2,{'building:part':'yes',height:4},0,0,4,10);
  const site=c.parseOSMElements([base,part,part],0,0,48);
- const buildings=site.layers[7].primitives;
+ const buildings=site.layers.find(l=>l.kind==='building').primitives;
  assert.equal(site.counts.duplicates,1);
  assert.equal(site.counts.partRepairs,1);
  assert.equal(buildings.length,2);
@@ -47,4 +47,16 @@ test('subcell mapped channel at 2 km radius stays 0.6 m wide',()=>{
  const f=c.buildBufferedWaterwayAreas([{points:[[-1,0],[1,0]],widthM:.6}],r);
  const y=f[0].points.map(q=>q[1]);
  assert.ok(Math.abs((Math.max(...y)-Math.min(...y))*r/48-.6)<1e-4);
+});
+test('explicit roof rise, small structures, lane and trail evidence',()=>{
+ const c=app();
+ const roof=c.getBuildingMetrics({'building:part':'roof',height:'10','roof:height':'2','roof:shape':'gabled'},4);
+ assert.deepEqual([roof.totalH,roof.minH,roof.roofH],[10,8,2]);
+ assert.equal(c.getBuildingMetrics({height:'.8'},2).totalH,.8);
+ assert.equal(c.getBuildingMetrics({height:'2',min_height:'4'},2).heightBasis,'conflict');
+ assert.equal(c.getOsmRoadWidthM({highway:'secondary','lanes:forward':1,'lanes:backward':2,'width:lanes':'3|3.5|3'}),9.5);
+ assert.equal(c.getOsmRoadWidthM({highway:'secondary',width:'10',lanes:2,'width:lanes':'3|3'}),10);
+ assert.equal(c.classifySite({designation:'permissive_bridleway'}).isFootpath,true);
+ assert.equal(c.classifySite({water:'retention_pond'}).isWaterA,true);
+ assert.ok(c.classifySite({wetland:'salt_marsh'}).isGreen);
 });

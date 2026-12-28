@@ -1,3 +1,5 @@
+import {railChecks} from "./rail-checks.mjs";
+import {ownershipChecks} from "./ownership-checks.mjs";
 import {printChecks} from "./print-checks.mjs";
 import {qualityChecks} from "./quality-checks.mjs";
 import {interfaceChecks} from './interface-checks.mjs';
@@ -37,10 +39,10 @@ async function open(file){
  p.on('pageerror',e=>errors.push(e.message));
  p.on('console',msg=>{if(msg.type()==='error'&&!/Failed to load resource|ERR_FAILED|NS_ERROR|NetworkError|CORS/i.test(msg.text()))errors.push(msg.text());});
  await p.goto(pathToFileURL(resolve(file)).href,{waitUntil:'domcontentloaded'});
- await p.waitForFunction(()=>typeof state!=='undefined'&&state.layers.length===8&&canvas.width>0);
+ await p.waitForFunction(()=>typeof state!=='undefined'&&[8,9].includes(state.layers.length)&&canvas.width>0);
  return p;
 }
-const layers=['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Buildings'];
+const layers=['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Rails','Buildings'];
 const fixture=synthetic();
 const check=(name)=>{results.checks.push(name);console.log('PASS',name);};
 const median=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
@@ -105,9 +107,9 @@ try{
   const m=getMetersPerSlab(), find=k=>state.layers.find(l=>l.kind===k);
   const polyArea=l=>l.primitives.filter(q=>q.type==='poly').reduce((s,p)=>s+area(p.points,p.holes),0)*m*m;
   const union=getUnifiedRoadSurfaces();
-  return {nonempty:state.layers.every(l=>l.primitives.length>0),building:polyArea(find('building')),green:polyArea(find('green')),parking:polyArea(find('parking')),road:union.carriagePolys.reduce((s,p)=>s+area(p.outer,p.holes),0)*m*m,water:polyArea(find('water')),greenHoles:find('green').primitives.reduce((s,p)=>s+(p.holes||[]).length,0),pathCount:find('footpath').primitives.length,parkingCount:find('parking').primitives.length,roadBounds:union.carriagePolys.every(p=>p.outer.every(q=>q.every(Number.isFinite)&&Math.abs(q[0])<=48.2&&Math.abs(q[1])<=48.2))};
+  return {nonempty:state.layers.filter(l=>l.kind!=='rail').every(l=>l.primitives.length>0),building:polyArea(find('building')),green:polyArea(find('green')),parking:polyArea(find('parking')),road:union.carriagePolys.reduce((s,p)=>s+area(p.outer,p.holes),0)*m*m,water:polyArea(find('water')),greenHoles:find('green').primitives.reduce((s,p)=>s+(p.holes||[]).length,0),pathCount:find('footpath').primitives.length,parkingCount:find('parking').primitives.length,roadBounds:union.carriagePolys.every(p=>p.outer.every(q=>q.every(Number.isFinite)&&Math.abs(q[0])<=48.2&&Math.abs(q[1])<=48.2))};
  });
- assert(metrics.nonempty,'all eight analytic layers must be populated');
+ assert(metrics.nonempty,'all original analytic layers must be populated');
  assert(Math.abs(metrics.building-400)<1);
  assert(Math.abs(metrics.green-1500)<2&&metrics.greenHoles===1);
  assert(Math.abs(metrics.parking-500)<1&&metrics.parkingCount===1&&metrics.pathCount>0);
@@ -309,6 +311,8 @@ try{
  check("camera controls, tree visibility, sheet layouts, DWG readback, laser layers and DAE shells");
  const fabPage=await open('dist/AxoCAD.html');results.fabrication=await fabricationChecks(fabPage,out);await fabPage.close();
  check('1:1 DWG dimensions, physical mesh, sliced DEMs, CNC paths and six site packages');
+ const rails=await open("dist/AxoCAD.html");results.railway=await railChecks(rails,out);await rails.close();check("Rails, legacy migration, rail decks, CAD readback and hybrid packages");
+ const ownership=await open("dist/AxoCAD.html");results.ownership=await ownershipChecks(ownership,out);await ownership.close();check("Exposed operations and whole ply depth");
  const suitePage=await open('dist/AxoCAD.html');results.suite=await suiteChecks(suitePage);await suitePage.close();
  check('flat and hybrid relief, bank steps, stock, tiling, kerf, worker cancellation and 130 real sections');
  const qualityPage=await open("dist/AxoCAD.html");results.quality=await qualityChecks(qualityPage,out);await qualityPage.close();check("DEM local gap, acquisition report, save and reload");

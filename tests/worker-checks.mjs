@@ -1,9 +1,10 @@
+import {railway} from './fixtures/rail.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 export async function workerChecks(page,fixture,stress){
-  for(const name of ['leicester','highlands','venice','manhattan','sydney','analytic']){
-    const site=name==='analytic'?fixture:JSON.parse(await readFile(new URL('./fixtures/'+name+'.json',import.meta.url)));
+  for(const name of ['leicester','highlands','venice','manhattan','sydney','railway','analytic']){
+    const site=name==='railway'?railway():name==='analytic'?fixture:JSON.parse(await readFile(new URL('./fixtures/'+name+'.json',import.meta.url)));
     const equal=await page.evaluate(async f=>{
       const args=[f.elements,f.lat,f.lon,f.radius,'square'];
       const result=await processSiteInWorker(args,new AbortController().signal);

@@ -173,13 +173,21 @@
       if(skin)for(const {layer,region,fill} of skin.groups){
         const kind=layer.kind,theme=THEMES[state.theme]||THEMES.vellum;
         const colour=layer.customColor?layer.fill||layer.color:fill||({
-          road:theme.roadSurface,footpath:theme.footpathSurface||theme.roadSurface,
+          rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface||theme.roadSurface,
           water:theme.defaultWater,green:theme.defaultGreen,plaza:theme.defaultPlaza,
           beach:theme.defaultBeach||"#e7d3a4",parking:"#e6d7b9"
         })[kind];
         const suffix=kind==="green"&&fill&&fill!==theme.defaultGreen?"_"+fill.slice(1).toLowerCase():"";
         const name=({road:"Roads",footpath:"Footpaths",parking:"Car_Parks",green:"Green_Space"})[kind]||cadKinds[kind];
         renderSkin(addGroup(name+suffix,/^#[0-9a-f]{6}$/i.test(colour)?colour:"#94a3b8",cadKinds[kind],true),region);
+      }
+
+      if(skin)for(const {layer,poly,z} of deckSurfaces(master.bridgeLayers,master.plate,slabElevAt,hasRelief)){
+        const theme=THEMES[state.theme]||THEMES.vellum,kind=layer.kind;
+        const colour=layer.customColor?layer.color:({rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[kind];
+        const g=addGroup(cadKinds[kind]+"_Deck",colour||"#94a3b8",cadKinds[kind],true);
+        for(const tri of capTriangles({points:poly[0],holes:poly.slice(1)}))
+          pushTri(g,...tri.map(([x,y])=>slabToCadM(x,y,z,s)),[0,0,1]);
       }
 
       // 5. Optional Cast Shadow Lines
@@ -485,7 +493,8 @@
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, grade:p.grade,embankment:p.embankment,
+              ...(l.kind==="rail"?{railway:p.railway,rail_status:p.railStatus,reference_only:p.referenceOnly,buried:p.buried,gauge:p.gauge,service:p.service,usage:p.usage}:{}), source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
           } else if (p.type === "line") {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized }, geometry: { type: "LineString", coordinates: [toCoord(p.x1, p.y1), toCoord(p.x2, p.y2)] } });
           }
@@ -509,7 +518,7 @@
         for(let i=1;i<points.length;i++)pen.lineTo(...points[i]);
       };
       for(const layer of layers)for(const p of layer.primitives){
-        if(p.isCoastline)continue;
+        if(p.isCoastline||p.referenceOnly||p.bridge&&layer.kind==="rail")continue;
         const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
         if(!pts?.length)continue;
         pen.beginPath();trace(pts);
@@ -583,8 +592,8 @@
       io:{name:"Sentinel-2 10 m Land Cover 2024",license:"CC BY 4.0",url:"https://registry.opendata.aws/io-lulc/",credit:"2024 land cover: Impact Observatory, Microsoft & Esri · CC BY 4.0"},
       esa:{name:"ESA WorldCover 2021 v200",license:"CC BY 4.0",url:"https://doi.org/10.5281/zenodo.7254221",credit:"© ESA WorldCover project 2021 · CC BY 4.0",credit2:"Contains modified Copernicus Sentinel data (2021), processed by ESA WorldCover consortium"}
     };
-    const FILTER_FOR_KIND={building:"buildings",road:"roads",footpath:"footpaths",parking:"parking",plaza:"plazas",green:"green",beach:"beaches",water:"water"};
-    const ALL_SITE_FILTERS={buildings:true,bldgParts:true,roads:true,footpaths:true,parking:true,plazas:true,green:true,beaches:true,water:true};
+    const FILTER_FOR_KIND={rail:"rails",building:"buildings",road:"roads",footpath:"footpaths",parking:"parking",plaza:"plazas",green:"green",beach:"beaches",water:"water"};
+    const ALL_SITE_FILTERS={rails:true,buildings:true,bldgParts:true,roads:true,footpaths:true,parking:true,plazas:true,green:true,beaches:true,water:true};
     const IO_ENDPOINT="https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/exportImage";
     const IO_COLORS=[[1,0,100,200],[2,0,100,0],[4,0,150,160],[5,255,255,76],[7,255,0,0],[8,128,128,128],[9,255,255,255],[10,200,200,200],[11,255,187,34]];
     const ESA_PALETTE=[[0,100,0,1],[255,187,34,1],[255,255,76,1],[240,150,255,1],[0,150,160,1],[0,207,117,1],[250,230,160,1],[0,100,200,2],[250,0,0,3],[180,180,180,4],[240,240,240,3]];
@@ -673,7 +682,7 @@
         const a=recent?.classes[i]||0,b=older?.classes[i]||0;
         // No guessed grass over built-up land, no guessed sea over dry land.
         // Bare/sparse terrain, snow and generic built-up cannot identify one
-        // of our eight classes without mapped evidence.
+        // of our nine classes without mapped evidence.
         if(a&&b&&a!==b){summary.conflict++;if(a===2||b===2)summary.waterConflict++;continue;}
         const k=a||b;
         if(!k){summary.unknown++;continue;}
@@ -792,7 +801,7 @@
     }
     function vectorFeatureTags(layer,feature){
       const p=feature.properties||{},c=String(p.class||"").toLowerCase(),sub=String(p.subclass||"").toLowerCase();
-      if(p.brunnel==="tunnel"||p.indoor===1)return null;
+      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||p.location==="underground")return null;
       if(layer==="building"&&feature.type===3){
         // The footprint is generalized by the vector service. Height may also be a renderer estimate.
         return {building:"yes",...(Number(p.render_height)>0?{height:String(p.render_height)}:{}),...(Number(p.render_min_height)>0?{min_height:String(p.render_min_height)}:{})};
@@ -807,6 +816,10 @@
         if(/^(wood|forest|woodland|grass|grassland|meadow|farmland|farm|orchard|vineyard|scrub|heath|wetland|marsh|allotments|plant_nursery|recreation_ground|village_green|garden|park|cemetery|crop|cropland|shrub|tree|trees|moss|herbaceous)$/.test(v)||/^(wood|grass|farmland|wetland)$/.test(c))return {landcover:/^(wood|grass|farmland|wetland)$/.test(c)?c:v,area:"yes"};
       }
       if(layer==="transportation"){
+        if(feature.type===2&&(c==="rail"||c==="transit"&&/^(tram|light_rail)$/.test(sub))){
+          if(/^(abandoned|disused|construction|proposed|subway)$/.test(sub))return null;
+          return {railway:/^(tram|light_rail|narrow_gauge|monorail|funicular)$/.test(sub)?sub:"rail",...(p.brunnel==="bridge"?{bridge:"yes"}:{})};
+        }
         const kind=pathTest.test(sub)?sub:pathTest.test(c)?c:c==="minor"?"residential":c==="service"?"service":c==="tertiary"?"tertiary":c==="secondary"?"secondary":c==="primary"?"primary":c==="trunk"?"trunk":c==="motorway"?"motorway":c==="raceway"?"raceway":null;
         if(!kind)return null;
         return {highway:kind,...(feature.type===3?{area:"yes"}:{}),...(p.brunnel==="bridge"?{bridge:"yes"}:{})};
@@ -879,7 +892,7 @@
       const result=parseOSMElements(tilesToElements(tiles),lat,lon,radius,shape,ALL_SITE_FILTERS);
       for(const l of result.layers)for(const p of l.primitives){
         p.source="OpenFreeMap / OpenMapTiles (OSM)";p.sourceIds=["osm","tiles"];p.generalized=true;
-        if(["road","footpath"].includes(l.kind)&&p.type!=="poly")p.estimatedWidth=true;
+        if(["road","footpath","rail"].includes(l.kind)&&p.type!=="poly")p.estimatedWidth=true;
         if(l.kind==="building")p.estimatedHeight=true;
       }
       return result;
@@ -907,7 +920,7 @@
         const key=FILTER_FOR_KIND[l.kind];if(!key)continue;
         result.counts[key]=l.primitives.length;l.visible=l.primitives.length>0;
         const supplement=l.primitives.filter(p=>p.estimatedCover||p.generalized).length;
-        l.desc=l.primitives.length+" "+({building:"Buildings",road:"Road Network",footpath:"Paths / Cycleways",parking:"Car Parks",plaza:"Paved Areas",green:"Green Spaces",beach:"Beach / Sand Areas",water:"Water Features"}[l.kind])+(supplement?" · "+supplement+" supplementary":"");
+        l.desc=l.primitives.length+" "+({rail:"Railway tracks",building:"Buildings",road:"Road Network",footpath:"Paths / Cycleways",parking:"Car Parks",plaza:"Paved Areas",green:"Green Spaces",beach:"Beach / Sand Areas",water:"Water Features"}[l.kind])+(supplement?" · "+supplement+" supplementary":"");
       }
     }
     // Recover whole missing footprints from mapped vector backup, not from
@@ -916,7 +929,7 @@
       const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
       if(!layer?.primitives.length||!back?.primitives.length)return 0;
       const size=768,scale=size/96;
-      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind)),radius,size);
+      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind)),radius,size);
       const surface=document.createElement("canvas"),ctx=surface.getContext("2d",{willReadFrequently:true});
       if(!ctx)return 0;
       const added=[];
@@ -964,10 +977,10 @@
           for(const h of p.holes||[])faces.push({points:h});
           continue;
         }
-        if((l.kind==="road"||l.kind==="footpath")&&p.bridge===true)continue;
+        if(["road","footpath","rail"].includes(l.kind)&&(p.bridge||p.referenceOnly))continue;
         if(p.type==="poly"){faces.push(p);continue;}
         const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
-        if(!pts?.length||!["road","footpath"].includes(l.kind))continue;
+        if(!pts?.length||!["road","footpath","rail"].includes(l.kind))continue;
         const w=(p.widthM||(l.kind==="footpath"?1.8:4.8))*24/radius;
         for(let i=1;i<pts.length;i++){
           const a=pts[i-1],b=pts[i],d=Math.atan2(b[1]-a[1],b[0]-a[0]),points=[];
@@ -1030,9 +1043,10 @@
       let added=0;
       // Recover missing categories directly, then cross-check partially
       // populated categories with conservative overlap tests.
-      for(const kind of ["building","road","footpath"]){
+      for(const kind of ["building","road","footpath","rail"]){
+        if(kind==="rail"&&primary.counts?.excludedRails)continue;
         const l=primary.layers.find(l=>l.kind===kind);
-        if(filters[FILTER_FOR_KIND[kind]]&&!l.primitives.length){
+        if(l&&filters[FILTER_FOR_KIND[kind]]&&!l.primitives.length){
           l.primitives=vector.layers.find(v=>v.kind===kind).primitives.slice();added+=l.primitives.length;
         }
       }
@@ -1063,7 +1077,7 @@
     // duplicate or a line through a mapped building or water polygon.
     function supplementMissingTransport(primary,vector,radius,filters){
       const size=640,scale=size/96,mps=radius/48,clearance=2.5/mps;
-      const relevant=primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind));
+      const relevant=primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind));
       let occupancy=footprintPixels(relevant,radius,size);
       const obstacle=footprintPixels(primary.layers.filter(l=>["building","water"].includes(l.kind)),radius,size);
       const blocked=(x,y)=>{const c=Math.floor((x+48)*scale),r=Math.floor((y+48)*scale);return c>=0&&c<size&&r>=0&&r<size&&obstacle[4*(r*size+c)+3]>=128;};
@@ -1232,9 +1246,9 @@
             const floors = Math.max(1, Math.round(hM / 3.2));
             footprintM2 += areaM2; gfaM2 += areaM2 * floors;
             if (hM > maxH) maxH = hM;
-          } else if ((l.kind === "road" || l.kind === "footpath") && p.type === "line") {
+          } else if ((["road","rail","footpath"].includes(l.kind)) && p.type === "line") {
             roadLenM += Math.hypot(p.x2 - p.x1, p.y2 - p.y1) * mps;
-          } else if ((l.kind === "road" || l.kind === "footpath") && p.type === "polyline" && p.points?.length >= 2) {
+          } else if ((["road","rail","footpath"].includes(l.kind)) && p.type === "polyline" && p.points?.length >= 2) {
             for (let i = 0; i < p.points.length - 1; i++) roadLenM += Math.hypot(p.points[i + 1][0] - p.points[i][0], p.points[i + 1][1] - p.points[i][1]) * mps;
           }
         });
