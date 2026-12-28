@@ -493,7 +493,7 @@
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, grade:p.grade,embankment:p.embankment,
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, grade:p.grade,deck_min_m:p.deckMinM,deck_elevation_m:p.deckElevationM,embankment:p.embankment,
               ...(l.kind==="rail"?{railway:p.railway,rail_status:p.railStatus,reference_only:p.referenceOnly,buried:p.buried,gauge:p.gauge,service:p.service,usage:p.usage}:{}), source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
           } else if (p.type === "line") {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized }, geometry: { type: "LineString", coordinates: [toCoord(p.x1, p.y1), toCoord(p.x2, p.y2)] } });
@@ -831,11 +831,11 @@
       if(layer==="transportation"){
         if(feature.type===2&&(c==="rail"||c==="transit"&&/^(tram|light_rail)$/.test(sub))){
           if(/^(abandoned|disused|construction|proposed|subway)$/.test(sub))return null;
-          return {railway:/^(tram|light_rail|narrow_gauge|monorail|funicular)$/.test(sub)?sub:"rail",...(p.brunnel==="bridge"?{bridge:"yes"}:{})};
+          return {...(p.layer!=null?{layer:p.layer}:{}),railway:/^(tram|light_rail|narrow_gauge|monorail|funicular)$/.test(sub)?sub:"rail",...(p.brunnel==="bridge"?{bridge:"yes"}:{})};
         }
-        const kind=pathTest.test(sub)?sub:pathTest.test(c)?c:c==="minor"?"residential":c==="service"?"service":c==="tertiary"?"tertiary":c==="secondary"?"secondary":c==="primary"?"primary":c==="trunk"?"trunk":c==="motorway"?"motorway":c==="raceway"?"raceway":null;
+        const kind=pathTest.test(sub)?sub:pathTest.test(c)?c:c==="track"?"track":c==="minor"?"residential":c==="service"?"service":c==="tertiary"?"tertiary":c==="secondary"?"secondary":c==="primary"?"primary":c==="trunk"?"trunk":c==="motorway"?"motorway":c==="raceway"?"raceway":null;
         if(!kind)return null;
-        return {highway:kind,...(feature.type===3?{area:"yes"}:{}),...(p.brunnel==="bridge"?{bridge:"yes"}:{})};
+        return {highway:kind,...(p.layer!=null?{layer:p.layer}:{}),...(p.oneway?{oneway:p.oneway}:{}),...(feature.type===3?{area:"yes"}:{}),...(p.brunnel==="bridge"?{bridge:"yes"}:{})};
       }
       return null;
     }
@@ -1125,8 +1125,8 @@
         }return false;
       };
       let added=0;
-      for(const kind of ["road","footpath"]){
-        if(!filters[FILTER_FOR_KIND[kind]])continue;
+      for(const kind of ["road","footpath","rail"]){
+        if(!filters[FILTER_FOR_KIND[kind]]||kind==="rail"&&primary.counts?.excludedRails)continue;
         const layer=primary.layers.find(l=>l.kind===kind),back=vector.layers.find(l=>l.kind===kind);
         if(!layer.primitives.length)continue;
         const additions=[];
@@ -1136,7 +1136,7 @@
           for(let i=1;i<p.points.length;i++){
             const a=p.points[i-1],b=p.points[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(!d)continue;
             const n=Math.max(1,Math.ceil(d*mps/2));len+=d;
-            for(let k=0;k<n;k++){const t=(k+0.5)/n;const x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t;if(blocked(x,y))obstructed=true;if(!near(x,y))clear+=d/n;}
+            for(let k=0;k<n;k++){const t=(k+0.5)/n;const x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t;if(!p.bridge&&blocked(x,y))obstructed=true;if(!near(x,y))clear+=d/n;}
           }
           if(!obstructed&&len*mps>=12&&clear/len>=0.90)additions.push({...p,estimatedWidth:true,generalized:true});
         }

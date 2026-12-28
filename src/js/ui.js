@@ -322,9 +322,11 @@
     document.getElementById("btn-loader-cancel").addEventListener("click", () => cancelActiveFetch(false));
     document.getElementById("btn-osm-select-all").addEventListener("click", () => {
       ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-carparks", "flt-plaza", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = true; });
+      syncMapPicker();
     });
     document.getElementById("btn-osm-clear-filters").addEventListener("click", () => {
       ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-carparks", "flt-plaza", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = false; });
+      syncMapPicker();
     });
     document.getElementById("btn-osm-find").addEventListener("click", findLocation);
     document.getElementById("osm-search").addEventListener("keydown", e => { if (e.key === "Enter") findLocation(); });

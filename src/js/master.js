@@ -6,44 +6,59 @@
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
     const cadSitePlate=()=>buildClipPolygon(48,state.siteClipShape||"square");
     const cadFace=p=>[p.points,...(p.holes||[])];
-    function cadTransport(layers,plate){
-      // Round caps in model space. Union width-correct outlines before
-      // clipping, so an isolated thin path cannot disappear in a raster cell.
-      const result={};
+    // Build strips once at source width. Round only bends and free ends.
+    // A cap at every segment used to project beyond a narrow continuation
+    // and extend decks into their approaches. Preserve crossings per category.
+    function cadTransport(layers,plate,widthScale=1){
+      const result={},mps=getMetersPerSlab();
       for(const kind of ["road","footpath","rail"]){
-        const shapes=[];
-        for(const l of layers.filter(l=>l.kind===kind))for(const p of l.primitives){
-          if(p.referenceOnly)continue;
+        const shapes=[],ends=new Map(),strips=[];
+        for(const l of layers)if(l.kind===kind)for(const p of l.primitives){
+          if(p.referenceOnly||p.buried)continue;
           if(p.type==="poly"){shapes.push(cadFace(p));continue;}
-          const points=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
-          const w=(p.widthM||(kind==="road"?4.8:kind==="rail"?3:1.8))/(2*getMetersPerSlab());
-          for(let i=1;i<points.length;i++){
-            const a=points[i-1],b=points[i],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-            if(cadKey(a)===cadKey(b))continue;
-            const ring=[];
-            for(const [j,q] of [b,a].entries())for(let k=0;k<=12;k++){
-              const t=angle+(j-.5+k/12)*Math.PI;
-              ring.push([cadRound(q[0]+Math.cos(t)*w),cadRound(q[1]+Math.sin(t)*w)]);
-            }
-            shapes.push([ring]);
+          const source=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
+          if(!source||source.length<2)continue;
+          const points=source.filter((b,i)=>!i||Math.hypot(b[0]-source[i-1][0],b[1]-source[i-1][1])>1e-8);
+          if(points.length<2)continue;
+          const w=(p.widthM||(kind==="road"?4.8:kind==="rail"?3:1.8))*(kind==="rail"?1:widthScale)/(2*mps);
+          for(const [a,b] of [[points[0],points[1]],[points.at(-1),points.at(-2)]]){
+            const key=cadKey(a);
+            if(!ends.has(key))ends.set(key,[]);
+            ends.get(key).push({a,b,w,bridge:p.bridge});
           }
+          strips.push({points,w});
         }
-        let multi=shapes.length?polygonEngine.intersection(shapes,[plate]):[];
-        if(kind==="footpath"&&multi.length&&result.road.length)multi=polygonEngine.difference(multi,result.road);
-        result[kind]=multi;
+        const groups=new Map();
+        for(const {points,w} of strips){
+          const closed=points.length>2&&cadKey(points[0])===cadKey(points.at(-1));
+          const end=closed?ClipperLib.EndType.etClosedLine:ClipperLib.EndType.etOpenButt;
+          const d=Math.max(1,Math.round(w*profileGrid));
+          if(!groups.has(d))groups.set(d,new ClipperLib.ClipperOffset(2,Math.max(1,d*.006)));
+          const path=points.map(([x,y])=>({X:Math.round(x*profileGrid),Y:Math.round(y*profileGrid)}));
+          groups.get(d).AddPath(path,ClipperLib.JoinType.jtRound,end);
+        }
+        for(const [delta,offset] of groups){
+          const tree=new ClipperLib.PolyTree();offset.Execute(tree,delta);
+          for(const poly of fromTree(tree,profileGrid))shapes.push(poly);
+        }
+        for(const list of ends.values()){
+          const {a,b}=list[0];
+          if(list.length===1&&list[0].bridge)continue;
+          if(list.length===2){
+            const c=list[1].b,dx=b[0]-a[0],dy=b[1]-a[1];
+            if(Math.abs(dx*(c[1]-a[1])-dy*(c[0]-a[0]))<1e-8)continue;
+          }
+          const w=Math.min(...list.map(t=>t.w));
+          shapes.push([Array.from({length:24},(_,i)=>[a[0]+w*Math.cos(i*Math.PI/12),a[1]+w*Math.sin(i*Math.PI/12)])]);
+        }
+        result[kind]=shapes.length?meetProfiles(shapes,[[plate]]):[];
       }
       return result;
     }
 
     function masterSite(){
       const plate=cadSitePlate(),layers=presentationLayers().filter(l=>l.visible).map(l=>l.kind==="rail"?{...l,primitives:l.primitives.filter(p=>!p.referenceOnly)}:l),notes=[];
-      let transport;
-      try{transport=cadTransport(layers,plate);}
-      catch(e){
-        const r=getUnifiedRoadSurfaces(1);
-        transport={rail:cadTransport(layers.filter(l=>l.kind==="rail"),plate).rail,road:r.carriagePolys.map(p=>[p.outer,...p.holes]),footpath:r.footPolys.map(p=>[p.outer,...p.holes])};
-        notes.push("Transport union failed. Metric grid fallback used. Inspect narrow paths.");
-      }
+      const transport=cadTransport(layers,plate);
       const polygons=transport=>layers.map(l=>{
         if(!transport[l.kind])return l;
         const parts=polygonParts(transport[l.kind]);
@@ -54,7 +69,7 @@
       const bridgeLayers=layers.filter(l=>["road","footpath","rail"].includes(l.kind)).map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)}));
       const spans=bridgeLayers.some(l=>l.primitives.length);
       const ground=spans?polygons(cadTransport(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})),plate)):mapped;
-      if(spans)notes.push("Bridge spans are mapped. Deck levels are schematic where vertical survey data is missing.");
+      if(spans)notes.push("Tagged decks are separate in 3D. Levels use terrain and mapped constraints where available. Check approach grades.");
       const credits=sourceCredits(state.dataSources);
       if(/^Terrarium/.test(state.terrain.sourceLabel||"")&&state.terrain.heightsM)
         credits.push("Elevation via Mapzen Terrain Tiles / AWS | github.com/tilezen/joerd/blob/master/docs/attribution.md",

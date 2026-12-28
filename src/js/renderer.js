@@ -4,7 +4,7 @@
       const sig=[state.siteRadiusM,state.siteClipShape,draped,state.terrain.heightsM,state.terrain.reliefScale,
         ...transport.flatMap(l=>[l,l.primitives,l.primitives.length])];
       if(deckCache?.sig.length===sig.length&&deckCache.sig.every((v,i)=>sig[i]===v))return deckCache.parts;
-      const parts=deckSurfaces(transport,cadSitePlate(),draped?sampleTerrainSlabZ:()=>0,draped);
+      const parts=deckSurfaces(transport,cadSitePlate(),draped?sampleTerrainSlabZ:()=>0,draped,draped?state.terrain.reliefScale??1:1);
       deckCache={parts,sig};return parts;
     }
 

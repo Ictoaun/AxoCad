@@ -132,7 +132,7 @@
         const y=r/111320, x=y/Math.max(0.0001,Math.cos(lat*Math.PI/180));
         return longitudeIntervals(lon-x,lon+x).map(([w,e])=>[Math.max(-90,lat-y),w,Math.min(90,lat+y),e].map(n=>n.toFixed(7)).join(","));
       };
-      const local=box(radiusM+3), context=box(radiusM+Math.min(450,Math.max(180,radiusM*0.35))), wide=box(radiusM+1200);
+      const local=box(radiusM+Math.min(100,Math.max(30,radiusM*.1))), context=box(radiusM+Math.min(450,Math.max(180,radiusM*0.35))), wide=box(radiusM+1200);
       const clauses=[];
       const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
       if(filters.buildings){add('["building"]'); if(filters.bldgParts!==false)add('["building:part"]');}
@@ -243,7 +243,7 @@
               if(/runtime error|timed?\s*out|timeout|out of memory|query run out|rate limit|too many requests|incomplete result/i.test(remark))throw Error("Incomplete response: "+remark);
               if(!current())return;
               if(parsed.elements.length&&parsed.elements.every(e=>!e?.geometry?.length&&!e?.members?.length&&e?.type!=="node"))throw Error("Missing geometry");
-              if(!parsed.elements.length&&!light&&tileState?.length)throw Error("Empty primary response with tile evidence");
+              if(!parsed.elements.length&&!light)throw Error("Empty primary response with tile evidence");
               sourceDate=parsed.osm3s?.timestamp_osm_base||null;
               elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
             }catch(error){lastErr=error.message||"Network error";failedProviders.push({name:m.name,error:lastErr.slice(0,160)});diag.push("["+m.name+"] "+lastErr);if(!current())return;}
@@ -329,7 +329,7 @@
         if(!detailedHasFeatures&&!vector)note.unshift("Satellite-only partial site: no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
-        if(!fresh&&usedDetailed&&elements.length<30000){
+        if(!fresh&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
           osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileAudit.failed?.length?null:tileData,tileAudit,raster,source:src,sourceDate});
         }

@@ -56,7 +56,17 @@
       const profiles=[];
       for(const {layer,grade,items} of [...groups.values()].sort((a,b)=>a.grade-b.grade)){
         const shape=cadTransport([{...layer,primitives:items}],plate)[layer.kind];
-        for(const poly of shape)profiles.push({layer,poly,grade});
+        for(const poly of shape){
+          const members=items.filter(p=>{
+            const points=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+            for(let i=1;i<points.length;i++){
+              const a=points[i-1],b=points[i];
+              if(fabInside([poly],(a[0]+b[0])/2,(a[1]+b[1])/2))return true;
+            }
+            return false;
+          });
+          profiles.push({layer,poly,grade,members});
+        }
       }
       return profiles;
     }
@@ -64,7 +74,7 @@
     // Estimate elevation from the highest intersecting DEM vertex. The
     // small separation distinguishes overlapping surfaces in a drawing,
     // and is never used as a surveyed height or manufacturing dimension.
-    function deckSurfaces(layers,plate,sample,dem){
+    function deckSurfaces(layers,plate,sample,dem,relief=1){
       const done=[];
       for(const entry of bridgeProfiles(layers,plate)){
         const ring=entry.poly[0];
@@ -72,8 +82,17 @@
         const probe=r=>{for(const q of r)z=Math.max(z,sample(...q));};
         probe(ring);
         if(dem)for(const piece of clipPolyToTerrainGrid(ring,state.terrain.gridSize))probe(piece);
-        for(const prev of done)if(prev.grade<entry.grade&&polygonEngine.intersection([prev.poly],[entry.poly]).length)z=Math.max(z,prev.z);
-        entry.z=z+.02/getMetersPerSlab();
+        // ele is absolute and only comparable to a georeferenced DEM.
+        // min_height is a relative lower bound. Neither layer nor maxheight
+        // is a surveyed deck height. Never lower a span into terrain.
+        const ground=z;
+        for(const p of entry.members){
+          if(Number.isFinite(p.deckMinM)&&p.deckMinM>0)z=Math.max(z,ground+p.deckMinM*relief/getMetersPerSlab());
+          if(dem&&state.terrain.mode==="real"&&Number.isFinite(p.deckElevationM))
+            z=Math.max(z,(p.deckElevationM-state.terrain.minM)*relief/getMetersPerSlab());
+        }
+        for(const prev of done)if(prev.grade<entry.grade&&polygonEngine.intersection([prev.poly],[entry.poly]).length)z=Math.max(z,prev.z+.02/getMetersPerSlab());
+        entry.z=z>ground?z:ground+.02/getMetersPerSlab();
         done.push(entry);
       }
       return done;

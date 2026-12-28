@@ -345,7 +345,6 @@
      * they terminate cleanly at curb lines without ever overlapping intersections.
      */
     function getUnifiedRoadSurfaces(physicalWidth,groundOnly=false) {
-      const mps = getMetersPerSlab();
       const ws = physicalWidth ?? (state.roadWidthScale || 1.0);
       const roadLayers = state.layers.filter(l => l.visible && (l.kind === "road" || l.kind === "footpath"));
       // Geometry-sensitive signature: counts alone allowed a stale road union to
@@ -353,68 +352,14 @@
       let sig = 2166136261;
       const mix = value => { const str = String(value); for (let i = 0; i < str.length; i++) { sig ^= str.charCodeAt(i); sig = Math.imul(sig, 16777619); } };
       mix(groundOnly);mix(state.siteRadiusM); mix(state.siteClipShape || "square"); mix(ws);
-      roadLayers.forEach(l => { mix(l.name); mix(l.kind); l.primitives.forEach(p => { mix(p.type);mix(!!p.bridge); mix(p.widthM || p.w || 0); if (p.type === "line") { mix(p.x1); mix(p.y1); mix(p.x2); mix(p.y2); } else if (Array.isArray(p.points)) p.points.forEach(q => { mix(q[0]); mix(q[1]); }); }); });
+      roadLayers.forEach(l => { mix(l.name); mix(l.kind); l.primitives.forEach(p => { mix(p.type);mix(!!p.bridge);if(p.holes)mix(p.holes); mix(p.widthM || p.w || 0); if (p.type === "line") { mix(p.x1); mix(p.y1); mix(p.x2); mix(p.y2); } else if (Array.isArray(p.points)) p.points.forEach(q => { mix(q[0]); mix(q[1]); }); }); });
       const key = `${state.siteRadiusM}|${ws.toFixed(2)}|${sig >>> 0}`;
       if (cachedRoadUnion && cachedRoadUnion.key === key) return cachedRoadUnion;
 
-      const carriageSegs = [], footSegs = [];
-      const pushSegs = (arr, x1, y1, x2, y2, hwSlab) => {
-        if (Math.hypot(x2 - x1, y2 - y1) > 1e-4) arr.push({ x1, y1, x2, y2, hw: hwSlab });
-      };
-
-      roadLayers.forEach(l => {
-        l.primitives.forEach(p => {
-          if(groundOnly&&p.bridge)return;
-          const defaultM = l.kind === "footpath" ? 1.8 : (p.widthM || (p.w ? p.w * 4.4 : 4.8));
-          const widthM = (p.widthM || defaultM) * ws;
-          const hwSlab = (widthM * 0.5) / mps;
-          const target = (l.kind === "footpath" || p.isFootpath) ? footSegs : carriageSegs;
-
-          if (p.type === "line") {
-            pushSegs(target, p.x1, p.y1, p.x2, p.y2, hwSlab);
-          } else if (p.type === "polyline" && Array.isArray(p.points) && p.points.length >= 2) {
-            for (let i = 0; i < p.points.length - 1; i++) {
-              pushSegs(target, p.points[i][0], p.points[i][1], p.points[i + 1][0], p.points[i + 1][1], hwSlab);
-            }
-          }
-        });
-      });
-
-      // Resolve carriageways at approximately 1.1 m per SDF cell. Narrow residential
-      // streets were only 2–3 cells wide in the old 2.2 m grid, producing jagged edges,
-      // inconsistent road widths and fragile contours at closely spaced junctions.
-      const physicalSpanM = 104 * mps;
-      let G = clamp(Math.ceil(physicalSpanM / 1.1) + 1, 513, 2049);
-      if (G % 2 === 0) G++;
-      const minCoord = -52, span = 104;
-      const clipShape = state.siteClipShape === "circle" ? "circle" : "square";
-
-      const sdfCar = carriageSegs.length ? rasterizeRoadSDF(carriageSegs, G, minCoord, span) : null;
-      const sdfFoot = footSegs.length ? rasterizeRoadSDF(footSegs, G, minCoord, span) : null;
-
-      // First subtract carriageways from paths, then intersect both networks with
-      // the plate's signed-distance field. Doing this before contour extraction keeps
-      // clipped blocks and junctions topologically closed.
-      if (sdfFoot && sdfCar) {
-        for (let i = 0; i < sdfFoot.length; i++) sdfFoot[i] = Math.max(sdfFoot[i], -sdfCar[i]);
-      }
-      if (sdfCar) clipRoadSDFToPlate(sdfCar, G, minCoord, span, clipShape, 48);
-      if (sdfFoot) clipRoadSDFToPlate(sdfFoot, G, minCoord, span, clipShape, 48);
-
-      let carriagePolys = [];
-      if (sdfCar) {
-        const carLoops = extractSDFContours(sdfCar, G, minCoord, span);
-        // The contours already include the site boundary; do not clip a second time.
-        carriagePolys = buildPolygonsWithHoles(carLoops);
-      }
-
-      let footPolys = [];
-      if (sdfFoot) {
-        const footLoops = extractSDFContours(sdfFoot, G, minCoord, span);
-        footPolys = buildPolygonsWithHoles(footLoops);
-      }
-
-      cachedRoadUnion = { carriagePolys, footPolys, key };
+      const selected=groundOnly?roadLayers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})):roadLayers;
+      const faces=cadTransport(selected,cadSitePlate(),ws);
+      const named=polys=>polys.map(([outer,...holes])=>({outer,points:outer,holes}));
+      cachedRoadUnion={carriagePolys:named(faces.road),footPolys:named(faces.footpath),key};
       return cachedRoadUnion;
     }
 
@@ -598,29 +543,10 @@
       const add=(layer,p)=>buckets.plan.push({layer,p});
       const union=layers.some(l=>["road","footpath"].includes(l.kind))?getUnifiedRoadSurfaces(undefined,true):null;
       for(const l of layers){
-        if(l.kind==="rail"){
-          const track={...l,primitives:l.primitives.filter(p=>!p.bridge&&!p.referenceOnly)};
-          for(const [points,...holes] of cadTransport([track],cadSitePlate()).rail)add(l,{type:"poly",points,holes});
-          continue;
-        }
-        for(const p of l.primitives)if(!p.bridge&&p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
-        if(!union||!["road","footpath"].includes(l.kind))continue;
-        const polys=l.kind==="road"?union.carriagePolys:union.footPolys;
-        for(const p of polys)add(l,p);
-        if(!polys.length){
-          for(const p of l.primitives){
-            if(p.bridge)continue;
-            const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.type==="polyline"?p.points:null;
-            if(!pts)continue;
-            const half=(p.widthM||(l.kind==="road"?4.8:1.8))*(state.roadWidthScale||1)/(2*getMetersPerSlab());
-            for(let i=1;i<pts.length;i++){
-              const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(len<1e-5)continue;
-              const nx=-dy/len*half,ny=dx/len*half;
-              const ring=clipPolygonToConvex(ensureCCW([[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny],[b[0]-nx,b[1]-ny],[a[0]-nx,a[1]-ny]]),buildClipPolygon(48,state.siteClipShape));
-              if(ring.length>=3)add(l,{points:ring});
-            }
-          }
-        }
+        if(l.kind==="rail")continue; // Screen symbols are projected on the DEM later.
+        if(union&&["road","footpath"].includes(l.kind)){
+          for(const p of l.kind==="road"?union.carriagePolys:union.footPolys)add(l,p);
+        }else for(const p of l.primitives)if(!p.bridge&&p.type==="poly"&&!(p.h&&l.extrude&&state.extrude))add(l,p);
       }
       buckets.layers=[...new Set(buckets.plan.map(item=>item.layer))];
       groundBucketCache={sig:signature,buckets};
