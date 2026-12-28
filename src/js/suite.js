@@ -32,7 +32,7 @@
       }
       function field(grid,k,label,options=null,show=null,wide=false){
         const wrap=document.createElement("label"),node=document.createElement(options?"select":"input");
-        const value=fabDefaults[k],check=typeof value==="boolean";
+        const value=fabDefaults[k],check=typeof value==="boolean"||k.startsWith("floor-");
         wrap.className=(check?"chk-row":"col")+(wide?" wide":"");
         node.id="fab-"+k;
         if(options)for(const [v,t] of Object.entries(options))node.add(new Option(t,v));
@@ -59,25 +59,27 @@
       g=group("Foundation & extra layers","The base supports the model. Extra depth adds stock below flat ground.");
       fields(g,{baseCount:"Base plates"},d=>d.base>0);
       fields(g,{reserve:"Extra depth (mm)"},d=>d.mode==="flat");
-      g=group("Surfaces & engraving","Signed offsets in mm. Negative values recess the surface. A physical step replaces a coincident engraving. Unclassified ground stays at zero.");
-      fields(g,{engrave:"Site outlines",contours:"DEM contours"});
-      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach"})){
-        field(g,"offset-"+k,title+" (mm)").parentElement.classList.add("offset");
-        const c=field(g,"trace-"+k,"Engrave",null,d=>!d.relief[k]&&d.engrave);
-        c.type="checkbox";c.parentElement.className="chk-row";c.parentElement.prepend(c);
+      g=group("Surface treatments","Engrave and score only touch exposed stock. Cut removes one local ply. A recess removes whole plies until it reaches the depth. Check actual depths before cutting.");
+      fields(g,{contours:"DEM contours"});
+      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach"})){
+        field(g,"action-"+k,title,{engrave:"Engrave",score:"Score",cut:"Cut one ply",recess:"Recess",insert:"Separate insert",part:"Raised component",raise:"Raised plies",ignore:"Ignore"});
+        const input=field(g,"offset-"+k,"Depth / stock (mm)",null,d=>["raise","recess","insert","part"].includes(d.actions[k]));
+        input.min=0;input.setAttribute("list","fab-stocks");
+        field(g,"floor-"+k,"Trace "+title.toLowerCase()+" floor",null,d=>["cut","recess"].includes(d.actions[k]));
       }
+      field(g,"inlayGap","Insert clearance per side (mm)",null,d=>Object.values(d.actions).includes("insert"),true);
       g=group("Water & bank profile","Depths in mm are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
       const pocket=d=>["insert","recess"].includes(d.treatment);
-      field(g,"treatment","Water",{engrave:"Engrave",flush:"Flush",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
+      field(g,"treatment","Water",{engrave:"Engrave",score:"Score",flush:"Ignore",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
       field(g,"depth","Surface drop (mm)",null,pocket);
-      field(g,"bankPreset","Bank preset",{custom:"Custom",natural:"Natural river",steep:"Steep bank",shallow:"Shallow",canal:"Canal",wall:"Retaining wall",lake:"Lake / pond",coast:"Coast",beach:"Beach"},pocket);
+      field(g,"bankPreset","Bank preset",{custom:"Custom",natural:"Natural river",steep:"Steep bank",shallow:"Shallow",canal:"Canal"},pocket);
       field(g,"bank","Steps",{none:"Vertical",above:"Above water",below:"Below water",both:"Both"},pocket);
       fields(g,{upper:"Upper steps",upperWidth:"Run per step"},d=>pocket(d)&&["both","above"].includes(d.bank));
       fields(g,{lower:"Lower steps",lowerWidth:"Run per step"},d=>pocket(d)&&["both","below"].includes(d.bank));
       fields(g,{bed:"Extra bed depth",bankLines:"Trace contours"},pocket);
       fields(g,{insertStock:"Insert · 0 = ply",transparent:"Clear insert"},d=>d.treatment==="insert");
-      fields(g,{waterLine:"Water outline"},d=>d.treatment!=="flush");
-      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0,true);
+      field(g,"floor-water","Trace water floor",null,d=>["recess","open"].includes(d.treatment));
+      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0&&["recess","open","insert"].includes(d.treatment),true);
       g=group("Buildings & bridges","Dimensions in mm. Bridge designs represent the mapped span. Dry fit supports and trim to bearing height. Block mode schedules full-height blanks.");
       field(g,"buildings","Buildings",{engrave:"Engrave",score:"Score",cut:"Cut sockets",parts:"One ply",blocks:"Block blanks",stacked:"Stacked massing",omit:"Omit"});
       fields(g,{buildingStock:"Building ply"},d=>["stacked","parts"].includes(d.buildings));
@@ -126,8 +128,13 @@
       const read=()=>{
         for(const {k,node,check,number} of controls){
           if(k==="span")continue;
-          if(k.startsWith("offset-"))draft.relief[k.slice(7)]=+node.value;
-          else if(k.startsWith("trace-"))draft.marks[k.slice(6)]=node.checked;
+          if(k.startsWith("action-"))draft.actions[k.slice(7)]=node.value;
+          else if(k.startsWith("offset-")){
+            const name=k.slice(7),op=draft.actions[name];
+            if(["insert","recess","part","raise"].includes(op))draft.relief[name]=+node.value*(["recess","insert"].includes(op)?-1:1);
+            else delete draft.relief[name];
+          }
+          else if(k.startsWith("floor-"))draft.floors[k.slice(6)]=node.checked;
           else if(k.startsWith("pen"))draft.colours[+k.at(-1)]=+node.value;
           else if(k.startsWith("weight"))draft.weights[+k.at(-1)]=+node.value;
           else if(k==="bankPreset")continue;
@@ -168,12 +175,20 @@
         try{draft.library={...JSON.parse(localStorage.getItem("axo-materials")||"{}"),...draft.library};}catch{}
         for(const {k,node,check} of controls){
           if(k==="span")continue;
-          if(k.startsWith("offset-"))node.value=draft.relief[k.slice(7)]||0;
-          else if(k.startsWith("trace-"))node.checked=draft.marks[k.slice(6)]!==false;
+          if(k.startsWith("action-")){
+            const name=k.slice(7),v=draft.relief[name];
+            node.value=draft.actions[name]??(v<0?"recess":v>0?"raise":draft.marks[name]===false||!draft.engrave?"ignore":"engrave");
+            draft.actions[name]=node.value;
+          }
+          else if(k.startsWith("offset-"))node.value=Math.abs(draft.relief[k.slice(7)]||draft.stock);
+          else if(k.startsWith("floor-"))node.checked=!!draft.floors[k.slice(6)];
           else if(k.startsWith("pen"))node.value=draft.colours[+k.at(-1)];
           else if(k.startsWith("weight"))node.value=draft.weights[+k.at(-1)]||draft.weight;
           else if(check)node.checked=draft[k];else node.value=draft[k]??(k==="bankPreset"?"custom":"");
         }
+        draft.engrave=true;
+        if(!draft.waterLine&&["score","engrave"].includes(draft.treatment))draft.treatment=el("treatment").value="flush";
+        draft.waterLine=true;
         el("preset").value=preset;
         tablePage=0;lastView="plan";
         for(const m of managers){m.filter.value="";m.order.selectedIndex=0;m.scope.selectedIndex=0;}
@@ -241,7 +256,7 @@
       });
       const selection=()=>job&&[...job.sheets,...job.tiles,...job.layouts].find(s=>s.id===el("select").value);
       const hidden=new Set();
-      for(const k of Object.keys(fabMaterials)){
+      for(const k of [...fabOps.slice(0,4),...Object.keys(fabMaterials)]){
         const label=document.createElement("label"),c=document.createElement("input");
         c.type="checkbox";c.checked=true;label.className="chk-row";label.append(c,k);el("options").append(label);
         c.onchange=()=>{if(c.checked)hidden.delete(k);else hidden.add(k);preview();};
@@ -260,7 +275,7 @@
         el("view").innerHTML=fabricationPreview(job,id,hidden,+el("section").value);
         zoom.reset();
         el("slice").hidden=!["section","water"].includes(id);
-        el("visibility").hidden=!!s;
+        el("visibility").hidden=false;
         el("edit").hidden=!s;
         for(const button of card.querySelectorAll("[data-view]"))button.setAttribute("aria-pressed",button.dataset.view===id);
         for(const row of card.querySelectorAll("[data-item]"))row.setAttribute("aria-pressed",row.dataset.item===id);
@@ -268,6 +283,7 @@
         el("edit").textContent=s?.items?"Stock":"Details";
         el("caption").textContent=s?(s.name||s.id)+" · "+s.material+" · "+s.thickness+" mm · "+s.width+" × "+s.length+" stock"+(s.items?" · "+(s.area*100/s.width/s.length).toFixed(1)+"% used":" · z "+s.bottom+" mm"+(s.z!=null?" · "+s.z.toFixed(2)+" m DEM":"")):
           ({water:"Water profile · adjust the section position to cross a river or lake.",section:"Section at physical scale · south to north.",explode:"Exploded view · vertical spacing is for clarity.",plan:"Assembled model · visible site layers at 1:"+job.o.scale})[id];
+        if(s)el("caption").textContent+=" · "+fabOps.slice(0,4).map(k=>[k,s.paths.filter(p=>p.layer===k).length]).filter(([,n])=>n).map(([k,n])=>k+" "+n).join(" / ");
         updateArrows();gate();
       }
       el("section").oninput=preview;
@@ -374,7 +390,7 @@
         const rows=el("depths");rows.replaceChildren();
         if(r.verticalFactors.length)add(rows,"p","Vertical factor · "+r.verticalFactors.map(v=>mm(v)+"×").join(" / "));
         for(const d of r.depths){
-          const name=({road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
+          const name=({rail:"Rails",road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
           add(rows,"p",name+" · "+mm(d.min)+(d.max!==d.min?" to "+mm(d.max):"")+" mm"+
             (d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
         }
@@ -412,12 +428,12 @@
         for(const [k,v] of Object.entries({number:"Number ↑",reverse:"Number ↓",material:"Material",thickness:"Thickness"}))order.add(new Option(v,k));
         scope.add(new Option("Show all",""));
         if(key==="plate")for(const [k,v] of Object.entries({layers:"Stack",parts:"Components",...Object.fromEntries(Object.keys(fabMaterials).map(k=>[k,k]))}))scope.add(new Option(v,k));
-        else scope.hidden=true;
+        for(const op of fabOps.slice(0,4))scope.add(new Option(op,op));
         function list(){
           const q=filter.value.trim().toLowerCase(),g=scope.value;
           const rows=items().filter(s=>{
             const layer=["Terrain","Foundation","Frame"].includes(s.role);
-            if(g&&!(g==="layers"?layer:g==="parts"?!layer:s.role===g))return false;
+            if(g&&!(fabOps.includes(g)?s.paths.some(p=>p.layer===g):g==="layers"?layer:g==="parts"?!layer:s.role===g))return false;
             return !q||[s.id,s.name,s.number,s.material,s.role,s.thickness,...(s.items||[]).map(p=>p.id)].join(" ").toLowerCase().includes(q);
           });
           if(order.value==="reverse")rows.reverse();

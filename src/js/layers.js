@@ -2,7 +2,7 @@
       mode:"auto",count:8,interval:2,levels:"",plies:"",reserve:0,contours:false,
       treatment:"engrave",depth:3,bed:0,bank:"none",upper:2,lower:2,upperWidth:1,lowerWidth:1,
       bankLines:false,insertStock:0,transparent:true,cutBase:false,waterLine:true,
-      buildings:"engrave",buildingStock:1,buildingGuide:true,engrave:true,relief:{},marks:{},
+      buildings:"engrave",buildingStock:1,buildingGuide:true,engrave:true,relief:{},marks:{},actions:{},floors:{},inlayGap:0,
       tolerance:.3,pin:0,pinGap:0,bridges:false,bridgeStyle:"deck",deck:1,rail:2,pier:2,
       registration:false,annotations:false,colours:[1,5,3,6,4],weight:5,weights:[],
       overrides:{},materials:{},library:{},tile:"off",tileWidth:200,tileLength:200,cols:2,rows:2,
@@ -28,7 +28,18 @@
     }
 
     function activeFabricationOptions(settings){
-      const o={...fabDefaults,...settings};
+      const o={...fabDefaults,...settings,relief:{...settings.relief},actions:{...settings.actions}};
+      for(const k of ["rail","road","footpath","parking","plaza","beach","green"]){
+        const v=o.relief[k]||0;
+        const op=o.actions[k]??(v>0?"raise":v<0?"recess":o.marks[k]===false?"ignore":"engrave");
+        if(!["raise","recess","cut","engrave","score","ignore","insert","part"].includes(op))throw Error("Unknown treatment for "+k);
+        o.actions[k]=op;
+        if(["raise","recess","insert","part"].includes(op)){
+          if(!Number.isFinite(v)||!v)throw Error("Enter a positive depth or thickness for "+k+".");
+          if(op==="part")o.relief[k]=0;
+          else o.relief[k]=(op==="raise"?1:-1)*Math.abs(v);
+        }else delete o.relief[k];
+      }
       const reset=(inactive,...keys)=>{if(inactive)for(const key of keys)o[key]=fabDefaults[key];};
       reset(!o.base,"baseCount","cutBase");
       reset(!o.pin,"pinGap");
@@ -57,10 +68,10 @@
         if(!Number.isFinite(o[k])||o[k]<=0)throw Error("Enter a positive value for "+k);
       for(const k of ["count","upper","lower","rows","cols","baseCount","frameCount"])
         if(!Number.isSafeInteger(o[k])||o[k]<1)throw Error("Enter a positive whole number for "+k);
-      for(const k of ["base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","jointGap","toleranceStock"])
+      for(const k of ["inlayGap","base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","jointGap","toleranceStock"])
         if(!(Number.isFinite(o[k])&&o[k]>=0))throw Error("Check "+k);
       if(!["straight","tabs","lock"].includes(o.joint)||!["off","auto","grid","size"].includes(o.tile)||!["off","site","tiles"].includes(o.frame)||
-        !["insert","open","engrave","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
+        !["insert","open","engrave","score","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
         !["beam","arch","piers","parapet","truss","deck"].includes(o.bridgeStyle))throw Error("Unsupported fabrication option.");
       if(o.colours.length!==5||o.colours.some(k=>!Number.isInteger(k)||k<1||k>7)||o.weights.some(v=>![5,9,13,18,25].includes(v))||![5,9,13,18,25].includes(o.weight))
         throw Error("Check operation colours and line weights");
@@ -99,7 +110,7 @@
       if(estimate>budget/4||prediction*(t.gridSize||1)**2>5500000)warnings.push("Large contour workload. Save your project before packing.");
       const plate=[[master.plate]],rows=[],raw=[],heights=[],depths=[];
       let height=0,hits=0,points=0;
-      const pocket=!["engrave","flush","open"].includes(o.treatment);
+      const pocket=!["engrave","score","flush","open"].includes(o.treatment);
       const bed=Math.max(o.bed,o.treatment==="insert"?plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness:0);
       const reserve=Math.max(o.reserve,...Object.values(o.relief).map(v=>-v),flat&&pocket?o.depth+bed:0);
       const spec=()=>plateSpec(o,"Terrain_"+fabNumber(rows.length),"Terrain",o.stock);
@@ -112,6 +123,8 @@
       }
       guard(reserve/o.stock*2304);
       while(height<reserve-1e-7)add(spec(),plate,null);
+      if(!rows.length&&!o.base&&Object.values(o.actions).includes("cut"))
+        warnings.push("A through-cut without a foundation leaves an open hole.");
       const padding=rows.length;
       let z=levels[0]??datum;
       for(let i=0;i<limit;i++){
@@ -157,16 +170,17 @@
       }
       for(const [key,v] of Object.entries({...o.relief,...(pocket?{water:-o.depth}:{})})){
         if(!v)continue;
-        let lo=Infinity,hi=-Infinity;
+        let lo=Infinity,hi=-Infinity,minPlies=Infinity,maxPlies=0;
         for(let i=padding;i<gradeCount;i++){
           const z=heights[i],target=z+v;
           let j=i;
           while(j>=0&&heights[j]>target+1e-7)j--;
           while(j+1<heights.length&&heights[j+1]<=target+1e-7)j++;
           const actual=cadRound((heights[j]||0)-z);
+          minPlies=Math.min(minPlies,Math.abs(i-j));maxPlies=Math.max(maxPlies,Math.abs(i-j));
           lo=Math.min(lo,actual);hi=Math.max(hi,actual);
         }
-        depths.push({key,requested:v,min:lo,max:hi});
+        depths.push({key,requested:v,min:lo,max:hi,minPlies,maxPlies});
         if(Math.abs(lo-v)>.00001||Math.abs(hi-v)>.00001)warnings.push(key+" requested "+v+" mm, achieved "+lo+" to "+hi+" mm where material exists.");
       }
       return {rows,raw,at,heights,mesh,datum,padding,gradeCount,depths,factors:factorsOut,hits,interval:flat?0:levels.length?null:step};

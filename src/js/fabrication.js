@@ -54,6 +54,13 @@
         edges.push({x,y,u,v,sheet,minX:Math.min(x,u),maxX:Math.max(x,u),minY:Math.min(y,v),maxY:Math.max(y,v)});
       });
       const index=makeSiteIndex(edges);
+      const owners=stack.length<64?null:makeSiteIndex(stack.map((sheet,i)=>{
+        let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+        for(const r of fabRings(sheet.shape))for(const [x,y] of r){
+          minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+        }
+        return {i,sheet,minX,minY,maxX,maxY};
+      }));
       return function(a,b,emit){
         const [x,y]=a,dx=b[0]-x,dy=b[1]-y,len=dx*dx+dy*dy;
         if(len<1e-16)return;
@@ -76,8 +83,9 @@
           const l=ts[i-1],r=ts[i],m=(l+r)/2;
           if((r-l)*Math.sqrt(len)<1e-7)continue;
           const q=at(m);
-          for(let j=stack.length-1;j>=0;j--){
-            const sheet=stack[j];
+          const nearby=owners?.query(...q,...q).sort((a,b)=>a.i-b.i);
+          for(let j=(nearby||stack).length-1;j>=0;j--){
+            const sheet=nearby?nearby[j].sheet:stack[j];
             if(overlap.some(([l,r,s])=>s===sheet&&m>=l&&m<=r))break;
             if(fabInside(sheet.shape,...q)){emit(sheet,at(l),at(r));break;}
           }
@@ -142,8 +150,8 @@
       const faces=kind=>master.layers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>p.type==="poly"));
       const waterFaces=faces("water"),buildings=faces("building"),plate=[[master.plate]];
       const water=fabMeet(waterFaces.map(cadFace),plate);
-      const pocket=!["engrave","flush"].includes(o.treatment)&&water.length>0;
-      if(!water.length&&!["engrave","flush"].includes(o.treatment))warnings.push("No visible water polygons for the recess.");
+      const pocket=!["engrave","score","flush"].includes(o.treatment)&&water.length>0;
+      if(!water.length&&!["engrave","score","flush"].includes(o.treatment))warnings.push("No visible water polygons for the recess.");
       if(waterFaces.some(p=>p.estimatedWidth||p.generalized||p.waterType==="satellite-classified water"))warnings.push("Water includes estimated or generalised boundaries.");
       const sheets=[],stack=[],terrain=[],inserts=[],parts=[],schedule=[],bridges=[];
       function sheet(id,shape,thickness,z=null,role="Terrain",bottom=0){
@@ -165,20 +173,26 @@
       if(o.cutBase&&o.base)warnings.push("Structural base is explicitly cut through at water.");
       const decks=o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)?cadTransport(master.bridgeLayers,master.plate):null;
       const deckShape=decks?fabMeet([...decks.road,...decks.footpath],plate):[];
-      const protectedLand=buildings.length&&Object.values(o.relief).some(Boolean)?fabMeet(buildings.map(cadFace),plate):[];
-      let available=fabMinus(fabMinus(plate,water),protectedLand);
+      const physical=Object.values(o.actions).some(k=>["raise","recess","cut","part","insert"].includes(k));
+      const protectedLand=buildings.length&&physical&&o.buildings!=="omit"?fabMeet(buildings.map(cadFace),plate):[];
       const masks=[];
-      if(Object.values(o.relief).some(Boolean)){
-        const order=["road","footpath","parking","plaza","beach","green"];
-        const last=order.findLast(k=>o.relief[k]);
+      if(physical){
+        // One planar owner at a crossing. Unmodified roads still outrank a
+        // green-space relief, and a bridge is handled as a separate deck.
+        let available=fabMinus(fabMinus(plate,water),protectedLand);
+        const order=["rail","road","footpath","parking","plaza","beach","green"];
+        const last=order.findLast(k=>o.relief[k]||["cut","part"].includes(o.actions[k]));
         for(const k of order){
           const polys=faces(k).map(cadFace);
-          const shape=o.relief[k]?fabMeet(polys,available):[];
-          if(o.relief[k]&&shape.length)masks.push([shape,o.relief[k]]);
+          const op=o.actions[k];
+          if(polys.length&&(o.relief[k]||op==="cut"||op==="part")){
+            const shape=fabMeet(polys,available);
+            if(shape.length)masks.push([shape,o.relief[k]||0,k,op]);
+          }
           if(k===last)break;
-          if(k!=="road"||last!=="footpath")available=fabMinus(available,polys);
+          if(op!=="ignore"&&polys.length)available=fabMinus(available,polys);
         }
-        warnings.push("Surface offsets are model dimensions. Check thin kerbs at this scale.");
+        warnings.push("Offsets are physical dimensions. Inspect thin kerbs and separate islands.");
       }
       let sockets=[];
       if(o.buildings==="cut"){
@@ -188,7 +202,7 @@
       }
       // Each mask applies downwards from the local exposed elevation. The
       // shoreline itself stays mapped. Only the design shelves are offset.
-      const depth=pocket?Math.ceil(o.depth/o.stock-1e-10):0;
+      const depth=pocket?Math.max(...plan.depths.filter(x=>x.key==="water").map(x=>x.maxPlies),0):0;
       const bankCuts=[],bankEdges=[];
       const inset=o.treatment==="insert";
       const insertT=plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness;
@@ -224,7 +238,14 @@
       for(let i=0;i<rows.length;i++){
         const row=rows[i],top=heights[i];
         let shape=raw[i];
-        for(const [mask,shift] of masks){
+        for(const [mask,shift,key,op] of masks){
+          if(op==="part")continue;
+          if(op==="cut"){
+            // A single local through-cut follows the actual exposed ply,
+            // independent of its thickness or the number of lower plies.
+            shape=fabMinus(shape,fabMinus(mask,raw[i+1]||[]));
+            continue;
+          }
           const ref=at(top-shift);
           if(shift<0)shape=fabMinus(shape,fabMinus(mask,ref));
           else if(ref.length)shape=fabMeet([...shape,...fabMeet(mask,ref)],plate);
@@ -271,6 +292,27 @@
         }
         if(remaining.length&&fabArea(remaining)*mm*mm>.0001)warnings.push("Not all water could receive a supported insert.");
       }
+
+      for(const [mask,shift,key,op] of masks){
+        if(op!=="part"&&op!=="insert")continue;
+        let remaining=mask,n=0;
+        for(let i=stack.length-1;i>=0&&remaining.length;i--){
+          const support=stack[i],face=fabMeet(remaining,support.shape);
+          if(!face.length)continue;
+          remaining=fabMinus(remaining,face);
+          const profile=op==="insert"?offsetProfile(face,-o.inlayGap/mm):face;
+          if(!profile.length){errors.push(key+" insert disappears at this clearance.");continue;}
+          const id=key+"_"+(op==="insert"?"Inlay":"Part")+"_"+code(n++);
+          const part=sheet(id,profile,Math.abs(settings.relief?.[key]||o.stock),support.z,"Insert",support.bottom+support.thickness);
+          part.seat=support.id;part.feature=key;inserts.push(part);
+          if(op==="insert"){
+            const target=heights[plan.gradeCount-1]+foundation;
+            if(o.mode==="flat"&&Math.abs(part.bottom+part.thickness-target)>1e-6)
+              warnings.push(id+" top differs from grade by "+cadRound(part.bottom+part.thickness-target)+" mm. Check stock.");
+          }
+        }
+        if(fabArea(remaining)*mm*mm>.0001)errors.push(key+" component has no supporting material. Add a base.");
+      }
       const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
       makeComponents(ctx);
       const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
@@ -283,11 +325,22 @@
         }
         warnings.push("Two "+o.pin+" mm pilot holes in base and first ply only. Remove pins before placing the second ply. Confirm clearance.");
       }else if(o.pin>0)warnings.push("Pilot holes withheld. Check foundation, thickness, feature clearance and cover.");
-      const split=fabBoundary(terrain),unique=uniqueStrokes();
+      // Do not let an unrelated surface outline fall through a road,
+      // socket or insert opening onto the bed below. An explicit floor
+      // trace is a separate operation. Registration has its own policy.
+      const obstacles=[...masks.map(([shape])=>({shape})),...inserts,...parts.filter(s=>!s.local)];
+      if(pocket)obstacles.push({shape:water});
+      if(sockets.length)obstacles.push({shape:sockets});
+      const split=fabBoundary([...terrain,...obstacles]);
+      const seats=parts.length?fabBoundary([...terrain,...obstacles.filter(p=>p.role!=="Building")]):split;
+      const unique=uniqueStrokes();
+      const floorOwner=fabBoundary([...stack,...inserts,...parts.filter(s=>!s.local)]);
+      let withheld=0;
       let outside=0,hidden=0,misaligned=0,loose=0,unsupported=0,smallMarks=0;
       const drawn=new WeakMap();
       let duplicateMarks=0;
-      const addMark=(s,a,b,layer)=>{
+      const addMark=(s,a,b,layer,feature="guide",intent="surface")=>{
+        if(!s.paths||intent==="surface"&&s.role!=="Terrain"){withheld++;return;}
         if(!drawn.has(s))drawn.set(s,new Set());
         if(layer==="Registration"?!s.register:!s.engrave)return;
         const points=[point(a),point(b)];
@@ -296,23 +349,39 @@
         if(drawn.get(s).has(key)){duplicateMarks++;return;}
         drawn.get(s).add(key);
         if(Math.hypot(...points[0].map((x,i)=>x-points[1][i]))<o.tolerance)smallMarks++;
-        s.paths.push({layer,points,closed:false});
+        s.paths.push({layer,points,closed:false,feature,intent});
       };
       for(const l of master.layers){
         const building=l.kind==="building",isWater=l.kind==="water";
-        if((o.relief[l.kind]||0)!==0)continue;
-        if(building?o.buildings==="omit"||(!o.buildingGuide&&parts.length):isWater?!o.waterLine||o.treatment==="flush":!o.engrave||o.marks[l.kind]===false)continue;
+        const op=o.actions[l.kind];
+        if(!building&&!isWater&&op!=="score"&&op!=="engrave")continue;
+        if(building&&o.buildings==="cut"&&sockets.length&&sockets.length===buildings.length)continue;
+        const seat=building&&["parts","blocks","stacked"].includes(o.buildings);
+        if(building?o.buildings==="omit"||(!o.buildingGuide&&seat):isWater?!o.waterLine||o.treatment==="flush"||pocket:!o.engrave)continue;
         const src=isWater?water.map(([points,...holes])=>({points,holes,type:"poly"})):l.primitives;
         for(const p of src){
           const rings=p.type==="line"?[[[p.x1,p.y1],[p.x2,p.y2]]]:p.points?cadFace(p):[];
           for(const r of rings){
             const ring=p.type==="poly"?repairSiteRing(r):r;
             for(let j=0;j<ring.length-(p.type==="poly"?0:1);j++){
-              unique(ring[j],ring[(j+1)%ring.length],(a,b)=>split(a,b,(s,u,v)=>
-                addMark(s,u,v,building&&o.buildings==="score"?"Score":"Engrave")));
+              unique(ring[j],ring[(j+1)%ring.length],(a,b)=>(seat?seats:split)(a,b,(s,u,v)=>
+                addMark(s,u,v,(building?o.buildings:isWater?o.treatment:op)==="score"?"Score":"Engrave",l.kind,seat?"seat":"surface")));
             }
           }
         }
+      }
+      // An inboard trace keeps a floor mark away from the upper cut edge.
+      // Use the final assembled solids, never a fixed layer number.
+      for(const [mask,shift,key,op] of [...masks,...(pocket?[[water,-o.depth,"water",o.treatment]]:[])]){
+        if(!o.floors[key]||!["cut","recess","open"].includes(op))continue;
+        const ringSet=offsetProfile(mask,-Math.max(o.tolerance,o.kerf)/mm);
+        if(!ringSet.length)warnings.push(key+" floor too narrow for a trace.");
+        for(const ring of fabRings(ringSet))ring.forEach((a,j)=>floorOwner(a,ring[(j+1)%ring.length],(s,u,v)=>{
+          if(!stack.includes(s))return;
+          const q=[(u[0]+v[0])/2,(u[1]+v[1])/2];
+          if(s.level!=null&&!fabInside(raw[s.level+1]||[],...q))return;
+          unique(u,v,(a,b)=>addMark(s,a,b,"Engrave",key,"floor"));
+        }));
       }
       const trace=(a,b)=>unique(a,b,(x,y)=>split(x,y,(s,u,v)=>addMark(s,u,v,"Engrave")));
       if(o.contours)for(const c of cachedContours)trace([c.x1,c.y1],[c.x2,c.y2]);
@@ -333,7 +402,7 @@
           // Mark the next outline on its support only. Exclude the existing
           // cut paths and keep all guides on an independent operation.
           const clip=fabBoundary([under]);
-          for(const ring of fabRings(s.shape))ring.forEach((p,j)=>clip(p,ring[(j+1)%ring.length],(sheet,a,b)=>addMark(sheet,a,b,"Registration")));
+          for(const ring of fabRings(s.shape))ring.forEach((p,j)=>clip(p,ring[(j+1)%ring.length],(sheet,a,b)=>addMark(sheet,a,b,"Registration","alignment","registration")));
         }
       }
       for(const part of inserts){
@@ -354,7 +423,7 @@
         if(!s.local&&s.paths.some(p=>p.points.some(([x,y])=>Math.max(Math.abs(x),Math.abs(y))>span/2+1e-5)))
           errors.push(s.id+" profile outside site frame");
         const area=cadRound(fabArea(s.shape)*mm*mm);
-        const next=terrain.includes(s)?terrain[terrain.indexOf(s)+1]:null;
+        const next=stack.includes(s)?stack[stack.indexOf(s)+1]:null;
         const passes=new Set();
         const reject=new Set();
         for(const path of s.paths){
@@ -388,6 +457,22 @@
       if(duplicateMarks)warnings.push(duplicateMarks+" duplicate or cut-coincident marks excluded at tool precision.");
       if(outside||hidden)errors.push("Review engraving locations. Outside "+outside+", covered "+hidden);
       if(o.annotations)warnings.push("Assembly marks appear on the guide and layout only. Disable Assembly before machining.");
+      // Re-split the rounded toolpaths at every final solid boundary.
+      // A short hidden interval can fall between all three legacy samples.
+      let concealed=0,unowned=0;
+      const inspect=floorOwner;
+      for(const s of stack)for(const path of s.paths){
+        if(!["Engrave","Score"].includes(path.layer))continue;
+        const [a,b]=path.points.map(([x,y])=>[x/mm,-y/mm]);
+        let verified=0;
+        (path.intent==="seat"?seats:inspect)(a,b,(owner,u,v)=>{
+          const length=Math.hypot(u[0]-v[0],u[1]-v[1])*mm;
+          if(s!==owner&&length>.00001)concealed++;
+          verified+=length;
+        });
+        if(Math.hypot(a[0]-b[0],a[1]-b[1])*mm-verified>.0001)unowned++;
+      }
+      if(concealed||unowned)errors.push("Surface ownership failed. Concealed "+concealed+", unassigned "+unowned+".");
       const height=Math.max(...stack.map(s=>s.bottom+s.thickness));
       const report={version:"__AXO_VERSION__",units:"mm",scale:o.scale,pilotCentresMm:pins.map(point),spanM:master.span,modelMm:[span,span,cadRound(height)],
         heightBasis:"Site stack including foundations, excluding separate components.",settings:o,datumM:datum,intervalM:interval,
@@ -395,12 +480,15 @@
         terrainLayers:terrain.length,grid:o.mode==="flat"?0:state.terrain.gridSize,gridSpacingM:getMetersPerSlab()*100/(state.terrain.gridSize-1),
         rangeM:[mesh.min,mesh.max],recessPlies:depth,areaMm2:cadRound(totalArea),material:[],paths,loose,misaligned,unsupported,
         engravingSamplesOutside:outside,engravingSamplesHidden:hidden,smallMarks,checks,reference:master.reference,
-        sourceCounts:master.sourceCounts,credits:master.credits,warnings,errors};
+        ownership:{concealed,unowned,withheld},sourceCounts:master.sourceCounts,credits:master.credits,warnings,errors};
       const shoreline=mapProfile(water,point);
       const job={sheets,terrain,stack,inserts,parts,bridges,report,schedule,span,o,mm,shoreline};
       job.seamBoxes=o.avoidSeams?[...buildings.map(p=>p.points),...deckShape.map(p=>p[0])].map(r=>faceBounds({points:r.map(point)})):[];
       splitLaminations(job);
       prepareStock(job,progress);
+      report.operations=job.sheets.map(s=>({id:s.id,role:s.role,bottom:s.bottom,top:cadRound(s.bottom+s.thickness),
+        paths:Object.fromEntries(fabOps.map(op=>[op,s.paths.filter(p=>p.layer===op).length])),
+        features:[...new Set(s.paths.map(p=>p.feature).filter(Boolean))]}));
       report.warnings=[...new Set(warnings)];report.errors=[...new Set(errors)];
       report.durationMs=Math.round(performance.now()-start);
       return job;

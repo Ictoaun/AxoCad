@@ -1,3 +1,4 @@
+import {ownershipChecks} from "./ownership-checks.mjs";
 import {printChecks} from "./print-checks.mjs";
 import {qualityChecks} from "./quality-checks.mjs";
 import {interfaceChecks} from './interface-checks.mjs';
@@ -309,6 +310,7 @@ try{
  check("camera controls, tree visibility, sheet layouts, DWG readback, laser layers and DAE shells");
  const fabPage=await open('dist/AxoCAD.html');results.fabrication=await fabricationChecks(fabPage,out);await fabPage.close();
  check('1:1 DWG dimensions, physical mesh, sliced DEMs, CNC paths and six site packages');
+ const ownership=await open("dist/AxoCAD.html");results.ownership=await ownershipChecks(ownership,out);await ownership.close();check("Exposed operations and whole ply depth");
  const suitePage=await open('dist/AxoCAD.html');results.suite=await suiteChecks(suitePage);await suitePage.close();
  check('flat and hybrid relief, bank steps, stock, tiling, kerf, worker cancellation and 130 real sections');
  const qualityPage=await open("dist/AxoCAD.html");results.quality=await qualityChecks(qualityPage,out);await qualityPage.close();check("DEM local gap, acquisition report, save and reload");
