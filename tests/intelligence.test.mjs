@@ -48,3 +48,15 @@ test('subcell mapped channel at 2 km radius stays 0.6 m wide',()=>{
  const y=f[0].points.map(q=>q[1]);
  assert.ok(Math.abs((Math.max(...y)-Math.min(...y))*r/48-.6)<1e-4);
 });
+test('explicit roof rise, small structures, lane and trail evidence',()=>{
+ const c=app();
+ const roof=c.getBuildingMetrics({'building:part':'roof',height:'10','roof:height':'2','roof:shape':'gabled'},4);
+ assert.deepEqual([roof.totalH,roof.minH,roof.roofH],[10,8,2]);
+ assert.equal(c.getBuildingMetrics({height:'.8'},2).totalH,.8);
+ assert.equal(c.getBuildingMetrics({height:'2',min_height:'4'},2).heightBasis,'conflict');
+ assert.equal(c.getOsmRoadWidthM({highway:'secondary','lanes:forward':1,'lanes:backward':2,'width:lanes':'3|3.5|3'}),9.5);
+ assert.equal(c.getOsmRoadWidthM({highway:'secondary',width:'10',lanes:2,'width:lanes':'3|3'}),10);
+ assert.equal(c.classifySite({designation:'permissive_bridleway'}).isFootpath,true);
+ assert.equal(c.classifySite({water:'retention_pond'}).isWaterA,true);
+ assert.ok(c.classifySite({wetland:'salt_marsh'}).isGreen);
+});

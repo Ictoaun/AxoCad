@@ -112,7 +112,18 @@
       if (expW && expW >= 0.3 && expW <= 45) return expW;
       const hw = String(tags.highway || "").toLowerCase();
       const isFoot = pathTest.test(hw);
-      const lanes = parseFloat(tags.lanes);
+      const explicit=Number(tags.lanes),forward=Number(tags["lanes:forward"]),back=Number(tags["lanes:backward"]);
+      const lanes=Number.isInteger(explicit)&&explicit>0?explicit:
+        Number.isInteger(forward)&&forward>0&&Number.isInteger(back)&&back>0?forward+back:0;
+      // Lane sums exclude shoulders. Use only complete lane lists and keep
+      // the estimated-width flag until a mapped carriageway width is known.
+      if(!isFoot&&tags["width:lanes"]){
+        const widths=String(tags["width:lanes"]).split("|").map(parseOsmLengthMeters);
+        if(widths.length===lanes&&lanes<=12&&widths.every(n=>n>=1&&n<=6)){
+          const sum=widths.reduce((a,b)=>a+b,0);
+          if(sum<=45)return sum;
+        }
+      }
       if (!isFoot && Number.isFinite(lanes) && lanes >= 1 && lanes <= 12) {
         return lanes * (/motorway|trunk|primary/.test(hw) ? 3.4 : 2.9) + 0.8;
       }
@@ -147,7 +158,9 @@
       const defaults = { tower: 22, spire: 26, cathedral: 20, church: 16, chapel: 10, apartments: 14, office: 14, hotel: 14, hospital: 14, university: 13, college: 12, commercial: 9.5, retail: 8, civic: 11, public: 10, school: 9, warehouse: 9, industrial: 9, house: 7, detached: 7, semidetached_house: 7, terrace: 7.5, residential: 7.5, bungalow: 4.5, shed: 2.8, garage: 3.0, garages: 3.0 };
       const validSloped = ["gabled", "hipped", "half-hipped", "pyramidal", "skillion", "gambrel", "mansard", "dome", "onion", "round"];
       const isSloped = validSloped.includes(roofShapeRaw);
-      const minH = expMin !== null ? expMin : (Number.isFinite(minLevels) && minLevels > 0 ? minLevels * 3.2 : 0);
+      const roofOnly=bType==="roof";
+      const eave=roofOnly&&expTotal&&expRoofH&&expTotal>expRoofH?expTotal-expRoofH:0;
+      const minH = expMin !== null ? expMin : (Number.isFinite(minLevels) && minLevels > 0 ? minLevels * 3.2 : eave);
       const estRoofH = () => {
         if (!isSloped) return 0;
         const pitch=Number(tags["roof:angle"]);
@@ -162,9 +175,14 @@
       };
       let roofH = expRoofH !== null ? expRoofH : (Number.isFinite(roofLevels) && roofLevels > 0 ? roofLevels * 2.6 : estRoofH());
       let totalH = expTotal !== null ? expTotal : (Number.isFinite(levels) && levels > 0 ? levels * 3.2 + roofH : (defaults[bType] || 8.0) + (isSloped ? roofH * 0.4 : 0));
-      if (expTotal !== null && roofH > (totalH - minH) * 0.65) roofH = Math.max(0, (totalH - minH) * 0.45);
+      const conflict=expTotal!==null&&(expTotal<=minH||expRoofH!==null&&expRoofH>expTotal-minH+1e-7);
+      // Respect small, explicitly mapped overhangs. The plausibility clamp
+      // applies to estimated roof rises, never a consistent measured rise.
+      if (expTotal!==null&&(expRoofH===null||conflict)&&roofH>(totalH-minH)*.65)roofH=Math.max(0,(totalH-minH)*.45);
+      if(roofOnly&&expTotal>minH&&minH>0&&expRoofH===null&&isSloped)roofH=expTotal-minH;
+      if(expTotal===null||expTotal<=minH)totalH=Math.max(minH+1.2,totalH);
       return {
-        heightBasis:expTotal===null?(levels>0?"levels":"typology"):expTotal<minH+1.2?"conflict":"tag", estimatedRoof:isSloped&&expRoofH===null, estimatedHeight:expTotal===null||expTotal<minH+1.2, totalH: Math.max(minH + 1.2, totalH), minH, roofH, roofShape: isSloped ? roofShapeRaw : "flat", roofOrient, roofDir,
+        heightBasis:expTotal===null?(levels>0?"levels":"typology"):conflict?"conflict":"tag", estimatedRoof:isSloped&&expRoofH===null, estimatedHeight:expTotal===null||expTotal<=minH, totalH, minH, roofH, roofShape: isSloped ? roofShapeRaw : "flat", roofOrient, roofDir,
         wallColor: normalizeOsmColor(tags["building:colour"]), roofColor: normalizeOsmColor(tags["roof:colour"])
       };
     }
@@ -484,7 +502,7 @@
         const metrics=getBuildingMetrics(tags,span);
         // Overhead roof-only relations with no bearing height are outlines,
         // not evidence for ground-level slabs. Avoid inventing solid walls.
-        if(isPart&&tags["building:part"]==="roof"&&metrics.minH===0){conflicts++;return;}
+        if((tags["building:part"]==="roof"||tags.building==="roof")&&metrics.minH===0){conflicts++;return;}
         for(const {points:mPts,holes} of faces){
           if(Math.abs(signedPolyArea(mPts))<0.05)continue;
           let sx=0,sy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
@@ -580,6 +598,12 @@
           const recordTrack=()=>{
             if(!f.rails||track.buried&&!f.buriedRails||track.railStatus!=="active"&&!f.inactiveRails){excludedRails++;return;}
             if(!el.geometry||el.geometry.length<2||el.geometry.some(g=>Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
+            // A tram sharing a highway has no independent track width
+            // unless explicitly tagged. Never copy the whole street width.
+            if(track.railway==="tram"&&t.highway){
+              const own=parseOsmLengthMeters(t["railway:width"]);
+              track.widthM=own>=.3&&own<=15?own:2.5;track.estimatedWidth=!(own>=.3&&own<=15);
+            }
             const pts=el.geometry.map(g=>[g.lon,g.lat]);
             const key=[pts.join(),pts.slice().reverse().join()].sort()[0]+"|"+[track.grade||0,!!track.bridge,track.buried,track.railStatus];
             if(trackKeys.has(key)){
@@ -647,6 +671,7 @@
             const myInners = inners.filter(ir => ir.length && pointInPoly(...toMeters(...ir[0]),projectedOuter));
             if (isPart && closed) buildCandidate(pts, myInners, t, true);
             else if (isBldg && closed) buildCandidate(pts, myInners, t, false);
+            else if(t.railway==="platform"&&closed&&f.plazas)addArea(pts,myInners,plazas,{surfaceType:"platform"});
             else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || t.natural || "water" });
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
@@ -867,7 +892,7 @@
         const { layers, counts } = parseOSMElements(data.elements, bounds.centerLat, bounds.centerLon, bounds.radiusM, "square", getSelectedFilters());
         if (!layers.some(l=>l.primitives.length))throw new Error("No features match the selected layers.");
         replaceSceneLayers(layers, filename.toUpperCase(), { diagramTitle: filename.replace(/\.[^.]+$/, "").toUpperCase(), diagramSub: "Imported Overpass OSM", siteRadiusM: Math.round(bounds.radiusM), siteClipShape: "square", geoLat: bounds.centerLat, geoLon: bounds.centerLon, resetTerrain: true });
-        setOsmStatus(`Imported: ${counts.buildings} buildings, ${counts.roads} roads, ${counts.footpaths} paths, ${counts.parking || 0} car parks, ${counts.plazas || 0} plazas, ${counts.green} green spaces, ${counts.beaches || 0} beaches and ${counts.water} water features. ${coverageNote(layers,bounds.radiusM,"square")}`, "ok");
+        setOsmStatus(`Imported: ${counts.buildings} buildings, ${counts.roads} roads, ${counts.rails||0} rail lines, ${counts.footpaths} paths, ${counts.parking || 0} car parks, ${counts.plazas || 0} plazas, ${counts.green} green spaces, ${counts.beaches || 0} beaches and ${counts.water} water features. ${coverageNote(layers,bounds.radiusM,"square")}`, "ok");
         showToast(`Imported Overpass JSON (${counts.buildings} buildings)`); return;
       }
       const features = data.type === "FeatureCollection" ? data.features : (data.type === "Feature" ? [data] : []);

@@ -172,8 +172,8 @@
         stack.push(s);foundation+=s.thickness;
       }
       if(o.cutBase&&o.base)warnings.push("Structural base is explicitly cut through at water.");
-      const decks=o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)?cadTransport(master.bridgeLayers,master.plate):null;
-      const deckShape=decks?fabMeet([...decks.road,...decks.footpath,...decks.rail],plate):[];
+      const spans=o.bridges?bridgeProfiles(master.bridgeLayers.filter(l=>o.actions[l.kind]!=="ignore"),master.plate):[];
+      const deckShape=spans.map(s=>s.poly);
       const physical=Object.values(o.actions).some(k=>["raise","recess","cut","part","insert"].includes(k));
       const protectedLand=buildings.length&&physical&&o.buildings!=="omit"?fabMeet(buildings.map(cadFace),plate):[];
       const masks=[];
@@ -195,6 +195,7 @@
         }
         warnings.push("Offsets are physical dimensions. Inspect thin kerbs and separate islands.");
       }
+      if(o.treatment==="cut"&&water.length)masks.push([water,0,"water","cut"]);
       for(const [mask,shift,key,op] of masks){
         if(op!=="cut")continue;
         const plies=[];
@@ -221,7 +222,7 @@
         warnings.push("Water depths and bank offsets are fabrication settings. No measured bathymetry.");
         if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
         if(o.treatment==="open")bankCuts.push([water,Infinity]);
-        else{
+        else if(o.treatment!=="cut"){
           bankCuts.push([water,o.depth]);
           const shelf=(delta,z)=>{
             let m=offsetProfile(water,delta/mm);
@@ -294,7 +295,11 @@
           }
           if(!piece.length)continue;
           const id="Water_Insert"+(inserts.length?"_"+code(inserts.length):"");
-          const part=sheet(id,piece,insertT,s.z,"Insert",s.bottom);
+          const fit=o.inlayGap?offsetProfile(piece,-o.inlayGap/mm):piece;
+          if(!fit.length||fit.length!==piece.length||fit.flat().length!==piece.flat().length){
+            errors.push(id+" clearance changes the number of components or openings. Reduce clearance.");break;
+          }
+          const part=sheet(id,fit,insertT,s.z,"Insert",s.bottom);
           part.seat=under?.id||stack.filter(s=>s.role==="Foundation").at(-1)?.id;
           if(o.mode!=="flat"&&part.thickness>s.thickness+1e-6)warnings.push(id+" stands above its pocket ply.");
           inserts.push(part);remaining=fabMinus(remaining,piece);
@@ -311,9 +316,9 @@
           if(!face.length)continue;
           remaining=fabMinus(remaining,face);
           const profile=op==="insert"?offsetProfile(face,-o.inlayGap/mm):face;
-          if(!profile.length){errors.push(key+" insert disappears at this clearance.");continue;}
+          if(!profile.length||profile.length!==face.length||profile.flat().length!==face.flat().length){errors.push(key+" clearance removes or divides a component.");continue;}
           const id=key+"_"+(op==="insert"?"Inlay":"Part")+"_"+code(n++);
-          const part=sheet(id,profile,Math.abs(settings.relief?.[key]||o.stock),support.z,"Insert",support.bottom+support.thickness);
+          const part=sheet(id,profile,op==="part"?o.partStock[key]:Math.abs(shift),support.z,"Insert",support.bottom+support.thickness);
           part.seat=support.id;part.feature=key;inserts.push(part);
           if(op==="insert"){
             const target=heights[plan.gradeCount-1]+foundation;
@@ -323,7 +328,7 @@
         }
         if(fabArea(remaining)*mm*mm>.0001)errors.push(key+" component has no supporting material. Add a base.");
       }
-      const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
+      const ctx={master,o,plate,water,buildings,deckShape,spans,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
       makeComponents(ctx);
       const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
       if(pins.length&&o.tile!=="off")warnings.push("Inspect pilot proximity to tile seams before cutting.");
@@ -339,7 +344,7 @@
       // socket or insert opening onto the bed below. An explicit floor
       // trace is a separate operation. Registration has its own policy.
       const obstacles=[...masks.map(([shape])=>({shape})),...inserts,...parts.filter(s=>!s.local)];
-      if(pocket)obstacles.push({shape:water});
+      if(pocket&&o.treatment!=="cut")obstacles.push({shape:water});
       if(o.printedSeats)obstacles.push({shape:buildings.map(cadFace),role:"Building"});
       if(o.printRails)obstacles.push({shape:faces("rail").map(cadFace)});
       if(o.printDecks)for(const {poly} of bridgeProfiles(master.bridgeLayers,master.plate))obstacles.push({shape:[poly]});
@@ -385,7 +390,7 @@
       }
       // An inboard trace keeps a floor mark away from the upper cut edge.
       // Use the final assembled solids, never a fixed layer number.
-      for(const [mask,shift,key,op] of [...masks,...(pocket?[[water,-o.depth,"water",o.treatment]]:[])]){
+      for(const [mask,shift,key,op] of [...masks,...(pocket&&o.treatment!=="cut"?[[water,-o.depth,"water",o.treatment]]:[]),...(sockets.length?[[sockets,0,"building","cut"]]:[])]){
         if(!o.floors[key]||!["cut","recess","open"].includes(op))continue;
         const ringSet=offsetProfile(mask,-Math.max(o.tolerance,o.kerf)/mm);
         if(!ringSet.length)warnings.push(key+" floor too narrow for a trace.");

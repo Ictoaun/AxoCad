@@ -621,7 +621,11 @@
     .studio .hint,.studio .stock-detail,.studio #fab-depths {font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere;margin:8px 0 14px}
     .studio .stock-detail {margin:4px 0;color:var(--text-secondary)}
     #fab-depths {padding:10px 12px;border-radius:7px;background:var(--surface-2)}
-    #fab-settings .offset {grid-column:1}
+    #fab-settings .fab-treatment {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:end;gap:5px 12px;padding:4px 0}
+    #fab-settings .fab-treatment .chk-row {grid-column:1/-1}
+    #fab-settings .fab-treatment:has(.col:nth-child(2)[hidden]) .col:first-child {grid-column:1/-1}
+    #fab-options {max-height:45vh;overflow:auto}
+    #print-order {margin-top:6px}
     #fab-controls .fold:last-child {border-bottom:1px solid var(--border)}
     .studio .fold[open]>summary {color:var(--accent);padding-bottom:4px}
     .studio .fold>summary {padding:15px 0;font-size:13px}

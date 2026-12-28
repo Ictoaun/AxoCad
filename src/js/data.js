@@ -86,16 +86,16 @@
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment|allotment_garden|kitchen_garden|residential_garden",
         "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
         "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
-        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|wet_meadow", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
+        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|salt_marsh|wet_meadow|reed_bed|marshland", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
       },
       water: {
         natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
-        water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
+        water:"sea|ocean|lake|pond|fishpond|waterhole|water_hole|canal_basin|retention_pond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
         surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
         "surface:material":"concrete|asphalt|paving_stones|paved"}
     };
@@ -108,7 +108,7 @@
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
-      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
+      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
@@ -145,7 +145,7 @@
       if(filters.footpaths){
         add('["footway"][!"highway"]',local,["way"]);
         add('["cycleway"][!"highway"]',local,["way"]);
-        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
+        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$"]'])
           add(tag,local,["way"]);
       }
       if(filters.green){

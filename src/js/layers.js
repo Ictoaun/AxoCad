@@ -28,20 +28,22 @@
     }
 
     function activeFabricationOptions(settings){
-      const o={...fabDefaults,...settings,relief:{...settings.relief},actions:{...settings.actions}};
+      const o={...fabDefaults,...settings,relief:{...settings.relief},partStock:{...settings.partStock},actions:{...settings.actions}};
       for(const k of ["rail","road","footpath","parking","plaza","beach","green"]){
-        const v=o.relief[k]||0;
+        const v=o.relief[k]||(o.actions[k]==="part"?o.partStock[k]:0)||0;
         const op=o.actions[k]??(v>0?"raise":v<0?"recess":o.marks[k]===false?"ignore":"engrave");
         if(!["raise","recess","cut","engrave","score","ignore","insert","part"].includes(op))throw Error("Unknown treatment for "+k);
         o.actions[k]=op;
         if(["raise","recess","insert","part"].includes(op)){
           if(!Number.isFinite(v)||!v)throw Error("Enter a positive depth or thickness for "+k+".");
-          if(op==="part")o.relief[k]=0;
+          if(op==="part"){o.partStock[k]=Math.abs(v);delete o.relief[k];}
           else o.relief[k]=(op==="raise"?1:-1)*Math.abs(v);
         }else delete o.relief[k];
       }
       const reset=(inactive,...keys)=>{if(inactive)for(const key of keys)o[key]=fabDefaults[key];};
       reset(!o.base,"baseCount","cutBase");
+      reset(!["recess","open","cut"].includes(o.treatment),"cutBase");
+      if(!["engrave","score","cut","parts","blocks","stacked","omit"].includes(o.buildings))throw Error("Choose a building treatment.");
       reset(!o.pin,"pinGap");
       reset(o.mode!=="flat","reserve");
       reset(o.mode!=="count","count");
@@ -71,7 +73,7 @@
       for(const k of ["inlayGap","base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","jointGap","toleranceStock"])
         if(!(Number.isFinite(o[k])&&o[k]>=0))throw Error("Check "+k);
       if(!["straight","tabs","lock"].includes(o.joint)||!["off","auto","grid","size"].includes(o.tile)||!["off","site","tiles"].includes(o.frame)||
-        !["insert","open","engrave","score","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
+        !["insert","open","cut","engrave","score","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
         !["beam","arch","piers","parapet","truss","deck"].includes(o.bridgeStyle))throw Error("Unsupported fabrication option.");
       if(o.colours.length!==5||o.colours.some(k=>!Number.isInteger(k)||k<1||k>7)||o.weights.some(v=>![5,9,13,18,25].includes(v))||![5,9,13,18,25].includes(o.weight))
         throw Error("Check operation colours and line weights");
@@ -110,7 +112,7 @@
       if(estimate>budget/4||prediction*(t.gridSize||1)**2>5500000)warnings.push("Large contour workload. Save your project before packing.");
       const plate=[[master.plate]],rows=[],raw=[],heights=[],depths=[];
       let height=0,hits=0,points=0;
-      const pocket=!["engrave","score","flush","open"].includes(o.treatment);
+      const pocket=!["engrave","score","flush","open","cut"].includes(o.treatment);
       const bed=Math.max(o.bed,o.treatment==="insert"?plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness:0);
       const reserve=Math.max(o.reserve,...Object.values(o.relief).map(v=>-v),flat&&pocket?o.depth+bed:0);
       const spec=()=>plateSpec(o,"Terrain_"+fabNumber(rows.length),"Terrain",o.stock);

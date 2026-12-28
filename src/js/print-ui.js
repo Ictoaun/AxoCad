@@ -99,7 +99,23 @@
         fields.push({n,key,wrap,visible,type});
         n.oninput=()=>{
           o[key]=type==="number"?Number(n.value):type==="boolean"?n.checked:n.value;
-          sync();queue();
+          sync();
+          if(key.endsWith("Stock")&&job&&!busy){
+            const token=run,material=n.value.trim();
+            if(!material){queue();return;}
+            clearTimeout(timer);
+            busy=true;gate();el("status").textContent="Repacking materials…";
+            session.stock(key,material).then(next=>{
+              if(run!==token)return;
+              job.beds=next.beds;job.report=next.report;
+              job.parts.forEach((p,i)=>Object.assign(p,next.report.parts[i]));
+              page=Math.min(page,job.beds.length)||1;
+              el("accept").checked=false;metrics();show(mode);
+            }).catch(e=>{if(run===token){clear();msg(e.message);}})
+              .finally(()=>{if(run===token){busy=false;gate();}});
+            return;
+          }
+          queue();
         };
       }
       const m=el("model"),v=el("volume"),t=el("tiles").querySelector("div"),regular=()=>o.method==="print";
@@ -152,7 +168,7 @@
         laser.hidden=true;root.hidden=false;el("method").value=value;
         o=structuredClone({...printDefaults,...state.printSettings,method:value});
         for(const {n,key,type} of fields)if(type==="boolean")n.checked=o[key];else n.value=o[key];
-        el("search").value="";mode="assembly";fit();sync();queue();stage(0);
+        el("search").value="";el("batch").checked=false;mode="assembly";fit();sync();queue();stage(0);
       }
       function leave(){
         clear();root.hidden=true;laser.hidden=false;method.value="laser";

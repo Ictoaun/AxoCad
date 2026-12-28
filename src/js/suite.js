@@ -3,13 +3,11 @@
       urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,parking:-1},bridges:true},
       river:{mode:"flat",scale:2500,stock:1,base:3,depth:4,bed:3,bank:"both",treatment:"insert",insertStock:1,
         relief:{road:-1,footpath:-1},bridges:true},
-      terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"},
-      exhibition:{mode:"count",count:6,stock:2,base:3,frame:"site",scale:2500,tile:"grid",registration:true}
+      terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"}
     };
     const bankPresets={
       natural:["both",2,2,1,1,3],steep:["above",2,1,.5,.5,0],shallow:["both",3,3,2,2,4],
-      canal:["none",1,1,0,0,0],wall:["none",1,1,0,0,0],lake:["below",1,2,1,2,3],
-      coast:["both",2,3,1,2,4],beach:["both",3,3,3,3,4]
+      canal:["none",1,1,0,0,0]
     };
     function setupWorkshop(){
       const el=id=>document.getElementById("fab-"+id),card=el("card"),result=el("result"),status=el("status");
@@ -62,15 +60,19 @@
       g=group("Surface treatments","Engrave and score only touch exposed stock. Cut removes one local ply. A recess removes whole plies until it reaches the depth. Check actual depths before cutting.");
       fields(g,{contours:"DEM contours"});
       for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach"})){
-        field(g,"action-"+k,title,{engrave:"Engrave",score:"Score",cut:"Cut one ply",recess:"Recess",insert:"Separate insert",part:"Raised component",raise:"Raised plies",ignore:"Ignore"});
-        const input=field(g,"offset-"+k,"Depth / stock (mm)",null,d=>["raise","recess","insert","part"].includes(d.actions[k]));
+        const row=document.createElement("div");
+        row.className="fab-treatment wide";
+        g.append(row);
+        field(row,"action-"+k,title,{engrave:"Engrave",score:"Score",cut:"Cut one ply",recess:"Recess",insert:"Separate insert",part:"Raised component",raise:"Raised plies",ignore:"Ignore"});
+        const input=field(row,"offset-"+k,"Depth / stock (mm)",null,d=>["raise","recess","insert","part"].includes(d.actions[k]));
         input.min=0;input.setAttribute("list","fab-stocks");
-        field(g,"floor-"+k,"Trace "+title.toLowerCase()+" floor",null,d=>["cut","recess"].includes(d.actions[k]));
+        field(row,"floor-"+k,"Trace "+title.toLowerCase()+" floor",null,d=>["cut","recess"].includes(d.actions[k]));
       }
-      field(g,"inlayGap","Insert clearance per side (mm)",null,d=>Object.values(d.actions).includes("insert"),true);
+
+      field(g,"inlayGap","Insert clearance per side (mm)",null,d=>d.treatment==="insert"||Object.values(d.actions).includes("insert"),true);
       g=group("Water & bank profile","Depths in mm are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
       const pocket=d=>["insert","recess"].includes(d.treatment);
-      field(g,"treatment","Water",{engrave:"Engrave",score:"Score",flush:"Ignore",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
+      field(g,"treatment","Water",{engrave:"Engrave",score:"Score",flush:"Ignore",cut:"Cut one ply",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
       field(g,"depth","Surface drop (mm)",null,pocket);
       field(g,"bankPreset","Bank preset",{custom:"Custom",natural:"Natural river",steep:"Steep bank",shallow:"Shallow",canal:"Canal"},pocket);
       field(g,"bank","Steps",{none:"Vertical",above:"Above water",below:"Below water",both:"Both"},pocket);
@@ -78,11 +80,13 @@
       fields(g,{lower:"Lower steps",lowerWidth:"Run per step"},d=>pocket(d)&&["both","below"].includes(d.bank));
       fields(g,{bed:"Extra bed depth",bankLines:"Trace contours"},pocket);
       fields(g,{insertStock:"Insert · 0 = ply",transparent:"Clear insert"},d=>d.treatment==="insert");
-      field(g,"floor-water","Trace water floor",null,d=>["recess","open"].includes(d.treatment));
-      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0&&["recess","open","insert"].includes(d.treatment),true);
+      field(g,"floor-water","Trace water floor",null,d=>["recess","open","cut"].includes(d.treatment));
+
+      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0&&["recess","open","cut"].includes(d.treatment),true);
       g=group("Buildings & bridges","Dimensions in mm. Bridge designs represent the mapped span. Dry fit supports and trim to bearing height. Block mode schedules full-height blanks.");
       field(g,"buildings","Buildings",{engrave:"Engrave",score:"Score",cut:"Cut sockets",parts:"One ply",blocks:"Block blanks",stacked:"Stacked massing",omit:"Omit"});
       fields(g,{buildingStock:"Building ply"},d=>["stacked","parts"].includes(d.buildings));
+      field(g,"floor-building","Trace socket floor",null,d=>d.buildings==="cut");
       field(g,"buildingGuide","Trace seats",null,d=>["parts","blocks","stacked"].includes(d.buildings));
       field(g,"bridges","Bridge parts");
       const bridge=d=>d.bridges;
@@ -122,7 +126,6 @@
         urban:"Roads, paths and parking sit 1 mm below the ground. Footprints are engraved.",
         river:"Flat ground with a 4 mm water recess, stepped banks, a clear insert and separate bridges.",
         terrain:"Use the loaded elevations and fit the model onto your stock.",
-        exhibition:"Six terrain levels, a frame and a grid of tiles.",
         custom:"Model dimensions are in millimetres. Scale and site width adjust together."
       };
       const read=()=>{
@@ -131,7 +134,7 @@
           if(k.startsWith("action-"))draft.actions[k.slice(7)]=node.value;
           else if(k.startsWith("offset-")){
             const name=k.slice(7),op=draft.actions[name];
-            if(["insert","recess","part","raise"].includes(op))draft.relief[name]=+node.value*(["recess","insert"].includes(op)?-1:1);
+            if(["insert","recess","part","raise"].includes(op))draft.relief[name]=Math.max(0,+node.value)*(["recess","insert"].includes(op)?-1:1);
             else delete draft.relief[name];
           }
           else if(k.startsWith("floor-"))draft.floors[k.slice(6)]=node.checked;
@@ -180,7 +183,7 @@
             node.value=draft.actions[name]??(v<0?"recess":v>0?"raise":draft.marks[name]===false||!draft.engrave?"ignore":"engrave");
             draft.actions[name]=node.value;
           }
-          else if(k.startsWith("offset-"))node.value=Math.abs(draft.relief[k.slice(7)]||draft.stock);
+          else if(k.startsWith("offset-"))node.value=Math.abs(draft.relief[k.slice(7)]||draft.partStock?.[k.slice(7)]||draft.stock);
           else if(k.startsWith("floor-"))node.checked=!!draft.floors[k.slice(6)];
           else if(k.startsWith("pen"))node.value=draft.colours[+k.at(-1)];
           else if(k.startsWith("weight"))node.value=draft.weights[+k.at(-1)]||draft.weight;
@@ -205,6 +208,10 @@
       container.oninput=el("stock-settings").oninput=e=>{
         stop();el("preset").value="custom";
         if(e.target===el("span"))el("scale").value=96000*getMetersPerSlab()/+el("span").value;
+        if(e.target.id.startsWith("fab-action-")){
+          const k=e.target.id.slice(11);
+          if(!draft.relief[k])el("offset-"+k).value=+el("stock").value;
+        }
         if(e.target===el("bankPreset")){
           const arr=bankPresets[e.target.value];
           if(arr)["bank","upper","lower","upperWidth","lowerWidth","bed"].forEach((k,i)=>el(k).value=arr[i]);
@@ -275,7 +282,11 @@
         el("view").innerHTML=fabricationPreview(job,id,hidden,+el("section").value);
         zoom.reset();
         el("slice").hidden=!["section","water"].includes(id);
-        el("visibility").hidden=false;
+        el("visibility").hidden=["water","section"].includes(id);
+        for(const label of el("options").children){
+          const k=label.textContent.trim();
+          label.hidden=s?!fabOps.includes(k):k==="Cut";
+        }
         el("edit").hidden=!s;
         for(const button of card.querySelectorAll("[data-view]"))button.setAttribute("aria-pressed",button.dataset.view===id);
         for(const row of card.querySelectorAll("[data-item]"))row.setAttribute("aria-pressed",row.dataset.item===id);

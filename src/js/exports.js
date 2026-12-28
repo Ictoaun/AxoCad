@@ -518,7 +518,7 @@
         for(let i=1;i<points.length;i++)pen.lineTo(...points[i]);
       };
       for(const layer of layers)for(const p of layer.primitives){
-        if(p.isCoastline)continue;
+        if(p.isCoastline||p.referenceOnly||p.bridge&&layer.kind==="rail")continue;
         const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
         if(!pts?.length)continue;
         pen.beginPath();trace(pts);
@@ -801,7 +801,7 @@
     }
     function vectorFeatureTags(layer,feature){
       const p=feature.properties||{},c=String(p.class||"").toLowerCase(),sub=String(p.subclass||"").toLowerCase();
-      if(p.brunnel==="tunnel"||p.indoor===1)return null;
+      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||p.location==="underground")return null;
       if(layer==="building"&&feature.type===3){
         // The footprint is generalized by the vector service. Height may also be a renderer estimate.
         return {building:"yes",...(Number(p.render_height)>0?{height:String(p.render_height)}:{}),...(Number(p.render_min_height)>0?{min_height:String(p.render_min_height)}:{})};
@@ -929,7 +929,7 @@
       const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
       if(!layer?.primitives.length||!back?.primitives.length)return 0;
       const size=768,scale=size/96;
-      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind)),radius,size);
+      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind)),radius,size);
       const surface=document.createElement("canvas"),ctx=surface.getContext("2d",{willReadFrequently:true});
       if(!ctx)return 0;
       const added=[];
@@ -1077,7 +1077,7 @@
     // duplicate or a line through a mapped building or water polygon.
     function supplementMissingTransport(primary,vector,radius,filters){
       const size=640,scale=size/96,mps=radius/48,clearance=2.5/mps;
-      const relevant=primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind));
+      const relevant=primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind));
       let occupancy=footprintPixels(relevant,radius,size);
       const obstacle=footprintPixels(primary.layers.filter(l=>["building","water"].includes(l.kind)),radius,size);
       const blocked=(x,y)=>{const c=Math.floor((x+48)*scale),r=Math.floor((y+48)*scale);return c>=0&&c<size&&r>=0&&r<size&&obstacle[4*(r*size+c)+3]>=128;};

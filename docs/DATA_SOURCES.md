@@ -60,3 +60,10 @@ The regional terrain code uses a bounded in-memory cache for up to four grids fo
 ## Print kernel in v1.5.1
 
 [Manifold](https://github.com/elalish/manifold) from the npm package manifold-3d 3.5.1 supplies solid boolean operations in the print worker. The package tarball SHA-256 is `8b6d9f5c8b47283f26efd8d0052c4673e1bd95ba48b9f68e848781a32b987add`. The two gzip/base64 assets in src/vendor contain the unmodified manifold.js and manifold.wasm files. Decode and compare against the corresponding package files before replacing them. The [Apache 2.0 licence](../src/vendor/manifold-LICENSE.txt) travels with the standalone file. No kernel CDN, telemetry, source-data upload or runtime installation is required. The print worker requires WebAssembly and local blob worker/module support.
+
+
+## v1.5.2 railway and source review
+
+The candidate matrix above still applies. Rechecked the linked dataset pages for Overture, Microsoft footprints, Google Open Buildings, OS OpenMap Local, ESA WorldCover, Dynamic World, JRC surface water, Environment Agency LiDAR, 3DEP and Copernicus DEM. The update adds no external endpoint, paid service or bulk data cache. Product licences, hosted access and derivative redistribution remain separate decisions. No new provider passed all access, caching, attribution, territorial coverage and export gates in this review. In particular, verify the exact product release, third-party notices, API terms and any share-alike obligations before distributing extracts. Use the [Overture source register](https://docs.overturemaps.org/attribution/) and the licence included with each pinned download.
+
+Railway ways use the existing OSM query and provenance. Preserve OpenStreetMap attribution and the ODbL notice with downstream drawings, models and data. Generalised vector backup can supply a missing rail class. Detailed rail observations and exclusions take precedence. Satellite pixels cannot supply tracks, track gauge, underground routes or bridge heights. The junction example in tests/fixtures/rail.mjs is synthetic. Real extracts are partial and have no independently surveyed positional reference.

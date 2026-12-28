@@ -22,7 +22,7 @@
       // Backward-compatible entry point for scripts using the original
       // flat laser drawing. The plate comes from the shared physical job.
       if(laser){
-        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},reserve:0,treatment:"engrave"},master);
+        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},actions:{},floors:{},reserve:0,treatment:"engrave"},master);
         if(job.report.errors.length)throw Error(job.report.errors.join(", "));
         return job.terrain[0];
       }

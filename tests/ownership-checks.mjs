@@ -46,6 +46,12 @@ export async function ownershipChecks(page,out){
       const r=run(op,op,{relief:{road:2},inlayGap:.2});
       check(r.components===1&&r.depth===(op==="insert"?2:0)&&r.job.inserts[0].bearing===100,"Component seating");
     }
+    state.layers.find(l=>l.kind==="water").primitives=[{type:"poly",points:[[-12,-12],[12,-12],[12,12],[-12,12]]}];
+    const water=run("water-cut","ignore",{treatment:"cut",reserve:3,stock:2});
+    check(water.depth===2&&water.holes===1,"Water single cut");
+    const safe=run("hidden-setting","ignore",{treatment:"engrave",cutBase:true});
+    check(safe.depth===0,"Hidden option cut the base");
+    state.layers.find(l=>l.kind==="water").primitives=[];
     finalizeTerrainGrid(Array.from({length:81},(_,i)=>i%9),9,"Ramp","custom");
     const ramp=run("slope","engrave",{mode:"count",count:5,datum:0,buildings:"omit"});
     check(ramp.job.terrain.filter(s=>s.paths.some(p=>p.feature==="road")).length>=3,"Missing exposed step");

@@ -634,7 +634,11 @@
     .studio .hint,.studio .stock-detail,.studio #fab-depths {font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere;margin:8px 0 14px}
     .studio .stock-detail {margin:4px 0;color:var(--text-secondary)}
     #fab-depths {padding:10px 12px;border-radius:7px;background:var(--surface-2)}
-    #fab-settings .offset {grid-column:1}
+    #fab-settings .fab-treatment {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:end;gap:5px 12px;padding:4px 0}
+    #fab-settings .fab-treatment .chk-row {grid-column:1/-1}
+    #fab-settings .fab-treatment:has(.col:nth-child(2)[hidden]) .col:first-child {grid-column:1/-1}
+    #fab-options {max-height:45vh;overflow:auto}
+    #print-order {margin-top:6px}
     #fab-controls .fold:last-child {border-bottom:1px solid var(--border)}
     .studio .fold[open]>summary {color:var(--accent);padding-bottom:4px}
     .studio .fold>summary {padding:15px 0;font-size:13px}
@@ -7021,7 +7025,7 @@ const earTriangles=earTrianglesFactory();
       // Backward-compatible entry point for scripts using the original
       // flat laser drawing. The plate comes from the shared physical job.
       if(laser){
-        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},reserve:0,treatment:"engrave"},master);
+        const job=fabricate({...state.fabrication,mode:"flat",base:0,relief:{},actions:{},floors:{},reserve:0,treatment:"engrave"},master);
         if(job.report.errors.length)throw Error(job.report.errors.join(", "));
         return job.terrain[0];
       }
@@ -7447,20 +7451,22 @@ const earTriangles=earTrianglesFactory();
     }
 
     function activeFabricationOptions(settings){
-      const o={...fabDefaults,...settings,relief:{...settings.relief},actions:{...settings.actions}};
+      const o={...fabDefaults,...settings,relief:{...settings.relief},partStock:{...settings.partStock},actions:{...settings.actions}};
       for(const k of ["rail","road","footpath","parking","plaza","beach","green"]){
-        const v=o.relief[k]||0;
+        const v=o.relief[k]||(o.actions[k]==="part"?o.partStock[k]:0)||0;
         const op=o.actions[k]??(v>0?"raise":v<0?"recess":o.marks[k]===false?"ignore":"engrave");
         if(!["raise","recess","cut","engrave","score","ignore","insert","part"].includes(op))throw Error("Unknown treatment for "+k);
         o.actions[k]=op;
         if(["raise","recess","insert","part"].includes(op)){
           if(!Number.isFinite(v)||!v)throw Error("Enter a positive depth or thickness for "+k+".");
-          if(op==="part")o.relief[k]=0;
+          if(op==="part"){o.partStock[k]=Math.abs(v);delete o.relief[k];}
           else o.relief[k]=(op==="raise"?1:-1)*Math.abs(v);
         }else delete o.relief[k];
       }
       const reset=(inactive,...keys)=>{if(inactive)for(const key of keys)o[key]=fabDefaults[key];};
       reset(!o.base,"baseCount","cutBase");
+      reset(!["recess","open","cut"].includes(o.treatment),"cutBase");
+      if(!["engrave","score","cut","parts","blocks","stacked","omit"].includes(o.buildings))throw Error("Choose a building treatment.");
       reset(!o.pin,"pinGap");
       reset(o.mode!=="flat","reserve");
       reset(o.mode!=="count","count");
@@ -7490,7 +7496,7 @@ const earTriangles=earTrianglesFactory();
       for(const k of ["inlayGap","base","pin","pinGap","insertStock","reserve","bed","upperWidth","lowerWidth","margin","spacing","kerf","gap","jointGap","toleranceStock"])
         if(!(Number.isFinite(o[k])&&o[k]>=0))throw Error("Check "+k);
       if(!["straight","tabs","lock"].includes(o.joint)||!["off","auto","grid","size"].includes(o.tile)||!["off","site","tiles"].includes(o.frame)||
-        !["insert","open","engrave","score","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
+        !["insert","open","cut","engrave","score","recess","flush"].includes(o.treatment)||!["none","above","below","both"].includes(o.bank)||
         !["beam","arch","piers","parapet","truss","deck"].includes(o.bridgeStyle))throw Error("Unsupported fabrication option.");
       if(o.colours.length!==5||o.colours.some(k=>!Number.isInteger(k)||k<1||k>7)||o.weights.some(v=>![5,9,13,18,25].includes(v))||![5,9,13,18,25].includes(o.weight))
         throw Error("Check operation colours and line weights");
@@ -7529,7 +7535,7 @@ const earTriangles=earTrianglesFactory();
       if(estimate>budget/4||prediction*(t.gridSize||1)**2>5500000)warnings.push("Large contour workload. Save your project before packing.");
       const plate=[[master.plate]],rows=[],raw=[],heights=[],depths=[];
       let height=0,hits=0,points=0;
-      const pocket=!["engrave","score","flush","open"].includes(o.treatment);
+      const pocket=!["engrave","score","flush","open","cut"].includes(o.treatment);
       const bed=Math.max(o.bed,o.treatment==="insert"?plateSpec(o,"Water_Insert","Insert",o.insertStock||o.stock).thickness:0);
       const reserve=Math.max(o.reserve,...Object.values(o.relief).map(v=>-v),flat&&pocket?o.depth+bed:0);
       const spec=()=>plateSpec(o,"Terrain_"+fabNumber(rows.length),"Terrain",o.stock);
@@ -7648,9 +7654,12 @@ const earTriangles=earTrianglesFactory();
         const end=t=>[cx+t*dx,cy+t*dy];
         const a=end(Math.min(...along)),b=end(Math.max(...along));
         const len=Math.max(...along)-Math.min(...along);
-        const L=len*mm,H=o.rail,[min,max]=seat(poly);
+        const L=len*mm,H=o.rail,[min,bearing]=seat(poly);
+        let max=bearing;
+        for(const old of parts)if(old.grade!=null&&old.grade<ctx.spans[i].grade&&fabMeet(old.shape,[poly]).length)max=Math.max(max,old.bottom+old.thickness);
         const deck=sheet(id+"_Deck",[poly],o.deck,null,"Bridge",max);
         const width=fabArea([poly])*mm/len;
+        deck.grade=ctx.spans[i].grade;deck.transport=ctx.spans[i].layer.kind;
         deck.axis=[point(a),point(b)];parts.push(deck);bridges.push([id,...point(a),...point(b),cadRound(L),cadRound(width),min,max,o.bridgeStyle]);
         if(max<=ctx.foundation||max-min>.01)warnings.push(id+" has uneven or missing bearings. Check abutments.");
         if(o.bridgeStyle==="deck")continue;
@@ -8180,8 +8189,8 @@ const earTriangles=earTrianglesFactory();
         stack.push(s);foundation+=s.thickness;
       }
       if(o.cutBase&&o.base)warnings.push("Structural base is explicitly cut through at water.");
-      const decks=o.bridges&&master.bridgeLayers?.some(l=>l.primitives.length)?cadTransport(master.bridgeLayers,master.plate):null;
-      const deckShape=decks?fabMeet([...decks.road,...decks.footpath,...decks.rail],plate):[];
+      const spans=o.bridges?bridgeProfiles(master.bridgeLayers.filter(l=>o.actions[l.kind]!=="ignore"),master.plate):[];
+      const deckShape=spans.map(s=>s.poly);
       const physical=Object.values(o.actions).some(k=>["raise","recess","cut","part","insert"].includes(k));
       const protectedLand=buildings.length&&physical&&o.buildings!=="omit"?fabMeet(buildings.map(cadFace),plate):[];
       const masks=[];
@@ -8203,6 +8212,7 @@ const earTriangles=earTrianglesFactory();
         }
         warnings.push("Offsets are physical dimensions. Inspect thin kerbs and separate islands.");
       }
+      if(o.treatment==="cut"&&water.length)masks.push([water,0,"water","cut"]);
       for(const [mask,shift,key,op] of masks){
         if(op!=="cut")continue;
         const plies=[];
@@ -8229,7 +8239,7 @@ const earTriangles=earTrianglesFactory();
         warnings.push("Water depths and bank offsets are fabrication settings. No measured bathymetry.");
         if(!o.base||o.cutBase)warnings.push("Water openings may need a separate support.");
         if(o.treatment==="open")bankCuts.push([water,Infinity]);
-        else{
+        else if(o.treatment!=="cut"){
           bankCuts.push([water,o.depth]);
           const shelf=(delta,z)=>{
             let m=offsetProfile(water,delta/mm);
@@ -8302,7 +8312,11 @@ const earTriangles=earTrianglesFactory();
           }
           if(!piece.length)continue;
           const id="Water_Insert"+(inserts.length?"_"+code(inserts.length):"");
-          const part=sheet(id,piece,insertT,s.z,"Insert",s.bottom);
+          const fit=o.inlayGap?offsetProfile(piece,-o.inlayGap/mm):piece;
+          if(!fit.length||fit.length!==piece.length||fit.flat().length!==piece.flat().length){
+            errors.push(id+" clearance changes the number of components or openings. Reduce clearance.");break;
+          }
+          const part=sheet(id,fit,insertT,s.z,"Insert",s.bottom);
           part.seat=under?.id||stack.filter(s=>s.role==="Foundation").at(-1)?.id;
           if(o.mode!=="flat"&&part.thickness>s.thickness+1e-6)warnings.push(id+" stands above its pocket ply.");
           inserts.push(part);remaining=fabMinus(remaining,piece);
@@ -8319,9 +8333,9 @@ const earTriangles=earTrianglesFactory();
           if(!face.length)continue;
           remaining=fabMinus(remaining,face);
           const profile=op==="insert"?offsetProfile(face,-o.inlayGap/mm):face;
-          if(!profile.length){errors.push(key+" insert disappears at this clearance.");continue;}
+          if(!profile.length||profile.length!==face.length||profile.flat().length!==face.flat().length){errors.push(key+" clearance removes or divides a component.");continue;}
           const id=key+"_"+(op==="insert"?"Inlay":"Part")+"_"+code(n++);
-          const part=sheet(id,profile,Math.abs(settings.relief?.[key]||o.stock),support.z,"Insert",support.bottom+support.thickness);
+          const part=sheet(id,profile,op==="part"?o.partStock[key]:Math.abs(shift),support.z,"Insert",support.bottom+support.thickness);
           part.seat=support.id;part.feature=key;inserts.push(part);
           if(op==="insert"){
             const target=heights[plan.gradeCount-1]+foundation;
@@ -8331,7 +8345,7 @@ const earTriangles=earTrianglesFactory();
         }
         if(fabArea(remaining)*mm*mm>.0001)errors.push(key+" component has no supporting material. Add a base.");
       }
-      const ctx={master,o,plate,water,buildings,deckShape,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
+      const ctx={master,o,plate,water,buildings,deckShape,spans,stack,terrain,parts,bridges,schedule,sheet,errors,warnings,mm,point,span,foundation,progress};
       makeComponents(ctx);
       const pins=o.pin>0?pilotPair(stack,master,{...o,pin:o.pin+o.pinGap},mm):[];
       if(pins.length&&o.tile!=="off")warnings.push("Inspect pilot proximity to tile seams before cutting.");
@@ -8347,7 +8361,7 @@ const earTriangles=earTrianglesFactory();
       // socket or insert opening onto the bed below. An explicit floor
       // trace is a separate operation. Registration has its own policy.
       const obstacles=[...masks.map(([shape])=>({shape})),...inserts,...parts.filter(s=>!s.local)];
-      if(pocket)obstacles.push({shape:water});
+      if(pocket&&o.treatment!=="cut")obstacles.push({shape:water});
       if(o.printedSeats)obstacles.push({shape:buildings.map(cadFace),role:"Building"});
       if(o.printRails)obstacles.push({shape:faces("rail").map(cadFace)});
       if(o.printDecks)for(const {poly} of bridgeProfiles(master.bridgeLayers,master.plate))obstacles.push({shape:[poly]});
@@ -8393,7 +8407,7 @@ const earTriangles=earTrianglesFactory();
       }
       // An inboard trace keeps a floor mark away from the upper cut edge.
       // Use the final assembled solids, never a fixed layer number.
-      for(const [mask,shift,key,op] of [...masks,...(pocket?[[water,-o.depth,"water",o.treatment]]:[])]){
+      for(const [mask,shift,key,op] of [...masks,...(pocket&&o.treatment!=="cut"?[[water,-o.depth,"water",o.treatment]]:[]),...(sockets.length?[[sockets,0,"building","cut"]]:[])]){
         if(!o.floors[key]||!["cut","recess","open"].includes(op))continue;
         const ringSet=offsetProfile(mask,-Math.max(o.tolerance,o.kerf)/mm);
         if(!ringSet.length)warnings.push(key+" floor too narrow for a trace.");
@@ -8851,13 +8865,11 @@ const earTriangles=earTrianglesFactory();
       urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,parking:-1},bridges:true},
       river:{mode:"flat",scale:2500,stock:1,base:3,depth:4,bed:3,bank:"both",treatment:"insert",insertStock:1,
         relief:{road:-1,footpath:-1},bridges:true},
-      terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"},
-      exhibition:{mode:"count",count:6,stock:2,base:3,frame:"site",scale:2500,tile:"grid",registration:true}
+      terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"}
     };
     const bankPresets={
       natural:["both",2,2,1,1,3],steep:["above",2,1,.5,.5,0],shallow:["both",3,3,2,2,4],
-      canal:["none",1,1,0,0,0],wall:["none",1,1,0,0,0],lake:["below",1,2,1,2,3],
-      coast:["both",2,3,1,2,4],beach:["both",3,3,3,3,4]
+      canal:["none",1,1,0,0,0]
     };
     function setupWorkshop(){
       const el=id=>document.getElementById("fab-"+id),card=el("card"),result=el("result"),status=el("status");
@@ -8910,15 +8922,19 @@ const earTriangles=earTrianglesFactory();
       g=group("Surface treatments","Engrave and score only touch exposed stock. Cut removes one local ply. A recess removes whole plies until it reaches the depth. Check actual depths before cutting.");
       fields(g,{contours:"DEM contours"});
       for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach"})){
-        field(g,"action-"+k,title,{engrave:"Engrave",score:"Score",cut:"Cut one ply",recess:"Recess",insert:"Separate insert",part:"Raised component",raise:"Raised plies",ignore:"Ignore"});
-        const input=field(g,"offset-"+k,"Depth / stock (mm)",null,d=>["raise","recess","insert","part"].includes(d.actions[k]));
+        const row=document.createElement("div");
+        row.className="fab-treatment wide";
+        g.append(row);
+        field(row,"action-"+k,title,{engrave:"Engrave",score:"Score",cut:"Cut one ply",recess:"Recess",insert:"Separate insert",part:"Raised component",raise:"Raised plies",ignore:"Ignore"});
+        const input=field(row,"offset-"+k,"Depth / stock (mm)",null,d=>["raise","recess","insert","part"].includes(d.actions[k]));
         input.min=0;input.setAttribute("list","fab-stocks");
-        field(g,"floor-"+k,"Trace "+title.toLowerCase()+" floor",null,d=>["cut","recess"].includes(d.actions[k]));
+        field(row,"floor-"+k,"Trace "+title.toLowerCase()+" floor",null,d=>["cut","recess"].includes(d.actions[k]));
       }
-      field(g,"inlayGap","Insert clearance per side (mm)",null,d=>Object.values(d.actions).includes("insert"),true);
+
+      field(g,"inlayGap","Insert clearance per side (mm)",null,d=>d.treatment==="insert"||Object.values(d.actions).includes("insert"),true);
       g=group("Water & bank profile","Depths in mm are physical design choices. The shoreline stays mapped. Below-water offsets are illustrative. A clear insert reveals lower steps.");
       const pocket=d=>["insert","recess"].includes(d.treatment);
-      field(g,"treatment","Water",{engrave:"Engrave",score:"Score",flush:"Ignore",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
+      field(g,"treatment","Water",{engrave:"Engrave",score:"Score",flush:"Ignore",cut:"Cut one ply",recess:"Recess",insert:"Recess + insert",open:"Open to base"});
       field(g,"depth","Surface drop (mm)",null,pocket);
       field(g,"bankPreset","Bank preset",{custom:"Custom",natural:"Natural river",steep:"Steep bank",shallow:"Shallow",canal:"Canal"},pocket);
       field(g,"bank","Steps",{none:"Vertical",above:"Above water",below:"Below water",both:"Both"},pocket);
@@ -8926,11 +8942,13 @@ const earTriangles=earTrianglesFactory();
       fields(g,{lower:"Lower steps",lowerWidth:"Run per step"},d=>pocket(d)&&["both","below"].includes(d.bank));
       fields(g,{bed:"Extra bed depth",bankLines:"Trace contours"},pocket);
       fields(g,{insertStock:"Insert · 0 = ply",transparent:"Clear insert"},d=>d.treatment==="insert");
-      field(g,"floor-water","Trace water floor",null,d=>["recess","open"].includes(d.treatment));
-      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0&&["recess","open","insert"].includes(d.treatment),true);
+      field(g,"floor-water","Trace water floor",null,d=>["recess","open","cut"].includes(d.treatment));
+
+      field(g,"cutBase","Cut base at shoreline",null,d=>d.base>0&&["recess","open","cut"].includes(d.treatment),true);
       g=group("Buildings & bridges","Dimensions in mm. Bridge designs represent the mapped span. Dry fit supports and trim to bearing height. Block mode schedules full-height blanks.");
       field(g,"buildings","Buildings",{engrave:"Engrave",score:"Score",cut:"Cut sockets",parts:"One ply",blocks:"Block blanks",stacked:"Stacked massing",omit:"Omit"});
       fields(g,{buildingStock:"Building ply"},d=>["stacked","parts"].includes(d.buildings));
+      field(g,"floor-building","Trace socket floor",null,d=>d.buildings==="cut");
       field(g,"buildingGuide","Trace seats",null,d=>["parts","blocks","stacked"].includes(d.buildings));
       field(g,"bridges","Bridge parts");
       const bridge=d=>d.bridges;
@@ -8970,7 +8988,6 @@ const earTriangles=earTrianglesFactory();
         urban:"Roads, paths and parking sit 1 mm below the ground. Footprints are engraved.",
         river:"Flat ground with a 4 mm water recess, stepped banks, a clear insert and separate bridges.",
         terrain:"Use the loaded elevations and fit the model onto your stock.",
-        exhibition:"Six terrain levels, a frame and a grid of tiles.",
         custom:"Model dimensions are in millimetres. Scale and site width adjust together."
       };
       const read=()=>{
@@ -8979,7 +8996,7 @@ const earTriangles=earTrianglesFactory();
           if(k.startsWith("action-"))draft.actions[k.slice(7)]=node.value;
           else if(k.startsWith("offset-")){
             const name=k.slice(7),op=draft.actions[name];
-            if(["insert","recess","part","raise"].includes(op))draft.relief[name]=+node.value*(["recess","insert"].includes(op)?-1:1);
+            if(["insert","recess","part","raise"].includes(op))draft.relief[name]=Math.max(0,+node.value)*(["recess","insert"].includes(op)?-1:1);
             else delete draft.relief[name];
           }
           else if(k.startsWith("floor-"))draft.floors[k.slice(6)]=node.checked;
@@ -9028,7 +9045,7 @@ const earTriangles=earTrianglesFactory();
             node.value=draft.actions[name]??(v<0?"recess":v>0?"raise":draft.marks[name]===false||!draft.engrave?"ignore":"engrave");
             draft.actions[name]=node.value;
           }
-          else if(k.startsWith("offset-"))node.value=Math.abs(draft.relief[k.slice(7)]||draft.stock);
+          else if(k.startsWith("offset-"))node.value=Math.abs(draft.relief[k.slice(7)]||draft.partStock?.[k.slice(7)]||draft.stock);
           else if(k.startsWith("floor-"))node.checked=!!draft.floors[k.slice(6)];
           else if(k.startsWith("pen"))node.value=draft.colours[+k.at(-1)];
           else if(k.startsWith("weight"))node.value=draft.weights[+k.at(-1)]||draft.weight;
@@ -9053,6 +9070,10 @@ const earTriangles=earTrianglesFactory();
       container.oninput=el("stock-settings").oninput=e=>{
         stop();el("preset").value="custom";
         if(e.target===el("span"))el("scale").value=96000*getMetersPerSlab()/+el("span").value;
+        if(e.target.id.startsWith("fab-action-")){
+          const k=e.target.id.slice(11);
+          if(!draft.relief[k])el("offset-"+k).value=+el("stock").value;
+        }
         if(e.target===el("bankPreset")){
           const arr=bankPresets[e.target.value];
           if(arr)["bank","upper","lower","upperWidth","lowerWidth","bed"].forEach((k,i)=>el(k).value=arr[i]);
@@ -9123,7 +9144,11 @@ const earTriangles=earTrianglesFactory();
         el("view").innerHTML=fabricationPreview(job,id,hidden,+el("section").value);
         zoom.reset();
         el("slice").hidden=!["section","water"].includes(id);
-        el("visibility").hidden=false;
+        el("visibility").hidden=["water","section"].includes(id);
+        for(const label of el("options").children){
+          const k=label.textContent.trim();
+          label.hidden=s?!fabOps.includes(k):k==="Cut";
+        }
         el("edit").hidden=!s;
         for(const button of card.querySelectorAll("[data-view]"))button.setAttribute("aria-pressed",button.dataset.view===id);
         for(const row of card.querySelectorAll("[data-item]"))row.setAttribute("aria-pressed",row.dataset.item===id);
@@ -9770,14 +9795,28 @@ const earTriangles=earTrianglesFactory();
         const floor=o.foundation-(waterShape?o.depth:0);
         if(floor<o.minimum)warnings.push("Minimum foundation below the recess is thinner than the feature setting.");
       }
+      const seats=hybrid?[...hybridJob.stack,...hybridJob.inserts].sort((a,b)=>b.bottom+b.thickness-a.bottom-a.thickness):[];
       const seat=(poly)=>{
         if(!hybrid&&!dem)return [o.foundation,o.foundation];
         let min=Infinity,max=-Infinity;
+        if(hybrid){
+          // A crest, pocket or an insert can lie entirely between vertices.
+          // Intersect the footprint with the actual assembly, top down.
+          let remaining=[poly];
+          for(const sheet of seats){
+            const contact=fabMeet(remaining,sheet.shape);
+            if(!contact.length||fabArea(contact)*mm*mm<.000001)continue;
+            const level=sheet.bottom+sheet.thickness;
+            max=Math.max(max,level);min=Math.min(min,level);
+            remaining=fabMinus(remaining,sheet.shape);
+            if(!remaining.length)break;
+          }
+          if(!Number.isFinite(max))throw Error("No support below this printed part. Check laser openings and the foundation.");
+          if(fabArea(remaining)*mm*mm>.001)min=0;
+          return [min,max];
+        }
         const sample=([x,y])=>{
-          let h;
-          if(hybrid){
-            const s=hybridJob.stack.findLast(p=>fabInside(p.shape,x,y));h=s?s.bottom+s.thickness:0;
-          }else h=z(sampleTerrainM(x,y));
+          const h=z(sampleTerrainM(x,y));
           min=Math.min(min,h);max=Math.max(max,h);
         };
         for(const ring of poly)for(const q of ring)sample(q);
@@ -9848,7 +9887,10 @@ const earTriangles=earTrianglesFactory();
           const [low,high]=seat(poly);
           let level=high;
           for(const a of earlier)if(a.grade<grade&&fabMeet([a.poly],[poly]).length)level=Math.max(level,a.top);
-          if(o.tracks!=="omit"&&layer.kind==="rail")level+=o.trackHeight;
+          // Seat a separate deck against its highest bearing. Raising its
+          // underside by the relief would leave unsupported rail bridges.
+          if(o.tracks!=="omit"&&layer.kind==="rail"&&Math.abs(o.deck-o.trackHeight)>.001)
+            warnings.push("Rail and bridge tops use different thicknesses. Check the approach step.");
           out(profile(poly).extrude(o.deck).translate([0,0,level]),"Bridge_"+fabNumber(i),"bridge",{transport:layer.kind,seatRange:[low,high],grade});
           earlier.push({poly,grade,top:level+o.deck});
         }
@@ -9985,6 +10027,16 @@ const earTriangles=earTrianglesFactory();
     async function printMessage({data}){
       const progress=message=>self.postMessage({message});
       try{
+        if(data.stock){
+          const {key,material}=data.stock;
+          if(!["railStock","terrainStock","buildingStock","bridgeStock","waterStock"].includes(key)||
+            !material.trim()||/[\x00-\x1F]/.test(material))throw Error("Enter a material name.");
+          const opts=job.report.options;
+          opts[key]=material;
+          for(const p of job.parts)if(key===p.role+"Stock"&&!opts.parts?.[p.id]?.material)p.material=material;
+          job.beds=printPack(job.parts,opts).beds;
+          self.postMessage({job:{beds:job.beds,report:printReport(job)}});return;
+        }
         if(data.assign){
           const {id,material}=data.assign;
           const ids=new Set(Array.isArray(id)?id:[id]);
@@ -10069,7 +10121,7 @@ const earTriangles=earTrianglesFactory();
           layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
         return send({options,site,laser,library:PRINT_LIBRARY},progress);
       }
-      return {run,close,assign:(id,material)=>send({assign:{id,material}},()=>{}),file:(format,id)=>send({format,id},()=>{})};
+      return {run,close,stock:(key,material)=>send({stock:{key,material}},()=>{}),assign:(id,material)=>send({assign:{id,material}},()=>{}),file:(format,id)=>send({format,id},()=>{})};
     }
     // Orthographic views rasterise the same triangles as the encoders.
     // A depth buffer avoids sorting whole overlapping triangles by centroid.
@@ -10172,7 +10224,23 @@ const earTriangles=earTrianglesFactory();
         fields.push({n,key,wrap,visible,type});
         n.oninput=()=>{
           o[key]=type==="number"?Number(n.value):type==="boolean"?n.checked:n.value;
-          sync();queue();
+          sync();
+          if(key.endsWith("Stock")&&job&&!busy){
+            const token=run,material=n.value.trim();
+            if(!material){queue();return;}
+            clearTimeout(timer);
+            busy=true;gate();el("status").textContent="Repacking materials…";
+            session.stock(key,material).then(next=>{
+              if(run!==token)return;
+              job.beds=next.beds;job.report=next.report;
+              job.parts.forEach((p,i)=>Object.assign(p,next.report.parts[i]));
+              page=Math.min(page,job.beds.length)||1;
+              el("accept").checked=false;metrics();show(mode);
+            }).catch(e=>{if(run===token){clear();msg(e.message);}})
+              .finally(()=>{if(run===token){busy=false;gate();}});
+            return;
+          }
+          queue();
         };
       }
       const m=el("model"),v=el("volume"),t=el("tiles").querySelector("div"),regular=()=>o.method==="print";
@@ -10225,7 +10293,7 @@ const earTriangles=earTrianglesFactory();
         laser.hidden=true;root.hidden=false;el("method").value=value;
         o=structuredClone({...printDefaults,...state.printSettings,method:value});
         for(const {n,key,type} of fields)if(type==="boolean")n.checked=o[key];else n.value=o[key];
-        el("search").value="";mode="assembly";fit();sync();queue();stage(0);
+        el("search").value="";el("batch").checked=false;mode="assembly";fit();sync();queue();stage(0);
       }
       function leave(){
         clear();root.hidden=true;laser.hidden=false;method.value="laser";
@@ -10879,7 +10947,7 @@ const earTriangles=earTrianglesFactory();
         for(let i=1;i<points.length;i++)pen.lineTo(...points[i]);
       };
       for(const layer of layers)for(const p of layer.primitives){
-        if(p.isCoastline)continue;
+        if(p.isCoastline||p.referenceOnly||p.bridge&&layer.kind==="rail")continue;
         const pts=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
         if(!pts?.length)continue;
         pen.beginPath();trace(pts);
@@ -11162,7 +11230,7 @@ const earTriangles=earTrianglesFactory();
     }
     function vectorFeatureTags(layer,feature){
       const p=feature.properties||{},c=String(p.class||"").toLowerCase(),sub=String(p.subclass||"").toLowerCase();
-      if(p.brunnel==="tunnel"||p.indoor===1)return null;
+      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||p.location==="underground")return null;
       if(layer==="building"&&feature.type===3){
         // The footprint is generalized by the vector service. Height may also be a renderer estimate.
         return {building:"yes",...(Number(p.render_height)>0?{height:String(p.render_height)}:{}),...(Number(p.render_min_height)>0?{min_height:String(p.render_min_height)}:{})};
@@ -11290,7 +11358,7 @@ const earTriangles=earTrianglesFactory();
       const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
       if(!layer?.primitives.length||!back?.primitives.length)return 0;
       const size=768,scale=size/96;
-      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind)),radius,size);
+      const occupied=footprintPixels(primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind)),radius,size);
       const surface=document.createElement("canvas"),ctx=surface.getContext("2d",{willReadFrequently:true});
       if(!ctx)return 0;
       const added=[];
@@ -11438,7 +11506,7 @@ const earTriangles=earTrianglesFactory();
     // duplicate or a line through a mapped building or water polygon.
     function supplementMissingTransport(primary,vector,radius,filters){
       const size=640,scale=size/96,mps=radius/48,clearance=2.5/mps;
-      const relevant=primary.layers.filter(l=>["building","water","road","footpath"].includes(l.kind));
+      const relevant=primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind));
       let occupancy=footprintPixels(relevant,radius,size);
       const obstacle=footprintPixels(primary.layers.filter(l=>["building","water"].includes(l.kind)),radius,size);
       const blocked=(x,y)=>{const c=Math.floor((x+48)*scale),r=Math.floor((y+48)*scale);return c>=0&&c<size&&r>=0&&r<size&&obstacle[4*(r*size+c)+3]>=128;};
@@ -12081,7 +12149,18 @@ const earTriangles=earTrianglesFactory();
       if (expW && expW >= 0.3 && expW <= 45) return expW;
       const hw = String(tags.highway || "").toLowerCase();
       const isFoot = pathTest.test(hw);
-      const lanes = parseFloat(tags.lanes);
+      const explicit=Number(tags.lanes),forward=Number(tags["lanes:forward"]),back=Number(tags["lanes:backward"]);
+      const lanes=Number.isInteger(explicit)&&explicit>0?explicit:
+        Number.isInteger(forward)&&forward>0&&Number.isInteger(back)&&back>0?forward+back:0;
+      // Lane sums exclude shoulders. Use only complete lane lists and keep
+      // the estimated-width flag until a mapped carriageway width is known.
+      if(!isFoot&&tags["width:lanes"]){
+        const widths=String(tags["width:lanes"]).split("|").map(parseOsmLengthMeters);
+        if(widths.length===lanes&&lanes<=12&&widths.every(n=>n>=1&&n<=6)){
+          const sum=widths.reduce((a,b)=>a+b,0);
+          if(sum<=45)return sum;
+        }
+      }
       if (!isFoot && Number.isFinite(lanes) && lanes >= 1 && lanes <= 12) {
         return lanes * (/motorway|trunk|primary/.test(hw) ? 3.4 : 2.9) + 0.8;
       }
@@ -12116,7 +12195,9 @@ const earTriangles=earTrianglesFactory();
       const defaults = { tower: 22, spire: 26, cathedral: 20, church: 16, chapel: 10, apartments: 14, office: 14, hotel: 14, hospital: 14, university: 13, college: 12, commercial: 9.5, retail: 8, civic: 11, public: 10, school: 9, warehouse: 9, industrial: 9, house: 7, detached: 7, semidetached_house: 7, terrace: 7.5, residential: 7.5, bungalow: 4.5, shed: 2.8, garage: 3.0, garages: 3.0 };
       const validSloped = ["gabled", "hipped", "half-hipped", "pyramidal", "skillion", "gambrel", "mansard", "dome", "onion", "round"];
       const isSloped = validSloped.includes(roofShapeRaw);
-      const minH = expMin !== null ? expMin : (Number.isFinite(minLevels) && minLevels > 0 ? minLevels * 3.2 : 0);
+      const roofOnly=bType==="roof";
+      const eave=roofOnly&&expTotal&&expRoofH&&expTotal>expRoofH?expTotal-expRoofH:0;
+      const minH = expMin !== null ? expMin : (Number.isFinite(minLevels) && minLevels > 0 ? minLevels * 3.2 : eave);
       const estRoofH = () => {
         if (!isSloped) return 0;
         const pitch=Number(tags["roof:angle"]);
@@ -12131,9 +12212,14 @@ const earTriangles=earTrianglesFactory();
       };
       let roofH = expRoofH !== null ? expRoofH : (Number.isFinite(roofLevels) && roofLevels > 0 ? roofLevels * 2.6 : estRoofH());
       let totalH = expTotal !== null ? expTotal : (Number.isFinite(levels) && levels > 0 ? levels * 3.2 + roofH : (defaults[bType] || 8.0) + (isSloped ? roofH * 0.4 : 0));
-      if (expTotal !== null && roofH > (totalH - minH) * 0.65) roofH = Math.max(0, (totalH - minH) * 0.45);
+      const conflict=expTotal!==null&&(expTotal<=minH||expRoofH!==null&&expRoofH>expTotal-minH+1e-7);
+      // Respect small, explicitly mapped overhangs. The plausibility clamp
+      // applies to estimated roof rises, never a consistent measured rise.
+      if (expTotal!==null&&(expRoofH===null||conflict)&&roofH>(totalH-minH)*.65)roofH=Math.max(0,(totalH-minH)*.45);
+      if(roofOnly&&expTotal>minH&&minH>0&&expRoofH===null&&isSloped)roofH=expTotal-minH;
+      if(expTotal===null||expTotal<=minH)totalH=Math.max(minH+1.2,totalH);
       return {
-        heightBasis:expTotal===null?(levels>0?"levels":"typology"):expTotal<minH+1.2?"conflict":"tag", estimatedRoof:isSloped&&expRoofH===null, estimatedHeight:expTotal===null||expTotal<minH+1.2, totalH: Math.max(minH + 1.2, totalH), minH, roofH, roofShape: isSloped ? roofShapeRaw : "flat", roofOrient, roofDir,
+        heightBasis:expTotal===null?(levels>0?"levels":"typology"):conflict?"conflict":"tag", estimatedRoof:isSloped&&expRoofH===null, estimatedHeight:expTotal===null||expTotal<=minH, totalH, minH, roofH, roofShape: isSloped ? roofShapeRaw : "flat", roofOrient, roofDir,
         wallColor: normalizeOsmColor(tags["building:colour"]), roofColor: normalizeOsmColor(tags["roof:colour"])
       };
     }
@@ -12453,7 +12539,7 @@ const earTriangles=earTrianglesFactory();
         const metrics=getBuildingMetrics(tags,span);
         // Overhead roof-only relations with no bearing height are outlines,
         // not evidence for ground-level slabs. Avoid inventing solid walls.
-        if(isPart&&tags["building:part"]==="roof"&&metrics.minH===0){conflicts++;return;}
+        if((tags["building:part"]==="roof"||tags.building==="roof")&&metrics.minH===0){conflicts++;return;}
         for(const {points:mPts,holes} of faces){
           if(Math.abs(signedPolyArea(mPts))<0.05)continue;
           let sx=0,sy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
@@ -12549,6 +12635,12 @@ const earTriangles=earTrianglesFactory();
           const recordTrack=()=>{
             if(!f.rails||track.buried&&!f.buriedRails||track.railStatus!=="active"&&!f.inactiveRails){excludedRails++;return;}
             if(!el.geometry||el.geometry.length<2||el.geometry.some(g=>Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
+            // A tram sharing a highway has no independent track width
+            // unless explicitly tagged. Never copy the whole street width.
+            if(track.railway==="tram"&&t.highway){
+              const own=parseOsmLengthMeters(t["railway:width"]);
+              track.widthM=own>=.3&&own<=15?own:2.5;track.estimatedWidth=!(own>=.3&&own<=15);
+            }
             const pts=el.geometry.map(g=>[g.lon,g.lat]);
             const key=[pts.join(),pts.slice().reverse().join()].sort()[0]+"|"+[track.grade||0,!!track.bridge,track.buried,track.railStatus];
             if(trackKeys.has(key)){
@@ -12616,6 +12708,7 @@ const earTriangles=earTrianglesFactory();
             const myInners = inners.filter(ir => ir.length && pointInPoly(...toMeters(...ir[0]),projectedOuter));
             if (isPart && closed) buildCandidate(pts, myInners, t, true);
             else if (isBldg && closed) buildCandidate(pts, myInners, t, false);
+            else if(t.railway==="platform"&&closed&&f.plazas)addArea(pts,myInners,plazas,{surfaceType:"platform"});
             else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || t.natural || "water" });
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
@@ -12836,7 +12929,7 @@ const earTriangles=earTrianglesFactory();
         const { layers, counts } = parseOSMElements(data.elements, bounds.centerLat, bounds.centerLon, bounds.radiusM, "square", getSelectedFilters());
         if (!layers.some(l=>l.primitives.length))throw new Error("No features match the selected layers.");
         replaceSceneLayers(layers, filename.toUpperCase(), { diagramTitle: filename.replace(/\.[^.]+$/, "").toUpperCase(), diagramSub: "Imported Overpass OSM", siteRadiusM: Math.round(bounds.radiusM), siteClipShape: "square", geoLat: bounds.centerLat, geoLon: bounds.centerLon, resetTerrain: true });
-        setOsmStatus(`Imported: ${counts.buildings} buildings, ${counts.roads} roads, ${counts.footpaths} paths, ${counts.parking || 0} car parks, ${counts.plazas || 0} plazas, ${counts.green} green spaces, ${counts.beaches || 0} beaches and ${counts.water} water features. ${coverageNote(layers,bounds.radiusM,"square")}`, "ok");
+        setOsmStatus(`Imported: ${counts.buildings} buildings, ${counts.roads} roads, ${counts.rails||0} rail lines, ${counts.footpaths} paths, ${counts.parking || 0} car parks, ${counts.plazas || 0} plazas, ${counts.green} green spaces, ${counts.beaches || 0} beaches and ${counts.water} water features. ${coverageNote(layers,bounds.radiusM,"square")}`, "ok");
         showToast(`Imported Overpass JSON (${counts.buildings} buildings)`); return;
       }
       const features = data.type === "FeatureCollection" ? data.features : (data.type === "Feature" ? [data] : []);
@@ -13127,16 +13220,16 @@ const earTriangles=earTrianglesFactory();
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment|allotment_garden|kitchen_garden|residential_garden",
         "garden:use":"residential|private|domestic|community|allotment|ornamental|vegetable",
         "garden:style":"cottage|flower_garden|landscape|formal|vegetable",
-        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|wet_meadow", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
+        wetland:"marsh|reedbed|swamp|bog|fen|mangrove|saltmarsh|salt_marsh|wet_meadow|reed_bed|marshland", golf: "green|fairway|rough|tee", amenity:"grave_yard", surface:"grass|grassland|turf|lawn|grass_paver|grass_pavers|grass_grid|grass_and_dirt|vegetation|meadow|plants|woodchips|mulch", "surface:material":"grass|turf"
       },
       water: {
         natural:"water|bay|lake|pond|sea|ocean|lagoon|strait", landcover:"water|open_water",
-        water:"sea|ocean|lake|pond|fishpond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
+        water:"sea|ocean|lake|pond|fishpond|waterhole|water_hole|canal_basin|retention_pond|reservoir|lagoon|river|canal|basin|bay|oxbow|moat|ditch|lock|swimming_pool|wastewater|stream|pool|reflecting_pool|stream_pool|harbour|dock|salt_pond|fish_pond|tidal_channel|mill_pond|millpond|marina|artificial_lake|boating_lake|backwater|quarry_lake|estuary|yes",
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
         surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
         "surface:material":"concrete|asphalt|paving_stones|paved"}
     };
@@ -13149,7 +13242,7 @@ const earTriangles=earTrianglesFactory();
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
-      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway)$/.test(t.designation)));
+      const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
       const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
@@ -13186,7 +13279,7 @@ const earTriangles=earTrianglesFactory();
       if(filters.footpaths){
         add('["footway"][!"highway"]',local,["way"]);
         add('["cycleway"][!"highway"]',local,["way"]);
-        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway)$"]'])
+        for(const tag of ['["designation"="public_right_of_way"]["foot"="designated"]','["route"~"^(hiking|walking|foot|mtb|horse)$"]','["sac_scale"]','["trail_visibility"]','["designation"~"^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$"]'])
           add(tag,local,["way"]);
       }
       if(filters.green){

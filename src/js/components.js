@@ -42,9 +42,12 @@
         const end=t=>[cx+t*dx,cy+t*dy];
         const a=end(Math.min(...along)),b=end(Math.max(...along));
         const len=Math.max(...along)-Math.min(...along);
-        const L=len*mm,H=o.rail,[min,max]=seat(poly);
+        const L=len*mm,H=o.rail,[min,bearing]=seat(poly);
+        let max=bearing;
+        for(const old of parts)if(old.grade!=null&&old.grade<ctx.spans[i].grade&&fabMeet(old.shape,[poly]).length)max=Math.max(max,old.bottom+old.thickness);
         const deck=sheet(id+"_Deck",[poly],o.deck,null,"Bridge",max);
         const width=fabArea([poly])*mm/len;
+        deck.grade=ctx.spans[i].grade;deck.transport=ctx.spans[i].layer.kind;
         deck.axis=[point(a),point(b)];parts.push(deck);bridges.push([id,...point(a),...point(b),cadRound(L),cadRound(width),min,max,o.bridgeStyle]);
         if(max<=ctx.foundation||max-min>.01)warnings.push(id+" has uneven or missing bearings. Check abutments.");
         if(o.bridgeStyle==="deck")continue;

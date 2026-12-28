@@ -226,14 +226,28 @@
         const floor=o.foundation-(waterShape?o.depth:0);
         if(floor<o.minimum)warnings.push("Minimum foundation below the recess is thinner than the feature setting.");
       }
+      const seats=hybrid?[...hybridJob.stack,...hybridJob.inserts].sort((a,b)=>b.bottom+b.thickness-a.bottom-a.thickness):[];
       const seat=(poly)=>{
         if(!hybrid&&!dem)return [o.foundation,o.foundation];
         let min=Infinity,max=-Infinity;
+        if(hybrid){
+          // A crest, pocket or an insert can lie entirely between vertices.
+          // Intersect the footprint with the actual assembly, top down.
+          let remaining=[poly];
+          for(const sheet of seats){
+            const contact=fabMeet(remaining,sheet.shape);
+            if(!contact.length||fabArea(contact)*mm*mm<.000001)continue;
+            const level=sheet.bottom+sheet.thickness;
+            max=Math.max(max,level);min=Math.min(min,level);
+            remaining=fabMinus(remaining,sheet.shape);
+            if(!remaining.length)break;
+          }
+          if(!Number.isFinite(max))throw Error("No support below this printed part. Check laser openings and the foundation.");
+          if(fabArea(remaining)*mm*mm>.001)min=0;
+          return [min,max];
+        }
         const sample=([x,y])=>{
-          let h;
-          if(hybrid){
-            const s=hybridJob.stack.findLast(p=>fabInside(p.shape,x,y));h=s?s.bottom+s.thickness:0;
-          }else h=z(sampleTerrainM(x,y));
+          const h=z(sampleTerrainM(x,y));
           min=Math.min(min,h);max=Math.max(max,h);
         };
         for(const ring of poly)for(const q of ring)sample(q);
@@ -304,7 +318,10 @@
           const [low,high]=seat(poly);
           let level=high;
           for(const a of earlier)if(a.grade<grade&&fabMeet([a.poly],[poly]).length)level=Math.max(level,a.top);
-          if(o.tracks!=="omit"&&layer.kind==="rail")level+=o.trackHeight;
+          // Seat a separate deck against its highest bearing. Raising its
+          // underside by the relief would leave unsupported rail bridges.
+          if(o.tracks!=="omit"&&layer.kind==="rail"&&Math.abs(o.deck-o.trackHeight)>.001)
+            warnings.push("Rail and bridge tops use different thicknesses. Check the approach step.");
           out(profile(poly).extrude(o.deck).translate([0,0,level]),"Bridge_"+fabNumber(i),"bridge",{transport:layer.kind,seatRange:[low,high],grade});
           earlier.push({poly,grade,top:level+o.deck});
         }
@@ -441,6 +458,16 @@
     async function printMessage({data}){
       const progress=message=>self.postMessage({message});
       try{
+        if(data.stock){
+          const {key,material}=data.stock;
+          if(!["railStock","terrainStock","buildingStock","bridgeStock","waterStock"].includes(key)||
+            !material.trim()||/[\x00-\x1F]/.test(material))throw Error("Enter a material name.");
+          const opts=job.report.options;
+          opts[key]=material;
+          for(const p of job.parts)if(key===p.role+"Stock"&&!opts.parts?.[p.id]?.material)p.material=material;
+          job.beds=printPack(job.parts,opts).beds;
+          self.postMessage({job:{beds:job.beds,report:printReport(job)}});return;
+        }
         if(data.assign){
           const {id,material}=data.assign;
           const ids=new Set(Array.isArray(id)?id:[id]);
@@ -525,5 +552,5 @@
           layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
         return send({options,site,laser,library:PRINT_LIBRARY},progress);
       }
-      return {run,close,assign:(id,material)=>send({assign:{id,material}},()=>{}),file:(format,id)=>send({format,id},()=>{})};
+      return {run,close,stock:(key,material)=>send({stock:{key,material}},()=>{}),assign:(id,material)=>send({assign:{id,material}},()=>{}),file:(format,id)=>send({format,id},()=>{})};
     }
