@@ -71,15 +71,28 @@
       }
       if (validCount < Math.max(9, Math.floor(heightsM.length * 0.75))) throw new Error("Terrain grid contains too many missing elevation samples.");
       if (validCount !== heightsM.length) {
-        const finite = Array.from(heightsM).filter(Number.isFinite);
-        const fill = finite.sort((a, b) => a - b)[Math.floor(finite.length / 2)];
-        heightsM = Array.from(heightsM, v => Number.isFinite(v) ? v : fill);
+        // Restore isolated holes from bracketing observations only. Never
+        // flatten an edge or large void to the median of the entire site.
+        const source=heightsM;
+        heightsM=Array.from(source,(v,i)=>{
+          if(Number.isFinite(v))return v;
+          const x=i%N,y=Math.floor(i/N),samples=[];
+          for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1]]){
+            if(x<Math.abs(dx)||x+Math.abs(dx)>=N||y<Math.abs(dy)||y+Math.abs(dy)>=N)continue;
+            const d=dy*N+dx,a=source[i-d],b=source[i+d];
+            if(Number.isFinite(a)&&Number.isFinite(b))samples.push((a+b)/2);
+          }
+          if(!samples.length)throw Error("Elevation gap lacks local support. Use another elevation source.");
+          return samples.reduce((a,b)=>a+b,0)/samples.length;
+        });
       }
       if (!Number.isFinite(minM)) { minM = 0; maxM = 0; }
+      state.terrain.interpolatedNodes=N*N-validCount;
       state.terrain.gridSize = N;
       document.getElementById("sel-topo-res").value=String(N);
       state.terrain.heightsM = Array.from(heightsM, v => Math.round(v * 100) / 100);
       document.getElementById("chk-topo-enable").checked = state.terrain.enabled;
+      minM=Math.round(minM*100)/100;maxM=Math.round(maxM*100)/100;
       state.terrain.minM = minM;
       state.terrain.maxM = maxM;
       state.terrain.sourceLabel = sourceLabel;
@@ -170,7 +183,7 @@
       return "";
     }
     function adaptiveDEMSize(radius,region){
-      return region?(radius<=150?41:65):(radius<=150?25:radius<=450?33:radius<=1000?41:65);
+      return region?(radius<=75?41:65):(radius<=150?25:radius<=450?33:radius<=1000?41:65);
     }
     function decodeElevationTIFF(bytes,n,bounds){
       const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
@@ -281,10 +294,12 @@
         const latToY = (la, z) => ((1 - Math.log(Math.tan((la * Math.PI) / 180) + 1 / Math.cos((la * Math.PI) / 180)) / Math.PI) / 2) * (2 ** z);
         const lonToX = (lo, z) => ((lo + 180) / 360) * (2 ** z);
         if(north>85.0511 || south< -85.0511)throw new Error("Outside Mercator elevation coverage");
+        // Include neighbours when a sample straddles a tile edge.
+        const low=u=>Math.floor(u-.5/256),high=u=>Math.floor(u+.5/256);
         let zoom = 14;
-        while(zoom>5 && (Math.floor(lonToX(east,zoom))-Math.floor(lonToX(west,zoom))+1)*(Math.floor(latToY(south,zoom))-Math.floor(latToY(north,zoom))+1)>9)zoom--;
-        const txMin = Math.floor(lonToX(west, zoom)), txMax = Math.floor(lonToX(east, zoom));
-        const tyMin = Math.floor(latToY(north, zoom)), tyMax = Math.floor(latToY(south, zoom));
+        while(zoom>5 && (high(lonToX(east,zoom))-low(lonToX(west,zoom))+1)*(high(latToY(south,zoom))-low(latToY(north,zoom))+1)>9)zoom--;
+        const txMin = low(lonToX(west, zoom)), txMax = high(lonToX(east, zoom));
+        const tyMin = low(latToY(north, zoom)), tyMax = high(latToY(south, zoom));
         const cols = txMax - txMin + 1, rows = tyMax - tyMin + 1;
         if (cols * rows > 9) throw new Error("Too many tiles");
 

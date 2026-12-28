@@ -7,7 +7,7 @@
         classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
         getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
         clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,
-        getOsmRoadWidthM,pointInPoly,getBuildingMetrics,channelWidth,getOsmWaterWidthM,
+        mappedRoadWidth,getOsmRoadWidthM,pointInPoly,getBuildingMetrics,channelWidth,getOsmWaterWidthM,
         buildBufferedWaterwayAreas,canopyDiameter,canopyRing,projectToBoundary,
         boundaryArc,repairSiteRing,isSimpleRing,coastalAreas,coastlineFillConflictsWithLand,
         parseOSMElements

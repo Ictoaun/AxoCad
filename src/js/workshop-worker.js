@@ -61,7 +61,7 @@
           };
           const {siteRadiusM,siteClipShape,geoLat,geoLon,terrain}=state;
           const site=key===signature?null:{siteRadiusM,siteClipShape,geoLat,geoLon,terrain,
-            layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
+            siteEvidence:state.siteEvidence,layers:presentationLayers().filter(l=>l.visible),credits:sourceCredits(state.dataSources),contours:cachedContours};
           worker.postMessage({site,o,packageName,extra});
         });
       }

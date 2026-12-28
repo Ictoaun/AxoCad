@@ -91,7 +91,7 @@
       activeDemRequestId++;
       activeWindRequestId++;
       const t = state.terrain;
-      t.enabled = false; t.heightsM = null; t.minM = 0; t.maxM = 0; t.mode = "none";
+      t.enabled = false; t.interpolatedNodes=0; t.heightsM = null; t.minM = 0; t.maxM = 0; t.mode = "none";
       t.sourceLabel = "No DEM loaded";
       state.analysisOverlay = "none"; state.showFlowPaths = false; state.showWind = false; state.windRoseBins = null;
       state.windDirDeg = 235; state.windSpeedMs = 6;
@@ -137,6 +137,8 @@
     function replaceSceneLayers(newLayers, docName, meta = {}) {
       if(Array.isArray(newLayers))validateLayers(newLayers);
       if(activeFetchCtrl)cancelActiveFetch(true);
+      if(meta.resetTerrain&&state.printSettings)state.printSettings.parts={};
+      state.siteEvidence=meta.siteEvidence||null;
       state.layers = Array.isArray(newLayers) ? newLayers : [];
       state.docName = docName || "UNTITLED"; state.panX = Number.isFinite(meta.panX)?meta.panX:0; state.panY = Number.isFinite(meta.panY)?meta.panY:10;
       if (meta.diagramTitle !== undefined) state.diagramTitle = meta.diagramTitle;
@@ -242,7 +244,7 @@
 
     function loadSampleSite() {
       cancelActiveFetch(true);
-      state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0};state.analysisOverlay="none";state.siteClipShape="square";state.dataSources=[];
+      state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0};state.analysisOverlay="none";state.siteClipShape="square";state.dataSources=[];state.siteEvidence=null;
       state.siteRadiusM = 120; state.geoLat = 57.5867; state.geoLon = -3.8689; state.sunTz = 0; state.explosion = 0;
       const sampleLayers = [
         {

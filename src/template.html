@@ -30,6 +30,9 @@
       </div>
       <div class="studio-body">
         <div id="fab-controls">
+          <label class="col manufacture">Manufacturing method
+            <select id="fab-method"><option value="laser">Laser cutting</option><option value="print">3D printing</option><option value="hybrid">Laser + 3D printing</option></select>
+          </label>
           <section data-stage="model">
             <div class="studio-heading"><h3>Model setup</h3><button id="fab-reset" class="ghost">Reset</button></div>
             <label class="col">Starting point
@@ -106,6 +109,61 @@
         <button id="fab-build">Update preview</button>
         <button id="fab-next" class="primary">Next · Layers →</button>
       </div>
+    </div>
+    <div class="studio" id="print-studio" hidden>
+      <div class="studio-head">
+        <div class="studio-brand"><h2>Fabrication studio</h2></div>
+        <nav class="step-nav" aria-label="Print workflow">
+          <button data-print-step="0"><span>1</span>Model</button><button data-print-step="1"><span>2</span>Parts</button>
+          <button data-print-step="2"><span>3</span>Beds</button><button data-print-step="3"><span>4</span>Export</button>
+        </nav>
+        <button id="print-close" class="ghost">Close ×</button>
+      </div>
+      <div class="studio-body">
+        <div id="print-controls">
+          <label class="col manufacture">Manufacturing method<select id="print-method"><option value="laser">Laser cutting</option><option value="print">3D printing</option><option value="hybrid">Laser + 3D printing</option></select></label>
+          <section data-print-pane="0">
+            <h3>Print setup</h3>
+            <div id="print-hybrid" class="hint">Uses the current laser scale, terrain, water and stock. Building footprints are engraved for placement. Switch to Laser cutting to adjust the stack or specify an acrylic insert.</div>
+            <div class="grid-2" id="print-model"></div>
+            <details class="fold" id="print-tiles"><summary>Tiles &amp; alignment</summary><p class="hint">Keys create matching tabs and sockets along tile edges. Check seams through buildings before producing parts.</p><div class="grid-2"></div></details>
+            <details class="fold" open><summary>Printer &amp; tolerances</summary><p class="hint">Dimensions in mm. Spacing also reserves an edge margin.</p><div class="grid-2" id="print-volume"></div></details>
+            <details class="fold"><summary>Materials by component</summary><div class="grid-2" id="print-materials"></div></details>
+          </section>
+          <section data-print-pane="1" hidden>
+            <h3>Individual parts</h3><p class="hint">Select a part to inspect its mesh and assign its material. Integrated buildings share the terrain material.</p>
+            <input id="print-search" type="search" aria-label="Filter parts" placeholder="Find ID or material">
+            <div id="print-list"></div>
+            <label class="col">Part material<input id="print-material" list="print-stock" maxlength="60"></label>
+            <button id="print-assign">Apply material &amp; repack</button>
+          </section>
+          <section data-print-pane="2" hidden>
+            <h3>Print beds</h3><p class="hint">Parts are grouped by material and placed upright. Check clearances and supports in your slicer.</p>
+            <div id="print-beds"></div>
+          </section>
+          <section data-print-pane="3" hidden>
+            <h3>Export &amp; checks</h3><div id="print-summary"></div>
+            <button id="print-report">Validation report · JSON</button>
+            <label class="chk-row" id="print-review"><input type="checkbox" id="print-accept">I’ve reviewed the warnings</label>
+            <button class="primary" data-print-format="zip">Manufacturing package · ZIP</button>
+            <p class="hint">Includes individual parts, packed 3MF beds, assembly coordinates and credits. Hybrid also includes laser drawings.</p>
+            <button data-print-format="3mf">Site assembly · 3MF</button>
+            <h4 id="print-selected">Selected part</h4>
+            <div class="grid-2"><button data-print-format="stl">STL · mm</button><button data-print-format="obj">OBJ · mm</button></div>
+          </section>
+          <datalist id="print-stock"><option>PLA</option><option>PETG</option><option>Resin</option><option>Clear</option><option>ABS</option></datalist>
+        </div>
+        <div class="studio-canvas">
+          <div id="print-preview">
+            <div class="studio-tools"><div class="view-switch"><button data-pview="assembly">Assembly</button><button data-pview="part">Part</button><button data-pview="bed">Bed</button></div><button id="print-rotate">Rotate 90°</button></div>
+            <div class="studio-figure"><canvas id="print-canvas"></canvas><p id="print-message" role="status"></p></div>
+            <div class="studio-pick"><div class="row"><button id="print-prev" aria-label="Previous">‹</button><select id="print-pick" aria-label="Preview selection"></select><button id="print-next" aria-label="Next">›</button></div>
+              <p class="hint" id="print-caption"></p></div>
+          </div>
+          <div id="print-metrics"></div>
+        </div>
+      </div>
+      <div class="studio-foot"><div id="print-status" role="status"></div><button id="print-build">Build preview</button><button id="print-continue" class="primary">Next · Parts →</button></div>
     </div>
     <dialog id="fab-dialog"><form method="dialog"><button>Close</button></form><div></div></dialog>
   </dialog>
@@ -898,6 +956,8 @@
               <label class="chk-row"><input id="dwg-compat" type="checkbox" checked>Split oversized drawing outlines</label>
               <p class="small-note">Some DWG readers skip large entities. Chains share endpoints. DXF retains closed rings. Cut profiles always stay closed.</p>
             </details>
+            <button id="geo-check" type="button">Geographical quality · JSON</button>
+            <p id="geo-summary" class="small-note" role="status"></p>
             <button id="cad-check" type="button">Check plan &amp; mesh · JSON</button>
           </div>
           <div class="pane" id="format-1" hidden>

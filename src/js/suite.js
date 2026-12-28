@@ -16,7 +16,7 @@
       const session=fabricationSession(),container=el("settings");
       let job=null,signature="",draft,busy=false,serial=0;
       const key=()=>JSON.stringify([state.geoLat,state.geoLon,state.siteRadiusM,state.docName,state.siteClipShape,
-        state.terrain.heightsM,state.terrain.sourceLabel,state.dataSources,cachedContours,presentationLayers().map(l=>[l.kind,l.visible,l.primitives])]);
+        state.terrain.heightsM,state.terrain.sourceLabel,state.dataSources,state.siteEvidence,cachedContours,presentationLayers().map(l=>[l.kind,l.visible,l.primitives])]);
       const controls=[];
       let destination=container;
       function group(title,note="",open=false){
@@ -546,7 +546,16 @@
           downloadBlob(format==="dwg"?await encodeDWG(data):format==="svg"?profileSVG(data,job.span):planDXF(data),file+"_"+data.id+"."+format);
         }catch(e){status.textContent=e.message;}
       };
+      setupPrinting(el("method"),()=>{
+        if(pending.size||busy&&job){status.textContent="Finish the current edits or package first.";return false;}
+        stop();session.close();return true;
+      },()=>{setStep("model");queuePreview();});
       restore(state.fabrication);
+      document.getElementById("geo-check").onclick=()=>{
+        const report=geographicalReport();
+        document.getElementById("geo-summary").textContent=report.summary;
+        downloadBlob(JSON.stringify(report,null,2),sanitizeFilenameBase()+"_Geography.json","application/json");
+      };
       const cadReport=document.getElementById("cad-report");
       document.getElementById("cad-check").onclick=async()=>{
         cadReport.textContent="Checking full-resolution geometry…";await new Promise(r=>setTimeout(r,30));
