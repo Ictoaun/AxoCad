@@ -66,8 +66,18 @@
       const transport=cadTransport(layers,plate);
       const polygons=transport=>layers.map(l=>{
         if(!transport[l.kind])return l;
-        const parts=polygonParts(transport[l.kind]);
-        if(parts.length!==transport[l.kind].length)notes.push("Check tiny or invalid "+l.kind+" components.");
+        // These rings come from the integer profile engine. A tiny valid
+        // opening must never invalidate the entire connected street network.
+        // Check topology on the exact grid used to produce the intersection,
+        // before returning to slab coordinates. Do not fill or omit holes.
+        const parts=[];
+        for(const poly of transport[l.kind]){
+          const grid=poly.map(r=>r.map(([x,y])=>[Math.round(x*profileGrid),Math.round(y*profileGrid)]));
+          const [face]=polygonParts([grid]);
+          if(!face)throw Error("Invalid "+l.kind+" boundary in the master network. Check source geometry before export.");
+          const restore=r=>r.map(([x,y])=>[x/profileGrid,y/profileGrid]);
+          parts.push({points:restore(face.points),holes:face.holes.map(restore)});
+        }
         return {...l,primitives:parts.map(p=>({...p,type:"poly"}))};
       });
       const mapped=polygons(transport);
@@ -133,7 +143,12 @@
         const pts=p.points;
         if(!finite(pts)){counts.invalid++;continue;}
         if(p.layer==="Cut"&&!p.closed)counts.openCuts++;
-        if(p.closed&&!isSimpleRing(pts))counts.selfIntersections++;
+        if(p.closed&&!isSimpleRing(pts)){
+          // A scale-dependent minimum area is not a self-intersection. Verify
+          // small profiles at the actual six-decimal drawing precision.
+          const scaled=pts.map(([x,y])=>[Math.round(x*1e6),Math.round(y*1e6)]);
+          if(!isSimpleRing(scaled))counts.selfIntersections++;
+        }
         if(p.closed&&tolerance){
           const bounds=faceBounds(p),perimeter=pts.reduce((a,q,i)=>a+Math.hypot(q[0]-pts[(i+1)%pts.length][0],q[1]-pts[(i+1)%pts.length][1]),0);
           if(Math.min(bounds[2]-bounds[0],bounds[3]-bounds[1],2*Math.abs(signedPolyArea(pts))/perimeter)<tolerance)counts.smallProfiles++;
