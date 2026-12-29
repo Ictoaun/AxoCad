@@ -1,3 +1,11 @@
+# AxoCad v1.5.3.1 — Mapping accuracy and geometry stability
+
+- Closed missing outer turns at mapped junctions, joined unambiguous vector tile splits, matched deck widths to styled approaches and removed the artificial bridge lift on unconstrained flat drawings. Preserved water beneath decks and added shared-end abutment faces for raised surfaces.
+- Anchored rail marks by map distance. Removed camera-dependent line thinning, screen occupancy filtering and width rounding from road drawing.
+- Enabled worldwide tile checks and regional OS recovery automatically. Added conservative secondary footprint reconciliation, a smaller retry query, indexed polygon clipping for supplementary surfaces and explicit parking, garden and woodland tags. Removed the GB switch.
+- Retained the nine categories after reviewing Hardscape. The separate parking and plaza classifications preserve individual styles, callouts, analysis, exports and saved manufacturing operations.
+- Added a focused Leicester crossing fixture, automatic international recovery checks, geometry and camera controls, plus [evidence and known limitations](docs/MAPPING_1_5_3_1.md). Development review only.
+
 # AxoCad v1.5.3 — Geographical completeness and network geometry
 
 - Added optional OS OpenMap Local building recovery in Great Britain, exact interior checks for shared walls, tile-edge polygon reconstruction and acquisition diagnostics.
