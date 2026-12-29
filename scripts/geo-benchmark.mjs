@@ -22,7 +22,7 @@ try{
        counts:Object.fromEntries(site.layers.map(l=>[l.kind,l.primitives.length])),
        nonSimple:all.filter(p=>p.type==='poly'&&!isSimpleRing(p.points)).length,estimated:all.filter(p=>p.estimatedHeight||p.estimatedWidth).length,
        identified:all.filter(p=>p.sourceRef).length,coveredPct:+(rgba.filter((x,i)=>i%4===3&&x>=128).length*100/(384*384)).toFixed(2)};
-   },{elements:f.elements,lat:f.lat,lon:f.lon,radius:name==='nairn'?680:120});
+   },{elements:f.elements,lat:f.lat,lon:f.lon,radius:name==='nairn'?680:name==='leicester-canal'?f.radius:120});
  }
  results.controls=await page.evaluate(()=>{
    const way=(id,tags,x,w)=>({id,type:"way",tags,geometry:[[x,0],[x+w,0],[x+w,10],[x,10],[x,0]].map(([x,y])=>({lon:x/111320,lat:y/111320}))});

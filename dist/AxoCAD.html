@@ -1167,7 +1167,7 @@
             </div>
             <details class="fold">
               <summary>Rail symbols</summary>
-              <p class="hint">Drawing only. Marks follow each track and have no physical scale. Set colour in Layers.</p>
+              <p class="hint">Spacing follows the track in map metres. Weight and mark length use drawing pixels. Symbols stay out of CAD.</p>
               <div class="col">
                 <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">1.1 px</span></label>
                 <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.1" value="1.1" />
@@ -5581,7 +5581,8 @@ const earTriangles=earTrianglesFactory();
           }
           const path=points.map(([x,y],i)=>{
             const joint=!onDeck&&(i===0||i===points.length-1)?railEnds.get(cadKey([x,y])):undefined;
-            return {...toScreen(x,y,joint??(zAt(x,y)+.1)),z:joint??(zAt(x,y)+.1)};
+            const z=joint??(zAt(x,y)+.1);
+            return {...toScreen(x,y,z),z};
           });
           lines.push(path);
           if(!detailed)continue;
@@ -11282,9 +11283,10 @@ const earTriangles=earTrianglesFactory();
       if(layer==="waterway"&&feature.type===2&&!p.intermittent&&channelTest.test(c))return {waterway:c};
       if(feature.type===3&&["landcover","landuse","transportation","park"].includes(layer)){
         const matches=re=>re.test(c)||re.test(sub);
-        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)&&
-           !/^(underground|multi-storey|rooftop)$/.test(p.parking||sub)&&p.location!=="underground")
+        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)){
+          if([p.parking,p.location,sub].some(s=>/^(underground|multi-storey|rooftop|indoor)$/.test(s)))return null;
           return {amenity:"parking",area:"yes"};
+        }
         if(matches(/^(square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape)$/))
           return {landuse:"plaza",area:"yes"};
         if(layer==="transportation"&&sub==="platform")return {railway:"platform",area:"yes"};
@@ -11409,6 +11411,49 @@ const earTriangles=earTrianglesFactory();
       let next=1;for(const e of out){e.id=next++;for(const m of e.members||[])m.ref=next++;}
       return out;
     }
+    // Tile feeds may supply both a generalised block and the smaller
+    // footprints that cover it. Work in ascending area order within that
+    // source only. A roof or an elevated volume can legitimately overlap.
+    function reconcileTileBuildings(layer,radius){
+      const report={covered:0,trimmed:0,unresolved:0};
+      if(!layer?.primitives.length)return report;
+      const rows=layer.primitives.filter(p=>p.type==="poly"&&!p.minH).map(p=>{
+        const bounds=faceBounds(p),[minX,minY,maxX,maxY]=bounds;
+        return {p,bounds,minX,minY,maxX,maxY,area:waterFaceArea(p)};
+      }).sort((a,b)=>a.area-b.area||b.p.h-a.p.h);
+      const index=makeSiteIndex(rows),changes=new Map();
+      for(const row of rows){
+        const {p,bounds,area}=row;
+        const cuts=(index?.query(...bounds)||rows).filter(q=>q.kept&&q.minX<row.maxX&&q.maxX>row.minX&&q.minY<row.maxY&&q.maxY>row.minY).map(q=>cadFace(q.kept));
+        row.kept=p;
+        if(!cuts.length)continue;
+        try{
+          const rest=polygonEngine.difference([cadFace(p)],cuts);
+          if(!rest.length){row.kept=null;changes.set(p,null);report.covered++;continue;}
+          // Quantised parent and child boundaries can leave tiny strips.
+          // Suppress the coarse outline only with multiple finer footprints,
+          // ≥99% coverage and no residual wide enough to be a distinct wing.
+          const remainder=rest.reduce((s,[points,...holes])=>s+waterFaceArea({points,holes}),0);
+          if(cuts.length>=2&&!p.holes?.length&&remainder<=.01*area&&
+             !rest.some(([points,...holes])=>meaningfulSupplement({points,holes},radius,.05,.4))){
+            row.kept=null;changes.set(p,null);report.covered++;continue;
+          }
+          const pieces=polygonParts(rest);
+          if(pieces.length!==rest.length){report.unresolved++;continue;}
+          const lost=area-pieces.reduce((a,q)=>a+waterFaceArea(q),0),m2=lost*(radius/48)**2;
+          if(m2<=1e-6)continue;
+          // Small quantisation conflicts only. Do not split a disputed
+          // block, cut into a courtyard or infer where a party wall lies.
+          if(pieces.length!==1||lost>area*(m2<2 ? .05 : .03)||m2>4||p.holes?.length||pieces[0].holes.length){
+            report.unresolved++;continue;
+          }
+          row.kept={...p,...pieces[0],tileTrimM2:m2};
+          changes.set(p,row.kept);report.trimmed++;
+        }catch{report.unresolved++;}
+      }
+      if(changes.size)layer.primitives=layer.primitives.map(p=>changes.has(p)?changes.get(p):p).filter(Boolean);
+      return report;
+    }
     function makeVectorResult(tiles,lat,lon,radius,shape){
       if(!tiles?.length)return null;
       const result=parseOSMElements(tilesToElements(tiles),lat,lon,radius,shape,ALL_SITE_FILTERS);
@@ -11417,6 +11462,8 @@ const earTriangles=earTrianglesFactory();
         if(["road","footpath","rail"].includes(l.kind)&&p.type!=="poly")p.estimatedWidth=true;
         if(l.kind==="building")p.estimatedHeight=true;
       }
+      result.tileBuildings=reconcileTileBuildings(result.layers.find(l=>l.kind==="building"),radius);
+      updateFusedCounts(result);
       return result;
     }
     function maskToAreas(mask,size,shape){
@@ -11518,7 +11565,7 @@ const earTriangles=earTrianglesFactory();
             if(!(loss>0&&loss<=original*.03&&m2<=3)||!meaningfulSupplement(q,radius,2,.45)){
               audit.overlaps++;continue;
             }
-            if((p.holes||[]).some((h,i)=>!q.holes.some(r=>h.length===r.length&&h.every(a=>r.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-7))))){
+            if((p.holes||[]).some(h=>!q.holes.some(r=>h.length===r.length&&h.every(a=>r.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-7))))){
               audit.overlaps++;continue;
             }
             Object.assign(next,q,{boundaryTrimM2:m2});audit.trimmed++;audit.trimmedM2+=m2;
@@ -11665,7 +11712,7 @@ const earTriangles=earTrianglesFactory();
             parts=subtractProfiles(parts,routes.filter(b=>boundsMeet(b.bounds,bounds)).map(b=>b.rings));
             for(const [points,...holes] of parts){
               const p={points,holes};
-              if(!meaningfulSupplement(p,radius,kind==="parking"?2:5,kind==="green"?.45:.6)||
+              if(!meaningfulSupplement(p,radius,kind==="parking"?2:5,kind==="green" ? .45 : .6)||
                  ![points,...holes].every(isSimpleRing)){rejected++;continue;}
               additions.push({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],
                 generalized:true,estimatedCover:true,...(kind==="green"?{fill:"#9ab88e"}:{})});
@@ -13687,7 +13734,8 @@ const earTriangles=earTrianglesFactory();
       }
       for(const [key,values] of grouped){
         const material=key.startsWith("surface");
-        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:["natural","landcover","landuse","water"].includes(key)?wide:context);
+        if(light&&material)continue;
+        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:light?context:["natural","landcover","landuse","water"].includes(key)?wide:context);
       }
       return '[out:json][timeout:'+(light?55:40)+'];\n(\n'+(clauses.join("\n")||'node(0);')+'\n);\nout geom;';
     }
@@ -13750,6 +13798,7 @@ const earTriangles=earTrianglesFactory();
         let sourceDate=fresh?cached.sourceDate:null;
         let elements=fresh?cached.elements:null,src=fresh?(cached.source||"OSM")+" (cached)":"",lastErr="No complete OSM response";
         // Bound total detailed-vector retrieval. A healthy regional source is tried first.
+        let reduced=false;
         for(const light of [false,true]){
           if(elements||!current())break;
           const q=buildOverpassQuery(lat,lon,reqR,queryFilters,light);
@@ -13758,7 +13807,7 @@ const earTriangles=earTrianglesFactory();
             const left=85000-(performance.now()-start);if(left<3500)break;
             const t0=performance.now();
             try{
-              const timeout=Math.min(left,light?35000:reqR>1000?42000:25000);
+              const timeout=Math.min(left,light&&tileState?.length?9000:light?35000:reqR>1000?42000:25000);
               const res=await fetchWithTimeout(m.url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q),signal},timeout);
               if(!res.ok)throw Error("HTTP "+res.status);
               const txt=await res.text();
@@ -13769,19 +13818,20 @@ const earTriangles=earTrianglesFactory();
               if(/runtime error|timed?\s*out|timeout|out of memory|query run out|rate limit|too many requests|incomplete result/i.test(remark))throw Error("Incomplete response: "+remark);
               if(!current())return;
               if(parsed.elements.length&&parsed.elements.every(e=>!e?.geometry?.length&&!e?.members?.length&&e?.type!=="node"))throw Error("Missing geometry");
-              if(!parsed.elements.length&&!light)throw Error("Empty primary response with tile evidence");
+              if(!parsed.elements.length&&!light)throw Error("No detailed features returned");
               sourceDate=parsed.osm3s?.timestamp_osm_base||null;
-              elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
+              reduced=light;elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
             }catch(error){lastErr=error.message||"Network error";failedProviders.push({name:m.name,error:lastErr.slice(0,160)});diag.push("["+m.name+"] "+lastErr);if(!current())return;}
             // If detailed search has been unsuccessful for a reasonable time and
             // a complete tile backup is already ready, use it rather than waiting minutes.
             if(tileState?.length&&performance.now()-start>42000)break;
           }
-          if(elements||(tileState?.length&&performance.now()-start>42000)||performance.now()-start>82000)break;
+          if(elements||performance.now()-start>82000||light)break;
         }
         if(!current())return;
         setFetchingUI(true,"Preparing mapped features…");
         let result=null,vector=null,note=[],usedDetailed=elements!==null;
+        if(reduced)note.push("Reduced detailed query used. Surface-only tags and distant area boundaries may be incomplete.");
         // Overlap detailed geometry with vector and land-cover retrieval. Only
         // commit a complete, validated result to keep exports atomic on cancel.
         const detailed=usedDetailed?prepareSiteGeometry([elements,lat,lon,reqR,shape,queryFilters],signal,(done,total)=>{
@@ -13805,13 +13855,20 @@ const earTriangles=earTrianglesFactory();
         if(vector&&detailedHasFeatures&&filters.buildings&&vectorCounts.building>20&&vectorCounts.building>2*detailedCounts.building)
           note.push("Detailed source has fewer than half as many building pieces as the vector tiles. Check missing blocks or differences in granularity.");
         if(vector){
+          vectorAudit.tileBuildings=vector.tileBuildings;
+          if(vector.tileBuildings?.unresolved)note.push(vector.tileBuildings.unresolved+" ambiguous building overlaps in backup tiles. Check generalised footprints.");
           if(!detailedHasFeatures){
             // Use the vector backup as mapped geometry when no detailed source is usable.
             result=vector;
             note.push("Generalized OpenFreeMap vector backup used; measurements may be approximate.");
           }else{
-            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit,true);
-            note.push(n?n+" supplementary map areas or features from OpenFreeMap.":"OpenFreeMap cross-check found no additional confident shapes.");
+            try{
+              const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit,true);
+              if(n)note.push(n+" supplementary features from OpenFreeMap.");
+            }catch(e){
+              vectorAudit.error=String(e.message).slice(0,150);
+              note.push("Incomplete tile comparison. Detailed features retained.");
+            }
           }
           diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
         }else diag.push("OpenFreeMap vector backup unavailable.");
@@ -13837,8 +13894,10 @@ const earTriangles=earTrianglesFactory();
           }
         }
         if(vector&&detailedHasFeatures){
-          const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
-          if(n)note.push(n+" vector surface fragments recovered.");
+          try{
+            const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
+            if(n)note.push(n+" vector surface fragments recovered.");
+          }catch(e){vectorAudit.surfaceError=String(e.message).slice(0,150);}
           if(vectorAudit.surfaceError)note.push("Some supplementary surfaces could not be verified. Detailed coverage retained.");
         }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
@@ -13866,7 +13925,7 @@ const earTriangles=earTrianglesFactory();
         if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
-        if(!fresh&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
+        if(!fresh&&!reduced&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
           osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileAudit.failed?.length?null:tileData,tileAudit,raster,source:src,sourceDate});
         }
@@ -13874,7 +13933,7 @@ const earTriangles=earTrianglesFactory();
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
-            detailed:!!detailedHasFeatures,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
+            detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
               buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
@@ -13912,7 +13971,7 @@ const earTriangles=earTrianglesFactory();
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
           if(p.generalized&&!p.estimatedCover)r.supplementary++;
-          if(p.boundaryTrimM2)r.boundaryTrims++;
+          if(p.boundaryTrimM2||p.tileTrimM2)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;

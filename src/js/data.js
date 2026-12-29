@@ -167,7 +167,8 @@
       }
       for(const [key,values] of grouped){
         const material=key.startsWith("surface");
-        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:["natural","landcover","landuse","water"].includes(key)?wide:context);
+        if(light&&material)continue;
+        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:light?context:["natural","landcover","landuse","water"].includes(key)?wide:context);
       }
       return '[out:json][timeout:'+(light?55:40)+'];\n(\n'+(clauses.join("\n")||'node(0);')+'\n);\nout geom;';
     }
@@ -230,6 +231,7 @@
         let sourceDate=fresh?cached.sourceDate:null;
         let elements=fresh?cached.elements:null,src=fresh?(cached.source||"OSM")+" (cached)":"",lastErr="No complete OSM response";
         // Bound total detailed-vector retrieval. A healthy regional source is tried first.
+        let reduced=false;
         for(const light of [false,true]){
           if(elements||!current())break;
           const q=buildOverpassQuery(lat,lon,reqR,queryFilters,light);
@@ -238,7 +240,7 @@
             const left=85000-(performance.now()-start);if(left<3500)break;
             const t0=performance.now();
             try{
-              const timeout=Math.min(left,light?35000:reqR>1000?42000:25000);
+              const timeout=Math.min(left,light&&tileState?.length?9000:light?35000:reqR>1000?42000:25000);
               const res=await fetchWithTimeout(m.url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:"data="+encodeURIComponent(q),signal},timeout);
               if(!res.ok)throw Error("HTTP "+res.status);
               const txt=await res.text();
@@ -249,19 +251,20 @@
               if(/runtime error|timed?\s*out|timeout|out of memory|query run out|rate limit|too many requests|incomplete result/i.test(remark))throw Error("Incomplete response: "+remark);
               if(!current())return;
               if(parsed.elements.length&&parsed.elements.every(e=>!e?.geometry?.length&&!e?.members?.length&&e?.type!=="node"))throw Error("Missing geometry");
-              if(!parsed.elements.length&&!light)throw Error("Empty primary response with tile evidence");
+              if(!parsed.elements.length&&!light)throw Error("No detailed features returned");
               sourceDate=parsed.osm3s?.timestamp_osm_base||null;
-              elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
+              reduced=light;elements=parsed.elements;src=m.name;diag.push("["+m.name+"] "+elements.length+" elements ("+Math.round(performance.now()-t0)+"ms)");break;
             }catch(error){lastErr=error.message||"Network error";failedProviders.push({name:m.name,error:lastErr.slice(0,160)});diag.push("["+m.name+"] "+lastErr);if(!current())return;}
             // If detailed search has been unsuccessful for a reasonable time and
             // a complete tile backup is already ready, use it rather than waiting minutes.
             if(tileState?.length&&performance.now()-start>42000)break;
           }
-          if(elements||(tileState?.length&&performance.now()-start>42000)||performance.now()-start>82000)break;
+          if(elements||performance.now()-start>82000||light)break;
         }
         if(!current())return;
         setFetchingUI(true,"Preparing mapped features…");
         let result=null,vector=null,note=[],usedDetailed=elements!==null;
+        if(reduced)note.push("Reduced detailed query used. Surface-only tags and distant area boundaries may be incomplete.");
         // Overlap detailed geometry with vector and land-cover retrieval. Only
         // commit a complete, validated result to keep exports atomic on cancel.
         const detailed=usedDetailed?prepareSiteGeometry([elements,lat,lon,reqR,shape,queryFilters],signal,(done,total)=>{
@@ -285,13 +288,20 @@
         if(vector&&detailedHasFeatures&&filters.buildings&&vectorCounts.building>20&&vectorCounts.building>2*detailedCounts.building)
           note.push("Detailed source has fewer than half as many building pieces as the vector tiles. Check missing blocks or differences in granularity.");
         if(vector){
+          vectorAudit.tileBuildings=vector.tileBuildings;
+          if(vector.tileBuildings?.unresolved)note.push(vector.tileBuildings.unresolved+" ambiguous building overlaps in backup tiles. Check generalised footprints.");
           if(!detailedHasFeatures){
             // Use the vector backup as mapped geometry when no detailed source is usable.
             result=vector;
             note.push("Generalized OpenFreeMap vector backup used; measurements may be approximate.");
           }else{
-            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit,true);
-            note.push(n?n+" supplementary map areas or features from OpenFreeMap.":"OpenFreeMap cross-check found no additional confident shapes.");
+            try{
+              const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit,true);
+              if(n)note.push(n+" supplementary features from OpenFreeMap.");
+            }catch(e){
+              vectorAudit.error=String(e.message).slice(0,150);
+              note.push("Incomplete tile comparison. Detailed features retained.");
+            }
           }
           diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
         }else diag.push("OpenFreeMap vector backup unavailable.");
@@ -317,8 +327,10 @@
           }
         }
         if(vector&&detailedHasFeatures){
-          const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
-          if(n)note.push(n+" vector surface fragments recovered.");
+          try{
+            const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
+            if(n)note.push(n+" vector surface fragments recovered.");
+          }catch(e){vectorAudit.surfaceError=String(e.message).slice(0,150);}
           if(vectorAudit.surfaceError)note.push("Some supplementary surfaces could not be verified. Detailed coverage retained.");
         }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
@@ -346,7 +358,7 @@
         if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
-        if(!fresh&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
+        if(!fresh&&!reduced&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
           osmCache.set(cacheKey,{time:Date.now(),elements,tiles:tileAudit.failed?.length?null:tileData,tileAudit,raster,source:src,sourceDate});
         }
@@ -354,7 +366,7 @@
         const sourceIds=getSceneSourceIds(layers);
         setFetchingUI(false);activeFetchCtrl=null;
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
-            detailed:!!detailedHasFeatures,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
+            detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
               buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
@@ -392,7 +404,7 @@
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
           if(p.generalized&&!p.estimatedCover)r.supplementary++;
-          if(p.boundaryTrimM2)r.boundaryTrims++;
+          if(p.boundaryTrimM2||p.tileTrimM2)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;

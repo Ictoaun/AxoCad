@@ -50,5 +50,25 @@ export async function stabilityChecks(page,out){
     });
   });
   for(const values of camera)assert.deepEqual(values,[3,9,15,21,27,33,39,45]);
-  return {...r,camera};
+  const surfaces=await page.evaluate(()=>{
+    const layer=(kind,primitives=[])=>({kind,primitives});
+    const box=(x,y,w,h)=>({type:'poly',points:[[x,y],[x+w,y],[x+w,y+h],[x,y+h]]});
+    const items=['green','plaza','parking','water','building','road','footpath','rail','beach'];
+    const q={counts:{},layers:items.map(k=>layer(k))};
+    const target=k=>q.layers.find(l=>l.kind===k);
+    const s=48/2500;
+    const candidate=(x,y,w,h)=>box(s*x,s*y,s*w,s*h);
+    const v={layers:[layer('parking',[candidate(0,0,2.4,5)]),layer('plaza',[candidate(0,0,10,5)]),
+      layer('green',[candidate(25,0,1.5,30)])]};
+    target('building').primitives=[candidate(4,1,3,3)];
+    const audit={};
+    supplementVectorAreas(q,v,2500,'square',ALL_SITE_FILTERS,audit);
+    const area=k=>target(k).primitives.reduce((a,p)=>a+waterFaceArea(p),0)/s**2;
+    const ring=Array.from({length:33},(_,i)=>[12*Math.cos(i*Math.PI/16),12*Math.sin(i*Math.PI/16)]);
+    const loop=cadTransport([layer("road",[{type:"polyline",points:ring,widthM:3},{type:"polyline",points:[[12,0],[40,0]],widthM:5}])],cadSitePlate(),1,false,1).road;
+    return {m2:['parking','plaza','green'].map(k=>Math.round(100*area(k))/100),
+      roundabout:loop.length===1&&loop[0].length===2&&!fabInside(loop,0,0)&&fabInside(loop,12,0)};
+  });
+  assert.deepEqual(surfaces,{m2:[12,29,45],roundabout:true});
+  return {...r,camera,surfaces};
 }

@@ -400,7 +400,8 @@
           }
           const path=points.map(([x,y],i)=>{
             const joint=!onDeck&&(i===0||i===points.length-1)?railEnds.get(cadKey([x,y])):undefined;
-            return {...toScreen(x,y,joint??(zAt(x,y)+.1)),z:joint??(zAt(x,y)+.1)};
+            const z=joint??(zAt(x,y)+.1);
+            return {...toScreen(x,y,z),z};
           });
           lines.push(path);
           if(!detailed)continue;

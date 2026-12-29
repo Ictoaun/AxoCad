@@ -117,3 +117,12 @@ test('mapped material vocabularies cover secondary tags and reject unsupported z
  assert.ok(c.classifySite(tile('landuse',{class:'forecourt'})).isPlaza);
  assert.equal(tile('landuse',{class:'parking',subclass:'underground'}),null);
 });
+
+test('tile fallback keeps separate adjoining houses, courtyard holes and raised volumes',()=>{
+  const c=app(),r=(x,w)=>[[x,0],[x+w,0],[x+w,9],[x,9]],b=(id,x,w)=>({type:'poly',id,points:r(x,w)});
+  const q={primitives:[b('block',0,10),b('house A',0,5),b('house B',5,5),
+    {...b('overhead',0,10),minH:1},{...b('yard',12,10),holes:[[[13,1],[13,4],[16,4],[16,1]]]}]};
+  assert.equal(c.reconcileTileBuildings(q,48).covered,1);
+  assert.equal(q.primitives.map(p=>p.id).join('|'),'house A|house B|overhead|yard');
+  assert.equal(q.primitives.at(-1).holes.length,1);
+});

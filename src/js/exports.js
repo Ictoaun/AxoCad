@@ -828,9 +828,10 @@
       if(layer==="waterway"&&feature.type===2&&!p.intermittent&&channelTest.test(c))return {waterway:c};
       if(feature.type===3&&["landcover","landuse","transportation","park"].includes(layer)){
         const matches=re=>re.test(c)||re.test(sub);
-        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)&&
-           !/^(underground|multi-storey|rooftop)$/.test(p.parking||sub)&&p.location!=="underground")
+        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)){
+          if([p.parking,p.location,sub].some(s=>/^(underground|multi-storey|rooftop|indoor)$/.test(s)))return null;
           return {amenity:"parking",area:"yes"};
+        }
         if(matches(/^(square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape)$/))
           return {landuse:"plaza",area:"yes"};
         if(layer==="transportation"&&sub==="platform")return {railway:"platform",area:"yes"};
@@ -955,6 +956,49 @@
       let next=1;for(const e of out){e.id=next++;for(const m of e.members||[])m.ref=next++;}
       return out;
     }
+    // Tile feeds may supply both a generalised block and the smaller
+    // footprints that cover it. Work in ascending area order within that
+    // source only. A roof or an elevated volume can legitimately overlap.
+    function reconcileTileBuildings(layer,radius){
+      const report={covered:0,trimmed:0,unresolved:0};
+      if(!layer?.primitives.length)return report;
+      const rows=layer.primitives.filter(p=>p.type==="poly"&&!p.minH).map(p=>{
+        const bounds=faceBounds(p),[minX,minY,maxX,maxY]=bounds;
+        return {p,bounds,minX,minY,maxX,maxY,area:waterFaceArea(p)};
+      }).sort((a,b)=>a.area-b.area||b.p.h-a.p.h);
+      const index=makeSiteIndex(rows),changes=new Map();
+      for(const row of rows){
+        const {p,bounds,area}=row;
+        const cuts=(index?.query(...bounds)||rows).filter(q=>q.kept&&q.minX<row.maxX&&q.maxX>row.minX&&q.minY<row.maxY&&q.maxY>row.minY).map(q=>cadFace(q.kept));
+        row.kept=p;
+        if(!cuts.length)continue;
+        try{
+          const rest=polygonEngine.difference([cadFace(p)],cuts);
+          if(!rest.length){row.kept=null;changes.set(p,null);report.covered++;continue;}
+          // Quantised parent and child boundaries can leave tiny strips.
+          // Suppress the coarse outline only with multiple finer footprints,
+          // ≥99% coverage and no residual wide enough to be a distinct wing.
+          const remainder=rest.reduce((s,[points,...holes])=>s+waterFaceArea({points,holes}),0);
+          if(cuts.length>=2&&!p.holes?.length&&remainder<=.01*area&&
+             !rest.some(([points,...holes])=>meaningfulSupplement({points,holes},radius,.05,.4))){
+            row.kept=null;changes.set(p,null);report.covered++;continue;
+          }
+          const pieces=polygonParts(rest);
+          if(pieces.length!==rest.length){report.unresolved++;continue;}
+          const lost=area-pieces.reduce((a,q)=>a+waterFaceArea(q),0),m2=lost*(radius/48)**2;
+          if(m2<=1e-6)continue;
+          // Small quantisation conflicts only. Do not split a disputed
+          // block, cut into a courtyard or infer where a party wall lies.
+          if(pieces.length!==1||lost>area*(m2<2 ? .05 : .03)||m2>4||p.holes?.length||pieces[0].holes.length){
+            report.unresolved++;continue;
+          }
+          row.kept={...p,...pieces[0],tileTrimM2:m2};
+          changes.set(p,row.kept);report.trimmed++;
+        }catch{report.unresolved++;}
+      }
+      if(changes.size)layer.primitives=layer.primitives.map(p=>changes.has(p)?changes.get(p):p).filter(Boolean);
+      return report;
+    }
     function makeVectorResult(tiles,lat,lon,radius,shape){
       if(!tiles?.length)return null;
       const result=parseOSMElements(tilesToElements(tiles),lat,lon,radius,shape,ALL_SITE_FILTERS);
@@ -963,6 +1007,8 @@
         if(["road","footpath","rail"].includes(l.kind)&&p.type!=="poly")p.estimatedWidth=true;
         if(l.kind==="building")p.estimatedHeight=true;
       }
+      result.tileBuildings=reconcileTileBuildings(result.layers.find(l=>l.kind==="building"),radius);
+      updateFusedCounts(result);
       return result;
     }
     function maskToAreas(mask,size,shape){
@@ -1064,7 +1110,7 @@
             if(!(loss>0&&loss<=original*.03&&m2<=3)||!meaningfulSupplement(q,radius,2,.45)){
               audit.overlaps++;continue;
             }
-            if((p.holes||[]).some((h,i)=>!q.holes.some(r=>h.length===r.length&&h.every(a=>r.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-7))))){
+            if((p.holes||[]).some(h=>!q.holes.some(r=>h.length===r.length&&h.every(a=>r.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-7))))){
               audit.overlaps++;continue;
             }
             Object.assign(next,q,{boundaryTrimM2:m2});audit.trimmed++;audit.trimmedM2+=m2;
@@ -1211,7 +1257,7 @@
             parts=subtractProfiles(parts,routes.filter(b=>boundsMeet(b.bounds,bounds)).map(b=>b.rings));
             for(const [points,...holes] of parts){
               const p={points,holes};
-              if(!meaningfulSupplement(p,radius,kind==="parking"?2:5,kind==="green"?.45:.6)||
+              if(!meaningfulSupplement(p,radius,kind==="parking"?2:5,kind==="green" ? .45 : .6)||
                  ![points,...holes].every(isSimpleRing)){rejected++;continue;}
               additions.push({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],
                 generalized:true,estimatedCover:true,...(kind==="green"?{fill:"#9ab88e"}:{})});
