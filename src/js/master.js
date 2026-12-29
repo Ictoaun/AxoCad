@@ -8,8 +8,8 @@
     const cadFace=p=>[p.points,...(p.holes||[])];
     // Assemble metric strips. Only the uncovered outside sector belongs to
     // a bend. A whole joint disc adds material behind a narrow continuation.
-    function cadTransport(layers,plate,widthScale=1,groundOnly=false){
-      const result={},mps=getMetersPerSlab();
+    function cadTransport(layers,plate,widthScale=1,groundOnly=false,mps=getMetersPerSlab()){
+      const result={};
       for(const kind of ["road","footpath","rail"]){
         const shapes=[],ends=new Map(),strips=[],through=new Set();
         for(const l of layers)if(l.kind===kind)for(const p of l.primitives){

@@ -28,8 +28,6 @@
     }
     function switchBasemap(key) { if (!pickerMap || typeof L === "undefined") return; if (pickerTileLayer) pickerMap.removeLayer(pickerTileLayer); pickerTileLayer = L.tileLayer(BASEMAPS[key] || BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap); }
     function syncMapPicker() {
-      const gb=document.getElementById("gb-coverage");
-      if(gb)gb.hidden=!gbFrame(+document.getElementById("osm-lat").value,+document.getElementById("osm-lon").value,500)||!document.getElementById("flt-buildings").checked;
       if (!pickerMap) return;
       const lat = +document.getElementById("osm-lat").value, lon = +document.getElementById("osm-lon").value, rad = +document.getElementById("osm-radius").value || 500, shape = document.getElementById("osm-shape").value || "square";
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
@@ -80,9 +78,9 @@
     // Query and import use the same vocabulary. Linear features take precedence over materials.
     const coverRules = {
       green: {
-        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|market_garden|plant_nursery_field|agroforestry|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
+        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|market_garden|plant_nursery_field|agroforestry|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards|community_garden|allotment_garden|grassland_with_trees|grass_bank|coppice|silviculture|forest_plantation|fruit_trees|tree_farm|wildflower_meadow",
         natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
-        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|tree_rows|hedgerow|tree_group|orchards|deciduous_forest|evergreen_forest|grassland_with_trees",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|tree_rows|hedgerow|tree_group|orchards|deciduous_forest|evergreen_forest|grassland_with_trees|flower_bed|grass_strip|hedges|hedgerows|shrubbery|tree_row|broadleaf|conifer|tree_plantation|coppice|wildflowers|crops_and_grass|grass_and_shrubs|pastureland|kitchen_garden|community_garden",
         leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
         garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment|allotment_garden|kitchen_garden|residential_garden",
@@ -96,9 +94,9 @@
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
-        surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
+      parking:{amenity:"parking|parking_space|motorcycle_parking|car_parking",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+        surface:"asphalt|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
         "surface:material":"concrete|asphalt|paving_stones|paved"}
     };
     const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
@@ -111,7 +109,7 @@
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
-      const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
+      const isParking = !/^(underground|rooftop|indoor)$/.test(t.location||"")&&t.indoor!=="yes"&& !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && (matchesCover(t,"parking")||highwayClass==="parking"&&isAreaHighway) && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
       const isBeach = !highwayClass && !isParking && matchesCover(t,"beaches");
@@ -140,6 +138,7 @@
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
       }
+      if(filters.parking)add('["area:highway"="parking"]');
       if(filters.plazas||filters.footpaths)add('["railway"="platform"]');
       if(filters.roads||filters.footpaths||filters.plazas){
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
@@ -215,7 +214,14 @@
       const cached=osmCache.get(cacheKey),fresh=cached&&Date.now()-cached.time<300000;
       const diag=[],tileAudit=fresh&&cached.tiles?cached.tileAudit||{}:{},vectorAudit={},osAudit=[],failedProviders=[];
       let tileState=null,coverState=null;
-      const frame=filters.buildings&&document.getElementById("gb-buildings")?.checked&&gbFrame(lat,lon,reqR);
+      const frame=filters.buildings&&gbFrame(lat,lon,reqR);
+      // Overlap the first regional request with the worldwide sources, but
+      // never decompress multiple large OS members in parallel.
+      const regional=async area=>{
+        try{return {data:await loadBritishArea(frame,area,signal)};}
+        catch(error){return {error};}
+      };
+      const firstArea=frame&&regional(frame.areas[0]);
       const tiles=(fresh&&cached.tiles?Promise.resolve(cached.tiles):readVectorTiles(lat,lon,reqR,signal,tileAudit)).then(v=>(tileState=v,v)).catch(()=>null);
       const cover=(filters.green||filters.water?fresh&&cached.raster?Promise.resolve(cached.raster):readFusedCover(lat,lon,reqR,signal):Promise.resolve(null)).then(v=>(coverState=v,v)).catch(()=>null);
       const start=performance.now();
@@ -284,7 +290,7 @@
             result=vector;
             note.push("Generalized OpenFreeMap vector backup used; measurements may be approximate.");
           }else{
-            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit);
+            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit,true);
             note.push(n?n+" supplementary map areas or features from OpenFreeMap.":"OpenFreeMap cross-check found no additional confident shapes.");
           }
           diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
@@ -297,17 +303,23 @@
             const audit={area};osAudit.push(audit);
             setFetchingUI(true,"Checking OS OpenMap Local · "+area+"…");
             try{
-              const data=await loadBritishArea(frame,area,signal);
+              const {data,error}=await (area===frame.areas[0]?firstArea:regional(area));
+              if(error)throw error;
               if(!current())return;
               const backup=britishCandidates(frame,data.records,area,data.edition,reqR,shape);
               const n=supplementMissingBuildings(result,backup,reqR,audit);
-              Object.assign(audit,{bytes:data.size,edition:data.edition,rejected:backup.rejected});
+              Object.assign(audit,{bytes:data.cached?0:data.size,cached:!!data.cached,edition:data.edition,rejected:backup.rejected});
               note.push("OS "+area+" · "+n+" supplementary building outlines. Generalised blocks, approximate alignment.");
             }catch(e){
               if(!current())return;
               audit.error=e.message;note.push("OS "+area+" unavailable. Existing sources retained.");diag.push("OS "+area+" · "+e.message);
             }
           }
+        }
+        if(vector&&detailedHasFeatures){
+          const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
+          if(n)note.push(n+" vector surface fragments recovered.");
+          if(vectorAudit.surfaceError)note.push("Some supplementary surfaces could not be verified. Detailed coverage retained.");
         }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
         else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
@@ -346,7 +358,7 @@
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
               buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
-            buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
+            buildingRecovery:{automatic:true,vector:vectorAudit,osOpenMapLocal:osAudit},
             warnings:note.slice(),
             duplicates:counts.duplicates||0,repaired:counts.repairedAreas||0,partRepairs:counts.partRepairs||0,
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
@@ -367,7 +379,7 @@
       const layers=state.layers,scope=state.siteEvidence,t=state.terrain;
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
-          supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
+          supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,boundaryTrims:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
@@ -380,6 +392,7 @@
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
           if(p.generalized&&!p.estimatedCover)r.supplementary++;
+          if(p.boundaryTrimM2)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;

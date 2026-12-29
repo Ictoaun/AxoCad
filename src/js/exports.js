@@ -747,7 +747,7 @@
         if(f!==3||w!==2)return;
         let name="",extent=4096,features=[],keys=[],vals=[];
         parse(...r,(f,w,x)=>{if(f===1&&w===2)name=str(x);else if(f===2&&w===2)features.push(x);else if(f===3&&w===2)keys.push(str(x));else if(f===4&&w===2)vals.push(val(x));else if(f===5&&w===0)extent=x;});
-        if(!["building","water","waterway","landcover","landuse","transportation"].includes(name)||extent<1||extent>65536)return;
+        if(!["building","water","waterway","landcover","landuse","transportation","park"].includes(name)||extent<1||extent>65536)return;
         const decoded=[];
         for(const f of features){
           let id=null,type=0,tags=[],g=[];
@@ -826,11 +826,22 @@
       }
       if(layer==="water"&&feature.type===3)return {natural:"water",water:c||"water",area:"yes"};
       if(layer==="waterway"&&feature.type===2&&!p.intermittent&&channelTest.test(c))return {waterway:c};
+      if(feature.type===3&&["landcover","landuse","transportation","park"].includes(layer)){
+        const matches=re=>re.test(c)||re.test(sub);
+        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)&&
+           !/^(underground|multi-storey|rooftop)$/.test(p.parking||sub)&&p.location!=="underground")
+          return {amenity:"parking",area:"yes"};
+        if(matches(/^(square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape)$/))
+          return {landuse:"plaza",area:"yes"};
+        if(layer==="transportation"&&sub==="platform")return {railway:"platform",area:"yes"};
+        if(layer==="park")return matches(/^(park|garden|recreation_ground)$/)?{leisure:sub==="garden"?"garden":"park",area:"yes"}:null;
+      }
       if((layer==="landcover"||layer==="landuse")&&feature.type===3){
         const v=sub||c;
         if(/^(sand|beach|shingle)$/.test(v))return {natural:"beach",area:"yes"};
-        if(/^(parking|car_park)$/.test(c))return {amenity:"parking",area:"yes"};
-        if(/^(square|plaza|hardstanding|paved|courtyard)$/.test(c))return {landuse:"plaza",area:"yes"};
+        if(/^(park|garden|recreation_ground|common|dog_park)$/.test(v))return {leisure:v,area:"yes"};
+        if(/^(cemetery|allotments|plant_nursery|village_green|pasture|grass_verge|field|paddock)$/.test(v))return {landuse:v,area:"yes"};
+        if(/^(shrubbery|tree_cover|grass_and_trees|tree_canopy|hedgerow|coppice|plantation)$/.test(v))return {landcover:v,area:"yes"};
         if(/^(wood|forest|woodland|grass|grassland|meadow|farmland|farm|orchard|vineyard|scrub|heath|wetland|marsh|allotments|plant_nursery|recreation_ground|village_green|garden|park|cemetery|crop|cropland|shrub|tree|trees|moss|herbaceous)$/.test(v)||/^(wood|grass|farmland|wetland)$/.test(c))return {landcover:/^(wood|grass|farmland|wetland)$/.test(c)?c:v,area:"yes"};
       }
       if(layer==="transportation"){
@@ -915,7 +926,7 @@
                 // Recover the actual source footprint as separate faces before
                 // converting to WGS84, rather than closing a false chord.
                 const touchesEdge=h=>h.some(([x,y])=>Math.min(x,y,extent-x,extent-y)<1e-5);
-                if((layer.name==="water"||layer.name==="building")&&(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h)))){
+                if(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h))){
                   if(!isSimpleRing(group.outer))continue;
                   const validHoles=group.holes.filter(h=>isSimpleRing(h)&&pointInPoly(...h[0],group.outer));
                   for(const face of clipFaces(group.outer,validHoles,clip,true))emit(face.points,face.holes);
@@ -981,10 +992,11 @@
       }
     }
     // Shared edges are legal. Compare interiors in site coordinates, never
-    // inflated mask pixels. Retain the preferred footprint on any real overlap.
+    // inflated mask pixels. Never move a preferred footprint. A small edge
+    // conflict may be trimmed from a secondary outline, never split into plots.
     function supplementMissingBuildings(primary,vector,radius,audit={}){
       const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
-      Object.assign(audit,{candidates:back?.primitives.length||0,accepted:0,overlaps:0,obstacles:0,invalid:0});
+      Object.assign(audit,{candidates:back?.primitives.length||0,accepted:0,overlaps:0,obstacles:0,invalid:0,trimmed:0,trimmedM2:0});
       if(!layer||!back?.primitives.length)return 0;
       const grid=new Map(),bin=x=>Math.floor((x+48)/3);
       function bounds(p){
@@ -1001,14 +1013,18 @@
       }
       for(const l of primary.layers)if(["building","water","road","footpath","rail"].includes(l.kind))
         for(const p of l.primitives)if(!p.bridge&&!p.referenceOnly&&p.points?.length)register(p,l.kind);
-      function obstacle(candidate){
+      function obstacle(candidate,cuts){
         const b=bounds(candidate),near=new Set(),face=cadFace(candidate);
         cells(b,k=>{for(const entry of grid.get(k)||[])near.add(entry);});
         for(const {p,kind,x0,y0,x1,y1} of near){
           if(x0>=b.x1||x1<=b.x0||y0>=b.y1||y1<=b.y0)continue;
           if(p.type==="poly"){
             const parts=polygonEngine.intersection([face],[cadFace(p)]);
-            if(parts.some(r=>Math.abs(signedPolyArea(r[0]))*(radius/48)**2>1e-6))return kind==="building"?"overlaps":"obstacles";
+            if(parts.some(r=>Math.abs(signedPolyArea(r[0]))*(radius/48)**2>1e-6)){
+              if(kind!=="building")return "obstacles";
+              if(!candidate.generalized||candidate.buildingPart||p.buildingPart)return "overlaps";
+              cuts.push(cadFace(p));
+            }
           }else{
             // Reject a centreline through a candidate even if both endpoints
             // lie outside it. A path beside a house is not an exclusion area.
@@ -1033,10 +1049,27 @@
       const added=[];
       for(const p of back.primitives){
         if(p.type!=="poly"||!cadFace(p).every(isSimpleRing)){audit.invalid++;continue;}
-        let reason;
-        try{reason=obstacle(p);}catch{reason="invalid";}
-        if(reason){audit[reason]++;continue;}
-        const next={...p,generalized:true,estimatedHeight:true};
+        const cuts=[],next={...p,generalized:true,estimatedHeight:true};
+        try{
+          const reason=obstacle(p,cuts);
+          if(reason){audit[reason]++;continue;}
+          if(cuts.length){
+            const remaining=polygonEngine.difference([cadFace(p)],cuts);
+            if(remaining.length!==1){audit.overlaps++;continue;}
+            const [q]=polygonParts(remaining);
+            if(!q||q.holes.length!==(p.holes||[]).length){audit.overlaps++;continue;}
+            const original=waterFaceArea(p),loss=original-waterFaceArea(q),m2=loss*(radius/48)**2;
+            // Require one almost-intact polygon. Preserve all original holes
+            // and reject substantial conflicts even on a large terrace block.
+            if(!(loss>0&&loss<=original*.03&&m2<=3)||!meaningfulSupplement(q,radius,2,.45)){
+              audit.overlaps++;continue;
+            }
+            if((p.holes||[]).some((h,i)=>!q.holes.some(r=>h.length===r.length&&h.every(a=>r.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-7))))){
+              audit.overlaps++;continue;
+            }
+            Object.assign(next,q,{boundaryTrimM2:m2});audit.trimmed++;audit.trimmedM2+=m2;
+          }
+        }catch{audit.invalid++;continue;}
         register(next,"building");added.push(next);
       }
       audit.accepted=added.length;
@@ -1115,23 +1148,21 @@
       }
       return accepted;
     }
-    function fuseVectorSurfaces(primary,vector,radius,shape,filters,audit={}){
+    function fuseVectorSurfaces(primary,vector,radius,shape,filters,audit={},deferAreas=false){
       if(!vector)return 0;
       const routes=["road","footpath","rail"];
       const before=Object.fromEntries(primary.layers.map(l=>[l.kind,l.primitives.length]));
-      const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
-      const size=640;
       let added=0;
       // Recover missing categories directly, then cross-check partially
       // populated categories with conservative overlap tests.
-      for(const kind of ["building","road","footpath","rail"]){
+      for(const kind of routes){
         if(kind==="rail"&&primary.counts?.excludedRails)continue;
         const l=primary.layers.find(l=>l.kind===kind);
         if(l&&filters[FILTER_FOR_KIND[kind]]&&!l.primitives.length){
           l.primitives=vector.layers.find(v=>v.kind===kind).primitives.slice();added+=l.primitives.length;
         }
       }
-      if(hadBuildings&&filters.buildings)added+=supplementMissingBuildings(primary,vector,radius,audit);
+      if(filters.buildings)added+=supplementMissingBuildings(primary,vector,radius,audit);
       added+=supplementMissingTransport(primary,vector,radius,filters);
       audit.transport=Object.fromEntries(routes.map(kind=>{
         const n=primary.layers.find(l=>l.kind===kind)?.primitives.length||0;
@@ -1139,26 +1170,62 @@
         return [kind,{detailed:before[kind]||0,candidates,added:n-(before[kind]||0),
           excludedByFilter:!filters[FILTER_FOR_KIND[kind]],referenceGuard:kind==="rail"&&!!primary.counts?.excludedRails}];
       }));
-      let occupied=footprintPixels(primary.layers,radius,size);
-      for(const kind of ["parking","plaza","water","beach","green"]){
-        if(!filters[FILTER_FOR_KIND[kind]])continue;
-        const l=primary.layers.find(l=>l.kind===kind),source=vector.layers.find(v=>v.kind===kind);
-        if(!source.primitives.length)continue;
-        if(kind==="water"){
-          const additions=supplementVectorWater(source,primary.layers,radius);
-          if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
-          continue;
-        }
-        const pixels=footprintPixels([source],radius,size);
-        let mask=new Uint8Array(size*size);
-        for(let i=0;i<mask.length;i++){
-          const a=4*i+3;
-          if(pixels[a]>=128&&occupied[a]<128)mask[i]=1;
-        }
-        const additions=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius)).map(p=>({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],generalized:true,estimatedCover:true,...(kind==="water"?{waterType:"mapped tile water"}:kind==="green"?{fill:"#9ab88e"}:{})}));
-        if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
-      }
+      if(!deferAreas)added+=supplementVectorAreas(primary,vector,radius,shape,filters,audit);
       updateFusedCounts(primary);return added;
+    }
+    // Keep vector boundaries and holes. A 640-cell mask formerly quantised an
+    // entire 5 km site to 7.8 m pixels, losing small gardens and parking bays.
+    function supplementVectorAreas(primary,vector,radius,shape,filters,audit={}){
+      let count=0;
+      audit.surfaces={};
+      const source=kind=>vector.layers.find(l=>l.kind===kind)?.primitives||[];
+      const target=kind=>primary.layers.find(l=>l.kind===kind);
+      if(filters.water&&source("water").length&&target("water")){
+        const q=supplementVectorWater({primitives:source("water")},primary.layers,radius);
+        target("water").primitives=target("water").primitives.concat(q);count+=q.length;
+      }
+      const kinds=["parking","plaza","beach","green"].filter(k=>filters[FILTER_FOR_KIND[k]]&&source(k).length&&target(k));
+      if(!kinds.length)return count;
+      try{
+        const plate=buildClipPolygon(48,shape);
+        const indexFace=rings=>{
+          const bounds=faceBounds({points:rings[0]}),[minX,minY,maxX,maxY]=bounds;
+          return {rings,bounds,minX,minY,maxX,maxY};
+        };
+        const blockers=[];
+        for(const l of primary.layers)for(const p of l.primitives)
+          if(p.type==="poly"&&!p.bridge&&!p.referenceOnly)blockers.push(indexFace(cadFace(p)));
+        let routes;
+        for(const kind of kinds){
+          const evidence=source(kind).filter(p=>p.type==="poly"&&!p.bridge).map(cadFace);
+          const index=makeSiteIndex(blockers),additions=[];
+          let rejected=0;
+          for(const rings of joinProfiles(evidence)){
+            const bounds=faceBounds({points:rings[0]});
+            const cuts=(index?.query(...bounds)||blockers).filter(b=>boundsMeet(b.bounds,bounds)).map(b=>b.rings);
+            let parts=subtractProfiles([rings],cuts);
+            if(!parts.some(([points,...holes])=>meaningfulSupplement({points,holes},radius,2,.4))){rejected++;continue;}
+            // A network polygon can contain thousands of vertices. Clip it
+            // only for surviving candidates after removing detailed areas.
+            routes??=Object.values(cadTransport(primary.layers,plate,1,true,radius/48)).flat().map(indexFace);
+            parts=subtractProfiles(parts,routes.filter(b=>boundsMeet(b.bounds,bounds)).map(b=>b.rings));
+            for(const [points,...holes] of parts){
+              const p={points,holes};
+              if(!meaningfulSupplement(p,radius,kind==="parking"?2:5,kind==="green"?.45:.6)||
+                 ![points,...holes].every(isSimpleRing)){rejected++;continue;}
+              additions.push({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],
+                generalized:true,estimatedCover:true,...(kind==="green"?{fill:"#9ab88e"}:{})});
+            }
+          }
+          audit.surfaces[kind]={candidates:evidence.length,added:additions.length,rejected};
+          if(additions.length){
+            for(const p of additions)blockers.push(indexFace(cadFace(p)));
+            const l=target(kind);l.primitives=l.primitives.concat(additions);count+=additions.length;
+          }
+        }
+      }catch(e){audit.surfaceError=String(e.message).slice(0,150);}
+      updateFusedCounts(primary);
+      return count;
     }
     // Recover only long, clearly distinct vector routes, never a parallel
     // duplicate or a line through a mapped building or water polygon.

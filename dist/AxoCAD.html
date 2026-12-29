@@ -1372,10 +1372,7 @@
               <button type="button" id="btn-osm-select-all" class="btn-sm">Select all</button>
               <button type="button" id="btn-osm-clear-filters" class="btn-sm">Clear all</button>
             </div>
-            <div id="gb-coverage" hidden>
-              <label class="chk-row"><input id="gb-buildings" type="checkbox" /><span>Fill building gaps · Great Britain</span></label>
-              <div class="hint">OS OpenMap Local · generalised outlines. Up to 96 MB per grid square. A terrace can be one block.</div>
-            </div>
+            <span class="small-note">Automatic gap checks use worldwide map tiles. In Great Britain, building checks can download up to 96 MB per OS grid square. Generalised outlines may combine terraces.</span>
             <label class="chk-row"><input id="chk-auto-dem" type="checkbox" /><span>Include terrain elevations</span></label>
             <div class="row">
               <button id="btn-osm-fetch" type="button" class="primary" style="flex:1;">Load site</button>
@@ -6763,8 +6760,8 @@ const earTriangles=earTrianglesFactory();
     const cadFace=p=>[p.points,...(p.holes||[])];
     // Assemble metric strips. Only the uncovered outside sector belongs to
     // a bend. A whole joint disc adds material behind a narrow continuation.
-    function cadTransport(layers,plate,widthScale=1,groundOnly=false){
-      const result={},mps=getMetersPerSlab();
+    function cadTransport(layers,plate,widthScale=1,groundOnly=false,mps=getMetersPerSlab()){
+      const result={};
       for(const kind of ["road","footpath","rail"]){
         const shapes=[],ends=new Map(),strips=[],through=new Set();
         for(const l of layers)if(l.kind===kind)for(const p of l.primitives){
@@ -11204,7 +11201,7 @@ const earTriangles=earTrianglesFactory();
         if(f!==3||w!==2)return;
         let name="",extent=4096,features=[],keys=[],vals=[];
         parse(...r,(f,w,x)=>{if(f===1&&w===2)name=str(x);else if(f===2&&w===2)features.push(x);else if(f===3&&w===2)keys.push(str(x));else if(f===4&&w===2)vals.push(val(x));else if(f===5&&w===0)extent=x;});
-        if(!["building","water","waterway","landcover","landuse","transportation"].includes(name)||extent<1||extent>65536)return;
+        if(!["building","water","waterway","landcover","landuse","transportation","park"].includes(name)||extent<1||extent>65536)return;
         const decoded=[];
         for(const f of features){
           let id=null,type=0,tags=[],g=[];
@@ -11283,11 +11280,22 @@ const earTriangles=earTrianglesFactory();
       }
       if(layer==="water"&&feature.type===3)return {natural:"water",water:c||"water",area:"yes"};
       if(layer==="waterway"&&feature.type===2&&!p.intermittent&&channelTest.test(c))return {waterway:c};
+      if(feature.type===3&&["landcover","landuse","transportation","park"].includes(layer)){
+        const matches=re=>re.test(c)||re.test(sub);
+        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)&&
+           !/^(underground|multi-storey|rooftop)$/.test(p.parking||sub)&&p.location!=="underground")
+          return {amenity:"parking",area:"yes"};
+        if(matches(/^(square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape)$/))
+          return {landuse:"plaza",area:"yes"};
+        if(layer==="transportation"&&sub==="platform")return {railway:"platform",area:"yes"};
+        if(layer==="park")return matches(/^(park|garden|recreation_ground)$/)?{leisure:sub==="garden"?"garden":"park",area:"yes"}:null;
+      }
       if((layer==="landcover"||layer==="landuse")&&feature.type===3){
         const v=sub||c;
         if(/^(sand|beach|shingle)$/.test(v))return {natural:"beach",area:"yes"};
-        if(/^(parking|car_park)$/.test(c))return {amenity:"parking",area:"yes"};
-        if(/^(square|plaza|hardstanding|paved|courtyard)$/.test(c))return {landuse:"plaza",area:"yes"};
+        if(/^(park|garden|recreation_ground|common|dog_park)$/.test(v))return {leisure:v,area:"yes"};
+        if(/^(cemetery|allotments|plant_nursery|village_green|pasture|grass_verge|field|paddock)$/.test(v))return {landuse:v,area:"yes"};
+        if(/^(shrubbery|tree_cover|grass_and_trees|tree_canopy|hedgerow|coppice|plantation)$/.test(v))return {landcover:v,area:"yes"};
         if(/^(wood|forest|woodland|grass|grassland|meadow|farmland|farm|orchard|vineyard|scrub|heath|wetland|marsh|allotments|plant_nursery|recreation_ground|village_green|garden|park|cemetery|crop|cropland|shrub|tree|trees|moss|herbaceous)$/.test(v)||/^(wood|grass|farmland|wetland)$/.test(c))return {landcover:/^(wood|grass|farmland|wetland)$/.test(c)?c:v,area:"yes"};
       }
       if(layer==="transportation"){
@@ -11372,7 +11380,7 @@ const earTriangles=earTrianglesFactory();
                 // Recover the actual source footprint as separate faces before
                 // converting to WGS84, rather than closing a false chord.
                 const touchesEdge=h=>h.some(([x,y])=>Math.min(x,y,extent-x,extent-y)<1e-5);
-                if((layer.name==="water"||layer.name==="building")&&(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h)))){
+                if(!isSimpleRing(outer)||holes.some(h=>!isSimpleRing(h)||touchesEdge(h))){
                   if(!isSimpleRing(group.outer))continue;
                   const validHoles=group.holes.filter(h=>isSimpleRing(h)&&pointInPoly(...h[0],group.outer));
                   for(const face of clipFaces(group.outer,validHoles,clip,true))emit(face.points,face.holes);
@@ -11438,10 +11446,11 @@ const earTriangles=earTrianglesFactory();
       }
     }
     // Shared edges are legal. Compare interiors in site coordinates, never
-    // inflated mask pixels. Retain the preferred footprint on any real overlap.
+    // inflated mask pixels. Never move a preferred footprint. A small edge
+    // conflict may be trimmed from a secondary outline, never split into plots.
     function supplementMissingBuildings(primary,vector,radius,audit={}){
       const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
-      Object.assign(audit,{candidates:back?.primitives.length||0,accepted:0,overlaps:0,obstacles:0,invalid:0});
+      Object.assign(audit,{candidates:back?.primitives.length||0,accepted:0,overlaps:0,obstacles:0,invalid:0,trimmed:0,trimmedM2:0});
       if(!layer||!back?.primitives.length)return 0;
       const grid=new Map(),bin=x=>Math.floor((x+48)/3);
       function bounds(p){
@@ -11458,14 +11467,18 @@ const earTriangles=earTrianglesFactory();
       }
       for(const l of primary.layers)if(["building","water","road","footpath","rail"].includes(l.kind))
         for(const p of l.primitives)if(!p.bridge&&!p.referenceOnly&&p.points?.length)register(p,l.kind);
-      function obstacle(candidate){
+      function obstacle(candidate,cuts){
         const b=bounds(candidate),near=new Set(),face=cadFace(candidate);
         cells(b,k=>{for(const entry of grid.get(k)||[])near.add(entry);});
         for(const {p,kind,x0,y0,x1,y1} of near){
           if(x0>=b.x1||x1<=b.x0||y0>=b.y1||y1<=b.y0)continue;
           if(p.type==="poly"){
             const parts=polygonEngine.intersection([face],[cadFace(p)]);
-            if(parts.some(r=>Math.abs(signedPolyArea(r[0]))*(radius/48)**2>1e-6))return kind==="building"?"overlaps":"obstacles";
+            if(parts.some(r=>Math.abs(signedPolyArea(r[0]))*(radius/48)**2>1e-6)){
+              if(kind!=="building")return "obstacles";
+              if(!candidate.generalized||candidate.buildingPart||p.buildingPart)return "overlaps";
+              cuts.push(cadFace(p));
+            }
           }else{
             // Reject a centreline through a candidate even if both endpoints
             // lie outside it. A path beside a house is not an exclusion area.
@@ -11490,10 +11503,27 @@ const earTriangles=earTrianglesFactory();
       const added=[];
       for(const p of back.primitives){
         if(p.type!=="poly"||!cadFace(p).every(isSimpleRing)){audit.invalid++;continue;}
-        let reason;
-        try{reason=obstacle(p);}catch{reason="invalid";}
-        if(reason){audit[reason]++;continue;}
-        const next={...p,generalized:true,estimatedHeight:true};
+        const cuts=[],next={...p,generalized:true,estimatedHeight:true};
+        try{
+          const reason=obstacle(p,cuts);
+          if(reason){audit[reason]++;continue;}
+          if(cuts.length){
+            const remaining=polygonEngine.difference([cadFace(p)],cuts);
+            if(remaining.length!==1){audit.overlaps++;continue;}
+            const [q]=polygonParts(remaining);
+            if(!q||q.holes.length!==(p.holes||[]).length){audit.overlaps++;continue;}
+            const original=waterFaceArea(p),loss=original-waterFaceArea(q),m2=loss*(radius/48)**2;
+            // Require one almost-intact polygon. Preserve all original holes
+            // and reject substantial conflicts even on a large terrace block.
+            if(!(loss>0&&loss<=original*.03&&m2<=3)||!meaningfulSupplement(q,radius,2,.45)){
+              audit.overlaps++;continue;
+            }
+            if((p.holes||[]).some((h,i)=>!q.holes.some(r=>h.length===r.length&&h.every(a=>r.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<1e-7))))){
+              audit.overlaps++;continue;
+            }
+            Object.assign(next,q,{boundaryTrimM2:m2});audit.trimmed++;audit.trimmedM2+=m2;
+          }
+        }catch{audit.invalid++;continue;}
         register(next,"building");added.push(next);
       }
       audit.accepted=added.length;
@@ -11572,23 +11602,21 @@ const earTriangles=earTrianglesFactory();
       }
       return accepted;
     }
-    function fuseVectorSurfaces(primary,vector,radius,shape,filters,audit={}){
+    function fuseVectorSurfaces(primary,vector,radius,shape,filters,audit={},deferAreas=false){
       if(!vector)return 0;
       const routes=["road","footpath","rail"];
       const before=Object.fromEntries(primary.layers.map(l=>[l.kind,l.primitives.length]));
-      const hadBuildings=primary.layers.some(l=>l.kind==="building"&&l.primitives.length);
-      const size=640;
       let added=0;
       // Recover missing categories directly, then cross-check partially
       // populated categories with conservative overlap tests.
-      for(const kind of ["building","road","footpath","rail"]){
+      for(const kind of routes){
         if(kind==="rail"&&primary.counts?.excludedRails)continue;
         const l=primary.layers.find(l=>l.kind===kind);
         if(l&&filters[FILTER_FOR_KIND[kind]]&&!l.primitives.length){
           l.primitives=vector.layers.find(v=>v.kind===kind).primitives.slice();added+=l.primitives.length;
         }
       }
-      if(hadBuildings&&filters.buildings)added+=supplementMissingBuildings(primary,vector,radius,audit);
+      if(filters.buildings)added+=supplementMissingBuildings(primary,vector,radius,audit);
       added+=supplementMissingTransport(primary,vector,radius,filters);
       audit.transport=Object.fromEntries(routes.map(kind=>{
         const n=primary.layers.find(l=>l.kind===kind)?.primitives.length||0;
@@ -11596,26 +11624,62 @@ const earTriangles=earTrianglesFactory();
         return [kind,{detailed:before[kind]||0,candidates,added:n-(before[kind]||0),
           excludedByFilter:!filters[FILTER_FOR_KIND[kind]],referenceGuard:kind==="rail"&&!!primary.counts?.excludedRails}];
       }));
-      let occupied=footprintPixels(primary.layers,radius,size);
-      for(const kind of ["parking","plaza","water","beach","green"]){
-        if(!filters[FILTER_FOR_KIND[kind]])continue;
-        const l=primary.layers.find(l=>l.kind===kind),source=vector.layers.find(v=>v.kind===kind);
-        if(!source.primitives.length)continue;
-        if(kind==="water"){
-          const additions=supplementVectorWater(source,primary.layers,radius);
-          if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
-          continue;
-        }
-        const pixels=footprintPixels([source],radius,size);
-        let mask=new Uint8Array(size*size);
-        for(let i=0;i<mask.length;i++){
-          const a=4*i+3;
-          if(pixels[a]>=128&&occupied[a]<128)mask[i]=1;
-        }
-        const additions=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius)).map(p=>({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],generalized:true,estimatedCover:true,...(kind==="water"?{waterType:"mapped tile water"}:kind==="green"?{fill:"#9ab88e"}:{})}));
-        if(additions.length){l.primitives=l.primitives.concat(additions);added+=additions.length;occupied=footprintPixels(primary.layers,radius,size);}
-      }
+      if(!deferAreas)added+=supplementVectorAreas(primary,vector,radius,shape,filters,audit);
       updateFusedCounts(primary);return added;
+    }
+    // Keep vector boundaries and holes. A 640-cell mask formerly quantised an
+    // entire 5 km site to 7.8 m pixels, losing small gardens and parking bays.
+    function supplementVectorAreas(primary,vector,radius,shape,filters,audit={}){
+      let count=0;
+      audit.surfaces={};
+      const source=kind=>vector.layers.find(l=>l.kind===kind)?.primitives||[];
+      const target=kind=>primary.layers.find(l=>l.kind===kind);
+      if(filters.water&&source("water").length&&target("water")){
+        const q=supplementVectorWater({primitives:source("water")},primary.layers,radius);
+        target("water").primitives=target("water").primitives.concat(q);count+=q.length;
+      }
+      const kinds=["parking","plaza","beach","green"].filter(k=>filters[FILTER_FOR_KIND[k]]&&source(k).length&&target(k));
+      if(!kinds.length)return count;
+      try{
+        const plate=buildClipPolygon(48,shape);
+        const indexFace=rings=>{
+          const bounds=faceBounds({points:rings[0]}),[minX,minY,maxX,maxY]=bounds;
+          return {rings,bounds,minX,minY,maxX,maxY};
+        };
+        const blockers=[];
+        for(const l of primary.layers)for(const p of l.primitives)
+          if(p.type==="poly"&&!p.bridge&&!p.referenceOnly)blockers.push(indexFace(cadFace(p)));
+        let routes;
+        for(const kind of kinds){
+          const evidence=source(kind).filter(p=>p.type==="poly"&&!p.bridge).map(cadFace);
+          const index=makeSiteIndex(blockers),additions=[];
+          let rejected=0;
+          for(const rings of joinProfiles(evidence)){
+            const bounds=faceBounds({points:rings[0]});
+            const cuts=(index?.query(...bounds)||blockers).filter(b=>boundsMeet(b.bounds,bounds)).map(b=>b.rings);
+            let parts=subtractProfiles([rings],cuts);
+            if(!parts.some(([points,...holes])=>meaningfulSupplement({points,holes},radius,2,.4))){rejected++;continue;}
+            // A network polygon can contain thousands of vertices. Clip it
+            // only for surviving candidates after removing detailed areas.
+            routes??=Object.values(cadTransport(primary.layers,plate,1,true,radius/48)).flat().map(indexFace);
+            parts=subtractProfiles(parts,routes.filter(b=>boundsMeet(b.bounds,bounds)).map(b=>b.rings));
+            for(const [points,...holes] of parts){
+              const p={points,holes};
+              if(!meaningfulSupplement(p,radius,kind==="parking"?2:5,kind==="green"?.45:.6)||
+                 ![points,...holes].every(isSimpleRing)){rejected++;continue;}
+              additions.push({type:"poly",closed:true,...p,source:"OpenFreeMap / OpenMapTiles (OSM)",sourceIds:["osm","tiles"],
+                generalized:true,estimatedCover:true,...(kind==="green"?{fill:"#9ab88e"}:{})});
+            }
+          }
+          audit.surfaces[kind]={candidates:evidence.length,added:additions.length,rejected};
+          if(additions.length){
+            for(const p of additions)blockers.push(indexFace(cadFace(p)));
+            const l=target(kind);l.primitives=l.primitives.concat(additions);count+=additions.length;
+          }
+        }
+      }catch(e){audit.surfaceError=String(e.message).slice(0,150);}
+      updateFusedCounts(primary);
+      return count;
     }
     // Recover only long, clearly distinct vector routes, never a parallel
     // duplicate or a line through a mapped building or water polygon.
@@ -13405,17 +13469,28 @@ const earTriangles=earTrianglesFactory();
       if(first||rest.length||total!==raw||(~crc>>>0)!==member.crc)throw Error("OS archive verification failed");
       return {records,size,area,edition:member.crc.toString(16)};
     }
+    // Keep only verified local records for exact repeated requests. Never
+    // cache an archive, a failed response or an aborted scene.
+    const osLocalCache=new Map();
     function loadBritishArea(frame,area,signal){
+      const key=[area,frame.x,frame.y,frame.half].join("/");
+      const cached=osLocalCache.get(key);
+      if(!signal.aborted&&cached&&Date.now()-cached.time<300000)return Promise.resolve({...cached.data,cached:true});
       return new Promise((resolve,reject)=>{
         signal.throwIfAborted();
         const js='('+readBritishBuildings.toString()+')('+JSON.stringify({frame,area})+').then(data=>postMessage({data})).catch(e=>postMessage({error:e.message}))';
         const url=URL.createObjectURL(new Blob([js],{type:'text/javascript'}));
         let worker;
         try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
-        const abort=()=>finish("OS request cancelled"),timer=setTimeout(()=>finish("OS download timed out"),95000);
+        const abort=()=>finish("OS request cancelled"),timer=setTimeout(()=>finish("OS download timed out"),45000);
         function finish(error,data){
           clearTimeout(timer);worker.terminate();signal.removeEventListener('abort',abort);
-          if(error)reject(Error(error));else resolve(data);
+          if(error||signal.aborted){reject(Error(error||"OS request cancelled"));return;}
+          if(data.records.length<5000){
+            if(osLocalCache.size>=4)osLocalCache.delete(osLocalCache.keys().next().value);
+            osLocalCache.set(key,{time:Date.now(),data});
+          }
+          resolve(data);
         }
         signal.addEventListener("abort",abort,{once:true});
         worker.onerror=e=>finish(e.message||"OS worker unavailable");
@@ -13473,8 +13548,6 @@ const earTriangles=earTrianglesFactory();
     }
     function switchBasemap(key) { if (!pickerMap || typeof L === "undefined") return; if (pickerTileLayer) pickerMap.removeLayer(pickerTileLayer); pickerTileLayer = L.tileLayer(BASEMAPS[key] || BASEMAPS.street, { maxZoom: 18, attribution:"Tiles © Esri" }).addTo(pickerMap); }
     function syncMapPicker() {
-      const gb=document.getElementById("gb-coverage");
-      if(gb)gb.hidden=!gbFrame(+document.getElementById("osm-lat").value,+document.getElementById("osm-lon").value,500)||!document.getElementById("flt-buildings").checked;
       if (!pickerMap) return;
       const lat = +document.getElementById("osm-lat").value, lon = +document.getElementById("osm-lon").value, rad = +document.getElementById("osm-radius").value || 500, shape = document.getElementById("osm-shape").value || "square";
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
@@ -13525,9 +13598,9 @@ const earTriangles=earTrianglesFactory();
     // Query and import use the same vocabulary. Linear features take precedence over materials.
     const coverRules = {
       green: {
-        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|market_garden|plant_nursery_field|agroforestry|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards",
+        landuse: "grass|grassland|forest|woodland|meadow|pasture|farmland|farm|greenfield|recreation_ground|village_green|allotments|orchard|vineyard|plant_nursery|plantation|scrub|cemetery|greenery|flowerbed|horticulture|paddy|rice_field|agriculture|arable|grazing|garden|park|gardens|residential_garden|lawn|flower_bed|grass_strip|green_space|grass_verge|field|crop|cropland|cropping|field_crops|market_garden|plant_nursery_field|agroforestry|paddock|wood|hedge|hop_garden|horticultural|tree_nursery|orchards|community_garden|allotment_garden|grassland_with_trees|grass_bank|coppice|silviculture|forest_plantation|fruit_trees|tree_farm|wildflower_meadow",
         natural: "wood|woodland|forest|grass|grassland|heath|scrub|shrub|wetland|shrubbery|moor|moorland|fell|tundra|meadow|alpine_meadow|bush|bushes|shrubs|trees|meadowland|flowerbed|vegetation|grass_field|marsh|bog|fen|reedbed|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud",
-        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|tree_rows|hedgerow|tree_group|orchards|deciduous_forest|evergreen_forest|grassland_with_trees",
+        landcover: "grass|grassland|trees|tree|shrub|shrubs|bushes|scrub|heath|moss|herbaceous|meadow|vegetation|farmland|farm|pasture|forest|wood|woodland|orchard|vineyard|plantation|crop|crops|bare_ground|bare_rock|scree|rock|stone|gravel|earth|mud|tundra|wetland|flowers|flowerbed|lawn|greenery|agriculture|arable|grass_and_herbs|garden|gardens|hedge|bush|plants|shrubs_and_grass|grass_verge|garden_grass|cropland|tree_canopy|herbs|green_space|grass_and_trees|field|paddock|reedbed|reed|moss_and_lichen|herbaceous_vegetation|low_vegetation|tree_cover|broadleaved|coniferous|mixed_forest|permanent_crops|tree_rows|hedgerow|tree_group|orchards|deciduous_forest|evergreen_forest|grassland_with_trees|flower_bed|grass_strip|hedges|hedgerows|shrubbery|tree_row|broadleaf|conifer|tree_plantation|coppice|wildflowers|crops_and_grass|grass_and_shrubs|pastureland|kitchen_garden|community_garden",
         leisure: "park|garden|pitch|playground|nature_reserve|golf_course|common|recreation_ground|dog_park|village_green",
         garden:"yes|private|residential|domestic|front|back|front_garden|back_garden|rear|community|allotment|botanical|ornamental|flower|kitchen|vegetable",
         "garden:type":"residential|private|front|back|domestic|community|botanical|ornamental|kitchen|flower|allotment|allotment_garden|kitchen_garden|residential_garden",
@@ -13541,9 +13614,9 @@ const earTriangles=earTrianglesFactory();
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|motorcycle_parking",landuse:"parking",parking:"surface|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
-        surface:"asphalt|concrete|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
+      parking:{amenity:"parking|parking_space|motorcycle_parking|car_parking",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+        surface:"asphalt|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs",
         "surface:material":"concrete|asphalt|paving_stones|paved"}
     };
     const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
@@ -13556,7 +13629,7 @@ const earTriangles=earTrianglesFactory();
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
-      const isParking = !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && matchesCover(t,"parking") && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
+      const isParking = !/^(underground|rooftop|indoor)$/.test(t.location||"")&&t.indoor!=="yes"&& !isFootpath && (!highwayClass || highwayClass==="parking" || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && (matchesCover(t,"parking")||highwayClass==="parking"&&isAreaHighway) && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
       const isBeach = !highwayClass && !isParking && matchesCover(t,"beaches");
@@ -13585,6 +13658,7 @@ const earTriangles=earTrianglesFactory();
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
       }
+      if(filters.parking)add('["area:highway"="parking"]');
       if(filters.plazas||filters.footpaths)add('["railway"="platform"]');
       if(filters.roads||filters.footpaths||filters.plazas){
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
@@ -13660,7 +13734,14 @@ const earTriangles=earTrianglesFactory();
       const cached=osmCache.get(cacheKey),fresh=cached&&Date.now()-cached.time<300000;
       const diag=[],tileAudit=fresh&&cached.tiles?cached.tileAudit||{}:{},vectorAudit={},osAudit=[],failedProviders=[];
       let tileState=null,coverState=null;
-      const frame=filters.buildings&&document.getElementById("gb-buildings")?.checked&&gbFrame(lat,lon,reqR);
+      const frame=filters.buildings&&gbFrame(lat,lon,reqR);
+      // Overlap the first regional request with the worldwide sources, but
+      // never decompress multiple large OS members in parallel.
+      const regional=async area=>{
+        try{return {data:await loadBritishArea(frame,area,signal)};}
+        catch(error){return {error};}
+      };
+      const firstArea=frame&&regional(frame.areas[0]);
       const tiles=(fresh&&cached.tiles?Promise.resolve(cached.tiles):readVectorTiles(lat,lon,reqR,signal,tileAudit)).then(v=>(tileState=v,v)).catch(()=>null);
       const cover=(filters.green||filters.water?fresh&&cached.raster?Promise.resolve(cached.raster):readFusedCover(lat,lon,reqR,signal):Promise.resolve(null)).then(v=>(coverState=v,v)).catch(()=>null);
       const start=performance.now();
@@ -13729,7 +13810,7 @@ const earTriangles=earTrianglesFactory();
             result=vector;
             note.push("Generalized OpenFreeMap vector backup used; measurements may be approximate.");
           }else{
-            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit);
+            const n=fuseVectorSurfaces(result,vector,reqR,shape,queryFilters,vectorAudit,true);
             note.push(n?n+" supplementary map areas or features from OpenFreeMap.":"OpenFreeMap cross-check found no additional confident shapes.");
           }
           diag.push("OpenFreeMap: "+tileData.length+" tiles at zoom "+tileData[0].z);
@@ -13742,17 +13823,23 @@ const earTriangles=earTrianglesFactory();
             const audit={area};osAudit.push(audit);
             setFetchingUI(true,"Checking OS OpenMap Local · "+area+"…");
             try{
-              const data=await loadBritishArea(frame,area,signal);
+              const {data,error}=await (area===frame.areas[0]?firstArea:regional(area));
+              if(error)throw error;
               if(!current())return;
               const backup=britishCandidates(frame,data.records,area,data.edition,reqR,shape);
               const n=supplementMissingBuildings(result,backup,reqR,audit);
-              Object.assign(audit,{bytes:data.size,edition:data.edition,rejected:backup.rejected});
+              Object.assign(audit,{bytes:data.cached?0:data.size,cached:!!data.cached,edition:data.edition,rejected:backup.rejected});
               note.push("OS "+area+" · "+n+" supplementary building outlines. Generalised blocks, approximate alignment.");
             }catch(e){
               if(!current())return;
               audit.error=e.message;note.push("OS "+area+" unavailable. Existing sources retained.");diag.push("OS "+area+" · "+e.message);
             }
           }
+        }
+        if(vector&&detailedHasFeatures){
+          const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
+          if(n)note.push(n+" vector surface fragments recovered.");
+          if(vectorAudit.surfaceError)note.push("Some supplementary surfaces could not be verified. Detailed coverage retained.");
         }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
         else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
@@ -13791,7 +13878,7 @@ const earTriangles=earTrianglesFactory();
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
               buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
-            buildingRecovery:{vector:vectorAudit,osOpenMapLocal:osAudit},
+            buildingRecovery:{automatic:true,vector:vectorAudit,osOpenMapLocal:osAudit},
             warnings:note.slice(),
             duplicates:counts.duplicates||0,repaired:counts.repairedAreas||0,partRepairs:counts.partRepairs||0,
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
@@ -13812,7 +13899,7 @@ const earTriangles=earTrianglesFactory();
       const layers=state.layers,scope=state.siteEvidence,t=state.terrain;
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
-          supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
+          supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,boundaryTrims:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
@@ -13825,6 +13912,7 @@ const earTriangles=earTrianglesFactory();
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
           if(p.generalized&&!p.estimatedCover)r.supplementary++;
+          if(p.boundaryTrimM2)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
