@@ -107,17 +107,28 @@
       if(first||rest.length||total!==raw||(~crc>>>0)!==member.crc)throw Error("OS archive verification failed");
       return {records,size,area,edition:member.crc.toString(16)};
     }
+    // Keep only verified local records for exact repeated requests. Never
+    // cache an archive, a failed response or an aborted scene.
+    const osLocalCache=new Map();
     function loadBritishArea(frame,area,signal){
+      const key=[area,frame.x,frame.y,frame.half].join("/");
+      const cached=osLocalCache.get(key);
+      if(!signal.aborted&&cached&&Date.now()-cached.time<300000)return Promise.resolve({...cached.data,cached:true});
       return new Promise((resolve,reject)=>{
         signal.throwIfAborted();
         const js='('+readBritishBuildings.toString()+')('+JSON.stringify({frame,area})+').then(data=>postMessage({data})).catch(e=>postMessage({error:e.message}))';
         const url=URL.createObjectURL(new Blob([js],{type:'text/javascript'}));
         let worker;
         try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
-        const abort=()=>finish("OS request cancelled"),timer=setTimeout(()=>finish("OS download timed out"),95000);
+        const abort=()=>finish("OS request cancelled"),timer=setTimeout(()=>finish("OS download timed out"),45000);
         function finish(error,data){
           clearTimeout(timer);worker.terminate();signal.removeEventListener('abort',abort);
-          if(error)reject(Error(error));else resolve(data);
+          if(error||signal.aborted){reject(Error(error||"OS request cancelled"));return;}
+          if(data.records.length<5000){
+            if(osLocalCache.size>=4)osLocalCache.delete(osLocalCache.keys().next().value);
+            osLocalCache.set(key,{time:Date.now(),data});
+          }
+          resolve(data);
         }
         signal.addEventListener("abort",abort,{once:true});
         worker.onerror=e=>finish(e.message||"OS worker unavailable");

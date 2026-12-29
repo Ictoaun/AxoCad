@@ -29,3 +29,9 @@ test('wetland search and transport precedence on mixed tags',()=>{
  assert(!context.classify({highway:'path',natural:'sand'}).isBeach);
  assert(!context.classify({highway:'service',water:'river'}).isWaterA);
 });
+test('reduced fallback limits the expensive material query while retaining primary evidence',()=>{
+ const opts={building:true,buildings:true,parking:true,green:true,plazas:true,water:true,footpaths:true,roads:true};
+ const a=context.query(52,-1,500,opts),b=context.query(52,-1,500,opts,true);
+ assert.ok(b.length<a.length);
+ for(const token of ['"building"','"amenity"','parking_space','farmland','"highway"','"waterway"'])assert(b.includes(token));
+});

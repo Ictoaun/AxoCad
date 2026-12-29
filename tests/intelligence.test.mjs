@@ -87,3 +87,42 @@ test('no pixel exclusion around shared walls, tiny outhouses, holes or duplicate
   assert.equal(c.supplementMissingBuildings(first,backup,radius),0);
  }
 });
+
+test('secondary terrace edge may lose a sliver, never split or overwrite the detailed house',()=>{
+ const c=app(),f=items=>c.parseOSMElements(items,0,0,500),house=(i,x,w)=>way(i,{building:'house'},x,0,w,10);
+ const a=f([house(1,0,5)]),q=f([house(2,4.9,5),house(3,-5,15),house(4,1,3)]);
+ const homes=s=>s.layers.find(l=>l.kind==='building').primitives;
+ homes(q).forEach(p=>p.generalized=true);
+ const audit={},first=JSON.stringify(homes(a)[0]);
+ assert.equal(c.supplementMissingBuildings(a,q,500,audit),1);
+ assert.equal(JSON.stringify(homes(a)[0]),first);
+ assert.equal(audit.trimmed,1);
+ assert.ok(Math.abs(audit.trimmedM2-1)<1e-4);
+ assert.equal(audit.overlaps,2);
+ assert.equal(c.supplementMissingBuildings(a,q,500),0);
+ assert.equal(homes(a).length,2);
+});
+
+test('mapped material vocabularies cover secondary tags and reject unsupported zoning',()=>{
+ const c=app();
+ for(const tags of [{landuse:'forest_plantation'},{landcover:'grass_strip'},{landuse:'allotment_garden'}])
+   assert.ok(c.classifySite(tags).isGreen);
+ for(const tags of [{'area:highway':'parking'},{landuse:'parking_lot'},{parking:'surface_parking'}])
+   assert.ok(c.classifySite(tags).isParking);
+ assert.ok(!c.classifySite({amenity:'parking',location:'underground'}).isParking);
+ const tile=(layer,properties)=>c.vectorFeatureTags(layer,{type:3,properties});
+ for(const name of ['residential','retail','commercial','industrial'])assert.equal(tile('landuse',{class:name}),null);
+ assert.ok(c.classifySite(tile('landuse',{class:'allotments'})).isGreen);
+ assert.ok(c.classifySite(tile('landuse',{class:'other',subclass:'parking'})).isParking);
+ assert.ok(c.classifySite(tile('landuse',{class:'forecourt'})).isPlaza);
+ assert.equal(tile('landuse',{class:'parking',subclass:'underground'}),null);
+});
+
+test('tile fallback keeps separate adjoining houses, courtyard holes and raised volumes',()=>{
+  const c=app(),r=(x,w)=>[[x,0],[x+w,0],[x+w,9],[x,9]],b=(id,x,w)=>({type:'poly',id,points:r(x,w)});
+  const q={primitives:[b('block',0,10),b('house A',0,5),b('house B',5,5),
+    {...b('overhead',0,10),minH:1},{...b('yard',12,10),holes:[[[13,1],[13,4],[16,4],[16,1]]]}]};
+  assert.equal(c.reconcileTileBuildings(q,48).covered,1);
+  assert.equal(q.primitives.map(p=>p.id).join('|'),'house A|house B|overhead|yard');
+  assert.equal(q.primitives.at(-1).holes.length,1);
+});

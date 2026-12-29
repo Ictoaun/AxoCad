@@ -1,8 +1,8 @@
 # Research and engineering roadmap
 
-## v1.5.3 — Owner review
+## v1.5.3.1 — Mapping review
 
-Review [geographical evidence](docs/GEOGRAPHY_1_5_3.md) and PR 22. Keep main on the approved v1.5.2 until explicit acceptance. Compare the saved Leicester projects with the layer controls, assess Nairn at 680 m and inspect the nine-layer sample.
+Review [PR 23](https://github.com/Ictoaun/AxoCad/pull/23) on top of v1.5.3 (PR 22). Keep main unchanged pending explicit approval. Inspect the Leicester canal crossing in the [comparison notes](docs/MAPPING_1_5_3_1.md), the railway sample, real terrace blocks and mapped car parks. Track unresolved approach grades, unverified terrace divisions and missing evidence when only generalised tiles load. Recheck source terms and browser availability before adding regional providers. Preserve separate parking and plaza data.
 
 ## v1.5.4 — Fabrication precision and printing reliability
 

@@ -1,8 +1,8 @@
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-const {version}=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+const {version:npmVersion,displayVersion:version=npmVersion}=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
 const {TAG:tag,CHANNEL:channel,GITHUB_REF:ref}=process.env;
-assert.match(version,/^\d+\.\d+\.\d+$/);
+assert.match(version,/^\d+\.\d+\.\d+(?:\.\d+)?$/);
 const escaped=version.replaceAll('.','\\.');
 const suffix={stable:'',development:'-rc\\.[1-9]\\d*',experimental:'-exp\\.[1-9]\\d*'};
 assert(Object.hasOwn(suffix,channel),'Unknown release channel');

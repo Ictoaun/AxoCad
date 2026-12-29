@@ -151,7 +151,7 @@
     bindSl("sl-lw", "val-lw", v => v.toFixed(1), v => { state.lineweight = v; });
     bindSl("sl-hscale", "val-hscale", v => `${v.toFixed(1)}×`, v => { state.heightScale = v; invalidateTerrainCaches(); updateSiteKPIs(); });
     bindSl("sl-rail-line", "val-rail-line", v => v+" px", v => { state.railLineWidth = v; });
-    bindSl("sl-rail-spacing", "val-rail-spacing", v => v+" px", v => { state.railSpacing = v; });
+    bindSl("sl-rail-spacing", "val-rail-spacing", v => v+" m", v => { state.railSpacing = v; });
     bindSl("sl-rail-tick", "val-rail-tick", v => v+" px", v => { state.railTickLength = v; });
     bindSl("sl-road-wscale", "val-road-wscale", v => `${v.toFixed(2)}×`, v => { state.roadWidthScale = v; invalidateRoadCache(); });
     bindSl("sl-sun-time", "val-sun-time", v => fmtHours(v), v => { state.sunTime = v; updateSunReadouts(); });

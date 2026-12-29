@@ -28,3 +28,7 @@ European elevation derived from EU-DEM using Copernicus data and information fun
 ## Leicester 500 m square radius
 
 The file `leicester-terraces-os.json` contains twelve generalised building polygons from the SK Building shapefile in [OS OpenMap Local](https://www.ordnancesurvey.co.uk/products/os-open-map-local), selected on 28 December 2026 from gaps in the OSM site. Contains OS data © Crown copyright and database right 2026. Available under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Coordinates in British National Grid metres. IDs are record numbers within this edition. The sample tests reconstruction and shared boundaries. It provides no independent survey or property counts.
+
+## Leicester canal crossing
+
+`leicester-canal.json` retains eleven OpenStreetMap ways including road bridge 4805529, path bridge 1282186702 and the underlying water. Selected from the 27 December 2026 extract for regression at 52.642022, −1.143522, 500 m square radius. © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). This is a focused crossing fixture. The original Leicester and terrace fixtures remain separate.
