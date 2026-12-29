@@ -1,10 +1,25 @@
+# AxoCad v1.5.3.1 — Mapping accuracy and geometry stability
+
+- Closed missing outer turns at mapped junctions, joined unambiguous vector tile splits, matched deck widths to styled approaches and removed the artificial bridge lift on unconstrained flat drawings. Preserved water beneath decks and added shared-end abutment faces for raised surfaces.
+- Anchored rail marks by map distance. Removed camera-dependent line thinning, screen occupancy filtering and width rounding from road drawing.
+- Enabled worldwide tile checks and regional OS recovery automatically. Added conservative secondary footprint reconciliation, a smaller retry query, indexed polygon clipping for supplementary surfaces and explicit parking, garden and woodland tags. Removed the GB switch.
+- Retained the nine categories after reviewing Hardscape. The separate parking and plaza classifications preserve individual styles, callouts, analysis, exports and saved manufacturing operations.
+- Added a focused Leicester crossing fixture, automatic international recovery checks, geometry and camera controls, plus [evidence and known limitations](docs/MAPPING_1_5_3_1.md). Development review only.
+
+# AxoCad v1.5.3 — Geographical completeness and network geometry
+
+- Added optional OS OpenMap Local building recovery in Great Britain, exact interior checks for shared walls, tile-edge polygon reconstruction and acquisition diagnostics.
+- Improved tagged building and network dimensions, ground and bridge separation, connected road outlines and visible path crossings. Retained open paths below overpasses. Check master profiles on their integer grid to preserve tiny valid openings within large networks.
+- Added adjustable projected rail centrelines with transverse marks and a synthetic, offline nine-layer sample. Preserved metric track geometry, legacy projects, nine callouts and the immutable baseline.
+- Added physical area, elevation, project, style, outage and retry regressions. See [measurements and limitations](docs/GEOGRAPHY_1_5_3.md). Fabrication changes remain in the [next stage](ROADMAP.md).
+
 # AxoCad v1.5.2 — Fabrication accuracy, railway mapping and reliability
 
 - Added a ninth Rails layer across import, themes, terrain, callouts, quality reports, CAD, model export, laser, print and project recovery. Retained independent highway use on converted trails and tram streets. Separated tagged decks from the ground beneath them.
 - Replaced signed surface offsets and overlapping trace switches with explicit operations. Added local through-cuts, optional floor marks, stock-aware inlays and raised parts. Check final strokes for ownership after rounding. Added per-profile counts and an independent DXF surface audit.
 - Restored the laser context in hybrid previews, preserved the selected print bed on rebuild and prevented method changes from overwriting integrated buildings. Added depth-tested mesh previews, orbit, pan, zoom, fit, reset, batch materials and inspection of rail components.
 - Refined measured widths, roof rises, smaller tagged structures, mapped trails, water and wetland classifications. Missing grade or survey evidence stays unknown. Added regressions for the Highlands, rail junctions, legacy drawings and mixed stock.
-- See [verification and remaining limits](docs/FABRICATION_1_5_2.md). Owner review is pending.
+- See [verification and remaining limits](docs/FABRICATION_1_5_2.md). Merged in PR 21.
 
 # AxoCad v1.5.1 — 3D printing and hybrid fabrication (review)
 

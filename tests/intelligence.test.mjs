@@ -60,3 +60,69 @@ test('explicit roof rise, small structures, lane and trail evidence',()=>{
  assert.equal(c.classifySite({water:'retention_pond'}).isWaterA,true);
  assert.ok(c.classifySite({wetland:'salt_marsh'}).isGreen);
 });
+
+test('Leicester SK grid alignment, frozen OS gap polygons and idempotent recovery',()=>{
+ const c=app(),f=JSON.parse(readFileSync('tests/fixtures/leicester-terraces-os.json','utf8'));
+ const g=c.gbFrame(f.lat,f.lon,f.radius);
+ assert.equal(g.areas.join(),'SK');
+ // Independent pyproj EPSG 4326 -> 27700 Helmert result, not surveyed accuracy.
+ assert.ok(Math.hypot(g.x-458131.983,g.y-305293.986)<.01);
+ assert.equal(c.gbFrame(-33,151,500),null);
+ const q=c.britishCandidates(g,f.records,f.area,f.edition,500,'square'),a=c.parseOSMElements([],f.lat,f.lon,500);
+ assert.equal(q.rejected,0);
+ assert.equal(c.supplementMissingBuildings(a,q,500),13); // SK 1051151 splits in two at the site edge.
+ assert.equal(c.supplementMissingBuildings(a,q,500),0);
+ const b=a.layers.find(l=>l.kind==='building').primitives;
+ assert.equal(b.filter(p=>p.sourceRef.endsWith("/1051151")).length,2);
+ assert.ok(b.every(p=>p.sourceIds[0]==='osgb'&&p.estimatedHeight&&p.points.every(([x,y])=>Math.max(Math.abs(x),Math.abs(y))<=48.00001)));
+});
+test('no pixel exclusion around shared walls, tiny outhouses, holes or duplicates at any scale',()=>{
+ for(const radius of [120,500,2500]){
+  const c=app(),items=Array.from({length:9},(_,i)=>way(i,{building:'house'},i*4,0,4,9));
+  const first=c.parseOSMElements(items.slice(0,1),0,0,radius);
+  const backup=c.parseOSMElements([...items,way(42,{building:'shed'},20,20,2,2),way(43,{building:'yes'},2,0,3,9)],0,0,radius);
+  const audit={};
+  assert.equal(c.supplementMissingBuildings(first,backup,radius,audit),9);
+  assert.equal(audit.overlaps,2);
+  assert.equal(c.supplementMissingBuildings(first,backup,radius),0);
+ }
+});
+
+test('secondary terrace edge may lose a sliver, never split or overwrite the detailed house',()=>{
+ const c=app(),f=items=>c.parseOSMElements(items,0,0,500),house=(i,x,w)=>way(i,{building:'house'},x,0,w,10);
+ const a=f([house(1,0,5)]),q=f([house(2,4.9,5),house(3,-5,15),house(4,1,3)]);
+ const homes=s=>s.layers.find(l=>l.kind==='building').primitives;
+ homes(q).forEach(p=>p.generalized=true);
+ const audit={},first=JSON.stringify(homes(a)[0]);
+ assert.equal(c.supplementMissingBuildings(a,q,500,audit),1);
+ assert.equal(JSON.stringify(homes(a)[0]),first);
+ assert.equal(audit.trimmed,1);
+ assert.ok(Math.abs(audit.trimmedM2-1)<1e-4);
+ assert.equal(audit.overlaps,2);
+ assert.equal(c.supplementMissingBuildings(a,q,500),0);
+ assert.equal(homes(a).length,2);
+});
+
+test('mapped material vocabularies cover secondary tags and reject unsupported zoning',()=>{
+ const c=app();
+ for(const tags of [{landuse:'forest_plantation'},{landcover:'grass_strip'},{landuse:'allotment_garden'}])
+   assert.ok(c.classifySite(tags).isGreen);
+ for(const tags of [{'area:highway':'parking'},{landuse:'parking_lot'},{parking:'surface_parking'}])
+   assert.ok(c.classifySite(tags).isParking);
+ assert.ok(!c.classifySite({amenity:'parking',location:'underground'}).isParking);
+ const tile=(layer,properties)=>c.vectorFeatureTags(layer,{type:3,properties});
+ for(const name of ['residential','retail','commercial','industrial'])assert.equal(tile('landuse',{class:name}),null);
+ assert.ok(c.classifySite(tile('landuse',{class:'allotments'})).isGreen);
+ assert.ok(c.classifySite(tile('landuse',{class:'other',subclass:'parking'})).isParking);
+ assert.ok(c.classifySite(tile('landuse',{class:'forecourt'})).isPlaza);
+ assert.equal(tile('landuse',{class:'parking',subclass:'underground'}),null);
+});
+
+test('tile fallback keeps separate adjoining houses, courtyard holes and raised volumes',()=>{
+  const c=app(),r=(x,w)=>[[x,0],[x+w,0],[x+w,9],[x,9]],b=(id,x,w)=>({type:'poly',id,points:r(x,w)});
+  const q={primitives:[b('block',0,10),b('house A',0,5),b('house B',5,5),
+    {...b('overhead',0,10),minH:1},{...b('yard',12,10),holes:[[[13,1],[13,4],[16,4],[16,1]]]}]};
+  assert.equal(c.reconcileTileBuildings(q,48).covered,1);
+  assert.equal(q.primitives.map(p=>p.id).join('|'),'house A|house B|overhead|yard');
+  assert.equal(q.primitives.at(-1).holes.length,1);
+});

@@ -150,6 +150,9 @@
     bindSl("sl-zoom", "val-zoom", v => `${Math.round(v)}%`, v => { zoomBy(v * 0.01/state.zoom); });
     bindSl("sl-lw", "val-lw", v => v.toFixed(1), v => { state.lineweight = v; });
     bindSl("sl-hscale", "val-hscale", v => `${v.toFixed(1)}×`, v => { state.heightScale = v; invalidateTerrainCaches(); updateSiteKPIs(); });
+    bindSl("sl-rail-line", "val-rail-line", v => v+" px", v => { state.railLineWidth = v; });
+    bindSl("sl-rail-spacing", "val-rail-spacing", v => v+" m", v => { state.railSpacing = v; });
+    bindSl("sl-rail-tick", "val-rail-tick", v => v+" px", v => { state.railTickLength = v; });
     bindSl("sl-road-wscale", "val-road-wscale", v => `${v.toFixed(2)}×`, v => { state.roadWidthScale = v; invalidateRoadCache(); });
     bindSl("sl-sun-time", "val-sun-time", v => fmtHours(v), v => { state.sunTime = v; updateSunReadouts(); });
     bindSl("sl-sun-az", "val-sun-az", v => `${Math.round(v)}°`, v => { state.sunManualAz = v; updateSunReadouts(); });
@@ -312,6 +315,9 @@
     document.getElementById("btn-map-sat").addEventListener("click", () => switchBasemap("sat"));
     document.getElementById("btn-map-topo").addEventListener("click", () => switchBasemap("topo"));
     document.getElementById("osm-shape").addEventListener("change", syncMapPicker);
+    document.getElementById("flt-buildings").addEventListener("change",syncMapPicker);
+    for(const id of ["osm-lat","osm-lon"])document.getElementById(id).addEventListener("input",syncMapPicker);
+    syncMapPicker();
     document.getElementById("osm-lat").addEventListener("change", syncMapPicker);
     document.getElementById("osm-lon").addEventListener("change", syncMapPicker);
     document.getElementById("osm-server").addEventListener("change", e => { document.getElementById("osm-custom-url-wrap").style.display = e.target.value === "custom" ? "block" : "none"; });
@@ -319,9 +325,11 @@
     document.getElementById("btn-loader-cancel").addEventListener("click", () => cancelActiveFetch(false));
     document.getElementById("btn-osm-select-all").addEventListener("click", () => {
       ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-carparks", "flt-plaza", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = true; });
+      syncMapPicker();
     });
     document.getElementById("btn-osm-clear-filters").addEventListener("click", () => {
       ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-carparks", "flt-plaza", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = false; });
+      syncMapPicker();
     });
     document.getElementById("btn-osm-find").addEventListener("click", findLocation);
     document.getElementById("osm-search").addEventListener("keydown", e => { if (e.key === "Enter") findLocation(); });

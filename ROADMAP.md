@@ -1,8 +1,28 @@
 # Research and engineering roadmap
 
-## v1.5.2 — Owner review
+## v1.5.3.1 — Mapping review
 
-Use the [fabrication and railway acceptance checks](docs/FABRICATION_1_5_2.md). Inspect the mixed-stock floor traces, underground references, Nairn bank shelves and hybrid alignment before any merge. Keep the development branch open for owner approval.
+Review [PR 23](https://github.com/Ictoaun/AxoCad/pull/23) on top of v1.5.3 (PR 22). Keep main unchanged pending explicit approval. Inspect the Leicester canal crossing in the [comparison notes](docs/MAPPING_1_5_3_1.md), the railway sample, real terrace blocks and mapped car parks. Track unresolved approach grades, unverified terrace divisions and missing evidence when only generalised tiles load. Recheck source terms and browser availability before adding regional providers. Preserve separate parking and plaza data.
+
+## v1.5.4 — Fabrication precision and printing reliability
+
+Open issues from owner feedback. The stage one controls are regression inputs. No global manufacturing fix is implied.
+
+| Priority and workflow | Evidence and next acceptance check |
+|---|---|
+| High · missing road, path, rail cutouts | Reproduced upstream profile loss and crossing subtraction. Recompare Leicester and tests/network-checks.mjs at each boundary from master to layer subtraction, tolerance filtering, kerf, tiling, placement and exported DXF. Account for every rejected component and distinguish a missing source from a dropped operation. |
+| High · buried or duplicate engraving and underlying cuts | Reported on real jobs. The five-sheet rail control passes. Use ownership-checks, stepped Nairn and mixed stocks. Clip each operation to exposed material, keep intentional registration and sockets, and measure duplicate, outside and hidden lengths independently. Verify floors on and off. |
+| High · thickness, seating and recess depth | Check 1, 2, 3, 5 mm and mixed stocks. Compare requested and achievable steps, foundation protection, insert clearances and component seating after reassignment. Reject impossible depths with an explanation. |
+| High · rail and bridge manufacturing | Trace separate decks, raised track stock and water inserts through cutting and print previews. Check abutment support, landings and hybrid registration on steep terrain. Never manufacture the drawing marks. |
+| High · printing and hybrid reliability | Repeat studio open, change, cancel and reopen with Nairn and Railway.json. Compare preview bounds against independent STL, OBJ and 3MF measurements. Check disconnected pieces, winding, intersections, wall thickness, seats, common origin and build volume. Confirm in a slicer and perform physical fit tests before production claims. |
+| Medium · management and controls | Keep Model → Layers & Components → Sheets / Beds → Export. Make physical ownership explicit per layer. Check filtering, previous/next, individual and batch material changes and stock-to-bed assignment. Retain 1000 × 700 mm landscape defaults and custom jobs. Remove redundant presets only after a workflow test. |
+| High · production validation | Read back every layer and sheet independently, compare operation lengths, flag thin webs and unsupported islands, and block invalid packages. Cross-check genuine drawing units and sheet orientation in downstream software. |
+
+## v1.5.5 — Consolidation, optimisation and quality assurance
+
+Profile memory and cache invalidation on dense sites, test repeated imports in additional browsers, review old code paths, add larger independent station and coast comparisons and repeat visual and export acceptance. Keep manufacturing and survey limitations visible.
+
+## v1.5.2 — Merged in PR 21
 
 Remaining work includes live station and tramway surveys, measured bridge clearances, arbitrary 3D seat machining, pitched printable roofs, physical fit trials, dedicated slicer imports and larger audits of multi-level rail crossings. Preserve unknowns when there is no source evidence.
 

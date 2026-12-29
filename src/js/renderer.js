@@ -1,10 +1,10 @@
     let deckCache;
     function visibleDecks(layers,draped){
       const transport=layers.filter(l=>["rail","road","footpath"].includes(l.kind));
-      const sig=[state.siteRadiusM,state.siteClipShape,draped,state.terrain.heightsM,state.terrain.reliefScale,
+      const sig=[state.siteRadiusM,state.siteClipShape,state.roadWidthScale,draped,state.terrain.heightsM,state.terrain.reliefScale,
         ...transport.flatMap(l=>[l,l.primitives,l.primitives.length])];
       if(deckCache?.sig.length===sig.length&&deckCache.sig.every((v,i)=>sig[i]===v))return deckCache.parts;
-      const parts=deckSurfaces(transport,cadSitePlate(),draped?sampleTerrainSlabZ:()=>0,draped);
+      const parts=deckSurfaces(transport,cadSitePlate(),draped?sampleTerrainSlabZ:()=>0,draped,draped?state.terrain.reliefScale??1:1,state.roadWidthScale||1);
       deckCache={parts,sig};return parts;
     }
 
@@ -377,156 +377,113 @@
         }
       };
 
+      // Distances are planar stationing in metres. Only the symbol weight
+      // and tick length are in drawing pixels. Never re-phase on camera motion.
+      const marks=new Set(),railEnds=new Map();
+      const drawRails=(layer,items,zAt,onDeck=false)=>{
+        const stroke=layer.customColor?layer.color:theme.railSurface;
+        const weight=clamp(state.railLineWidth,.4,3)*clamp(lw,.7,1.5);
+        const metres=clamp(state.railSpacing,6,32),step=metres/getMetersPerSlab();
+        const half=clamp(state.railTickLength,0,12)/2;
+        // At small scales fade crowded ticks while retaining their exact stations.
+        const visibility=clamp((step*unitScale-1)/3,0,1);
+        const detailed=half>0&&visibility>0;
+        const lines=[],ticks=[];
+        for(const p of items){
+          if(p.referenceOnly||p.buried||p.type==="poly")continue;
+          const source=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+          if(source.length<2)continue;
+          const points=[source[0]];
+          for(let i=1;i<source.length;i++){
+            if(draped&&!onDeck)points.push(...terrainSegmentPoints(source[i-1],source[i],state.terrain.gridSize).slice(1));
+            else points.push(source[i]);
+          }
+          const path=points.map(([x,y],i)=>{
+            const joint=!onDeck&&(i===0||i===points.length-1)?railEnds.get(cadKey([x,y])):undefined;
+            const z=joint??(zAt(x,y)+.1);
+            return {...toScreen(x,y,z),z};
+          });
+          lines.push(path);
+          if(!detailed)continue;
+          let travelled=0;
+          const gap=step/2;
+          for(let i=1;i<path.length;i++){
+            const a=path[i-1],b=path[i],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+            const [x0,y0]=points[i-1],[x1,y1]=points[i],d=Math.hypot(x1-x0,y1-y0);
+            const start=travelled;travelled+=d;
+            if(!Number.isFinite(d)||d<1e-9||len<1e-8)continue;
+            if(Math.max(a.x,b.x)<-half||Math.min(a.x,b.x)>W+half||Math.max(a.y,b.y)<-half||Math.min(a.y,b.y)>H+half)continue;
+            for(let k=Math.max(0,Math.ceil((start-gap)/step-1e-10));gap+k*step<travelled-step*1e-10;k++){
+              const t=(gap+k*step-start)/d,X=x0+(x1-x0)*t,Y=y0+(y1-y0)*t;
+              const pos=cadKey([X,Y,a.z+(b.z-a.z)*t]);
+              if(marks.has(pos))continue;
+              marks.add(pos);
+              // Project the station itself. Perspective is not affine in XY.
+              const {x,y}=toScreen(X,Y,a.z+(b.z-a.z)*t),u=half*dy/len,v=half*dx/len;
+              ticks.push([{x:x+u,y:y-v},{x:x-u,y:y+v}]);
+            }
+          }
+        }
+        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*.83]]){
+          if(!paths.length)continue;
+          const alpha=key==="sleepers"?visibility:1;
+          if(isSvg){
+            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(3)+","+q.y.toFixed(3)).join(" ")).join(" ");
+            svgCollector.push(`<path data-rail="${key}" d="${d}" opacity="${alpha}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+          }else{
+            targetCtx.save();targetCtx.globalAlpha*=alpha;targetCtx.beginPath();targetCtx.setLineDash([]);
+            for(const r of paths)r.forEach((q,i)=>i?targetCtx.lineTo(q.x,q.y):targetCtx.moveTo(q.x,q.y));
+            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";
+            targetCtx.stroke();targetCtx.restore();
+          }
+        }
+      };
+
+      let planFaces;
       const drawTransportNetwork = (layer, zAt) => {
-        const isFoot = layer.kind === "footpath",isRail=layer.kind==="rail";
-        const edgeCol = isRail?theme.railSurface:isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
-        const fillCol = isRail?theme.railSurface:isFoot ? (theme.footpathSurface || theme.roadSurface) : theme.roadSurface;
+        const isFoot = layer.kind === "footpath";
+        const edgeCol = isFoot ? (theme.footpathEdge || theme.roadEdge) : theme.roadEdge;
+        const fillCol = isFoot ? (theme.footpathSurface || theme.roadSurface) : theme.roadSurface;
         const customFill = layer.customColor ? (layer.fill || layer.color) : null;
         const finalFill = customFill || fillCol;
         const pxPerM = unitScale / getMetersPerSlab();
-        const detail = clamp((pxPerM - 0.075) / 0.45, 0, 1);
-        const farLod = !exporting && detail < 0.24;
-        const widthScale = isRail?1:clamp(Number(state.roadWidthScale) || 1, 0.55, 1.8);
-        const lineScale = clamp(lw, 0.75, 1.45);
-        
-
-        // Area mapped roads and pedestrian areas share the road palette. At small
-        // scales, simplify their outlines and omit sub-pixel polygons that create blobs.
-        layer.primitives.forEach(p => {
-          if (p.type !== "poly" || !Array.isArray(p.points) || p.points.length < 3) return;
-          const areaTolerance = (0.015 + 0.55 * (1 - detail)) / Math.max(0.1, unitScale);
-          const areaPts = !exporting && !p.holes?.length && p.points.length > 28 && detail < 0.98 ? simplifyClosedRingDP(p.points, areaTolerance) : p.points;
-          if (areaPts.length < 3) return;
-          const zLift = isFoot ? 0.075 : 0.095;
-          const outer = areaPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
-          const holes = (p.holes || []).map(h => h.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift)));
-          if (farLod) {
-            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-            outer.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); });
-            if (Math.max(0, maxX - minX) * Math.max(0, maxY - minY) < 1.25) return;
+        const ws=state.roadWidthScale||1,items=layer.primitives;
+        const single=items.length===1&&items[0].type!=="poly"&&!items[0].bridge;
+        // Preserve the editable one-stroke SVG convention for isolated lines.
+        // Even at distance, never round widths or decimate in screen cells.
+        if(state.showUnifiedRoads&&!(isSvg&&single&&!visibleLayers.some(l=>l.kind===layer.kind&&l.primitives.some(p=>p.bridge)))){
+          const project=ring=>ring.map(([x,y])=>toScreen(x,y,zAt(x,y)));
+          const edgeWidth=Math.min((isFoot?.27:.47)*lw,pxPerM*(isFoot?.22:.5));
+          if(visibleLayers.filter(l=>l.kind===layer.kind).length===1){
+            planFaces??=getUnifiedRoadSurfaces(ws,separateDecks);
+            for(const face of isFoot?planFaces.footPolys:planFaces.carriagePolys)
+              drawCompoundPoly(project(face.outer),face.holes.map(project),finalFill,edgeCol,edgeWidth);
+          }else{
+            for(const [outer,...holes] of cadTransport([layer],cadSitePlate(),ws,separateDecks)[layer.kind])
+              drawCompoundPoly(project(outer),holes.map(project),finalFill,edgeCol,edgeWidth);
           }
-          const areaFill = hexToRgba(finalFill, 0.76 + 0.20 * detail);
-          const areaEdge = detail < 0.32 ? null : edgeCol;
-          drawCompoundPoly(outer, holes, areaFill, areaEdge, (0.22 + 0.22 * detail) * lw);
-        });
-
-        const roadPriority = highway => {
-          const h = String(highway || "").toLowerCase().split(/[;,]/)[0].trim();
-          const priorities = { motorway: 9, motorway_link: 8, trunk: 8, trunk_link: 7, primary: 7, primary_link: 6, secondary: 6, secondary_link: 5, tertiary: 5, tertiary_link: 4, unclassified: 4, residential: 3, living_street: 3, pedestrian: 2, service: 2, track: 2, cycleway: 2, footway: 1, path: 1, steps: 1, bridleway: 1 };
-          return priorities[h] || (isFoot ? 1 : 3);
-        };
-        const simplifyTolerance = (0.045 + 0.74 * (1 - detail)) / Math.max(0.1, unitScale);
-        const minWidthPx = isFoot ? 0.70 + 0.68 * detail : 0.58 + 1.10 * detail;
-        const maxWidthPx = isFoot ? 0.95 + 6.55 * detail : 1.30 + 13.70 * detail;
-        const defaultWidthM = isRail?3:isFoot ? 1.8 : 4.8;
-        const candidates = [];
-
-        layer.primitives.forEach(p => {
-          let rawPts = null;
-          if (p.type === "line") rawPts = [[p.x1, p.y1], [p.x2, p.y2]];
-          else if (p.type === "polyline" && Array.isArray(p.points)) rawPts = p.points;
-          if (!rawPts || rawPts.length < 2) return;
-          const pts = [];
-          rawPts.forEach(q => {
-            if (!Array.isArray(q) || !Number.isFinite(Number(q[0])) || !Number.isFinite(Number(q[1]))) return;
-            const prev = pts[pts.length - 1];
-            if (!prev || Math.hypot(q[0] - prev[0], q[1] - prev[1]) > (exporting?0:0.025)) pts.push(q);
-          });
-          if (pts.length < 2) return;
-          const drawPts = !isRail&&!exporting && detail < 0.995 ? simplifyPolylineDP(pts, simplifyTolerance) : pts;
-          if (drawPts.length < 2) return;
-          const zLift = isFoot ? 0.075 : 0.095;
-          const screenPts = drawPts.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]) + zLift));
-          let lengthPx = 0;
-          for (let i = 1; i < screenPts.length; i++) lengthPx += Math.hypot(screenPts[i].x - screenPts[i - 1].x, screenPts[i].y - screenPts[i - 1].y);
-          const priority = roadPriority(p.highway);
-          const minPathPx = (priority >= 6 ? 1.7 : (isFoot ? 0.45 : 2.6)) + (1 - detail) * (priority >= 6 || isFoot ? 0.7 : 1.7);
-          if (!isRail&&!exporting && detail < 0.46 && lengthPx < minPathPx) return;
-          const widthM = clamp((Number(p.widthM) || defaultWidthM) * widthScale, 0.3, isFoot ? 12.0 : 45.0);
-          const physicalPx = widthM * pxPerM * (0.82 + 0.22 * detail);
-          const screenWidth = exporting ? widthM*pxPerM : isRail?Math.max(.52,widthM*pxPerM):clamp(physicalPx, minWidthPx, maxWidthPx) * lineScale;
-          candidates.push({ screenPts, width: screenWidth, priority, lengthPx });
-        });
-
-        // Screen-space generalisation removes near-parallel duplicates that are
-        // closer than the output pixel grid can resolve. Crossings are preserved.
-        const occupied = new Map(), filtered = [];
-        // The extra screen-space pass is reserved for genuinely dense, zoomed-out
-        // networks; small sites keep the faster direct path rendering.
-        const densityLod = !isRail&&!exporting && detail < 0.72 && candidates.length > 120;
-        if (densityLod) candidates.sort((a, b) => b.priority - a.priority || b.lengthPx - a.lengthPx);
-        const cellSize = 2.15 - 0.55 * detail, sampleStep = Math.max(2.8, cellSize * 1.55);
-        const angleDiff = (a, b) => { const d = Math.abs(a - b) % Math.PI; return Math.min(d, Math.PI - d); };
-        const collectSamples = pts => {
-          const samples = []; let carry = 0;
-          for (let i = 1; i < pts.length; i++) {
-            const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-            if (len < 1e-5) continue;
-            const angle = ((Math.atan2(dy, dx) % Math.PI) + Math.PI) % Math.PI;
-            let dist = sampleStep - carry;
-            while (dist < len) {
-              const t = dist / len, x = a.x + dx * t, y = a.y + dy * t;
-              samples.push({ key: `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)}`, angle });
-              dist += sampleStep;
-            }
-            carry = Math.max(0, len - (dist - sampleStep));
-            if (i === 1) samples.push({ key: `${Math.floor(a.x / cellSize)},${Math.floor(a.y / cellSize)}`, angle });
-            if (i === pts.length - 1) samples.push({ key: `${Math.floor(b.x / cellSize)},${Math.floor(b.y / cellSize)}`, angle });
+          return;
+        }
+        const groups=new Map(),project=r=>r.map(([x,y])=>toScreen(x,y,zAt(x,y)));
+        for(const p of items){
+          if(p.type==="poly"){
+            drawCompoundPoly(project(p.points),(p.holes||[]).map(project),finalFill,null,0);
+            continue;
           }
-          if (!samples.length && pts.length > 1) {
-            const a = pts[0], b = pts[pts.length - 1], angle = ((Math.atan2(b.y - a.y, b.x - a.x) % Math.PI) + Math.PI) % Math.PI;
-            samples.push({ key: `${Math.floor(a.x / cellSize)},${Math.floor(a.y / cellSize)}`, angle });
+          const width=(p.widthM||(isFoot?1.8:4.8))*ws*pxPerM;
+          if(!groups.has(width))groups.set(width,[]);
+          groups.get(width).push(project(p.points||[[p.x1,p.y1],[p.x2,p.y2]]));
+        }
+        for(const [width,paths] of groups){
+          if(isSvg){
+            const d=paths.map(r=>r.map((pt,i)=>(i?"L":"M")+pt.x.toFixed(3)+","+pt.y.toFixed(3)).join(" ")).join(" ");
+            svgCollector.push(`<path d="${d}" fill="none" stroke="${escapeXml(finalFill)}" stroke-width="${width.toFixed(5)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+          }else{
+            targetCtx.beginPath();
+            for(const r of paths)r.forEach((pt,i)=>i?targetCtx.lineTo(pt.x,pt.y):targetCtx.moveTo(pt.x,pt.y));
+            targetCtx.strokeStyle=finalFill;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";targetCtx.stroke();
           }
-          return samples;
-        };
-        candidates.forEach(candidate => {
-          const samples = densityLod ? collectSamples(candidate.screenPts) : [];
-          let overlaps = 0;
-          if (densityLod && samples.length >= 4) {
-            samples.forEach(sample => {
-              const existing = occupied.get(sample.key) || [];
-              if (existing.some(angle => angleDiff(angle, sample.angle) < 0.34)) overlaps++;
-            });
-            if (overlaps / samples.length > 0.82) return;
-          }
-          filtered.push(candidate);
-          if (densityLod) samples.forEach(sample => {
-            const existing = occupied.get(sample.key) || [];
-            existing.push(sample.angle); occupied.set(sample.key, existing);
-          });
-        });
-
-        if (!filtered.length) return;
-        const groups = new Map();
-        filtered.forEach(candidate => {
-          const widthKey = exporting ? candidate.width : Math.round(candidate.width * 4) / 4;
-          let group = groups.get(widthKey);
-          if (!group) { group = { width: widthKey, paths: [] }; groups.set(widthKey, group); }
-          group.paths.push(candidate.screenPts);
-        });
-        const ordered = [...groups.values()].sort((a, b) => b.width - a.width);
-        const drawPass = (stroke, extraWidth, alpha = 1) => {
-          if (isSvg) {
-            ordered.forEach(group => {
-              const w = group.width + (exporting?Math.min(extraWidth,group.width*.09):extraWidth);
-              const d = group.paths.map(path => path.map((pt, i) => `${i ? "L" : "M"}${pt.x.toFixed(3)},${pt.y.toFixed(3)}`).join(" ")).join(" ");
-              svgCollector.push(`<path d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${w.toFixed(5)}" stroke-linecap="round" stroke-linejoin="round" opacity="${clamp(alpha, 0, 1).toFixed(3)}"/>`);
-            });
-          } else {
-            // The layer renderer already applies layer.opacity to the canvas.
-            targetCtx.save(); targetCtx.globalAlpha *= clamp(alpha, 0, 1);
-            ordered.forEach(group => {
-              targetCtx.beginPath();
-              group.paths.forEach(path => path.forEach((pt, i) => i === 0 ? targetCtx.moveTo(pt.x, pt.y) : targetCtx.lineTo(pt.x, pt.y)));
-              targetCtx.strokeStyle = stroke; targetCtx.lineWidth = group.width + (exporting?Math.min(extraWidth,group.width*.09):extraWidth);
-              targetCtx.lineCap = "round"; targetCtx.lineJoin = "round"; targetCtx.setLineDash([]); targetCtx.stroke();
-            });
-            targetCtx.restore();
-          }
-        };
-        const casing = exporting ? 1 : clamp((detail - 0.14) / 0.58, 0, 1);
-        if (state.showUnifiedRoads && casing > 0.015) drawPass(edgeCol, (isFoot ? 0.32 : 0.58) * casing, 0.62 + 0.30 * casing);
-        drawPass(finalFill, 0, 1);
+        }
       };
       const PLATE = 50, corners = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
       const lw = state.lineweight, layerAnchors = [];
@@ -717,6 +674,14 @@
       // The live view uses continuous vector strokes for roads; SDF union is reserved for 3D CAD mesh generation.
 
       const lastRoute=visibleLayers.findLast(l=>["road","rail","footpath"].includes(l.kind));
+      const decks=lastRoute&&(draped||!state.explosion)?visibleDecks(visibleLayers,draped):[];
+      // A flat drawing without height evidence needs draw order, not a
+      // fictitious slab lift. Keep the plan union intact across both ends.
+      const separateDecks=draped||decks.some(d=>d.members.some(p=>p.deckMinM>0));
+      const deckZ=d=>(draped?0:stackBase)+(separateDecks?d.z:0);
+      for(const deck of decks)if(deck.layer.kind==="rail")for(const p of deck.members)if(p.points?.length){
+        for(const q of [p.points[0],p.points.at(-1)])railEnds.set(cadKey(q),deckZ(deck)+.1);
+      }
       // 3. Draw Layers Bottom-to-Top
       visibleLayers.forEach((layer, idx) => {
         const z = draped ? 0 : stackBase+idx * state.explosion * 0.8;
@@ -791,17 +756,31 @@
             }else{
               targetCtx.beginPath();clip.forEach((p,i)=>i?targetCtx.lineTo(p.x,p.y):targetCtx.moveTo(p.x,p.y));targetCtx.closePath();targetCtx.clip();
             }
-            drawTransportNetwork({...layer,primitives:layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge))},zAt);
-            if(isSvg)svgCollector.push("</g>");
           }
+          const route=layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge||!separateDecks&&layer.kind!=="rail"));
+          if(layer.kind==="rail")drawRails(layer,route,zAt);
+          else if(!draped)drawTransportNetwork({...layer,primitives:route},zAt);
+          if(!draped&&isSvg)svgCollector.push("</g>");
           if(isSvg)svgCollector.push("</g>");
           if (!isSvg) targetCtx.restore();
           if(assembled&&layer===lastRoute){
-            const decks=visibleDecks(visibleLayers,draped);
-            for(const {layer:l,poly,z:height} of decks){
-              const project=r=>r.map(([x,y])=>toScreen(x,y,(draped?0:stackBase)+height+.11));
-              const fill=terrainFeatureFill(l,{},theme);
-              drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),fill,l.customColor?l.color:theme.roadEdge,.36*lw);
+            const seen=new Set();
+            for(const deck of decks){
+              const {layer:l,poly,members,abutments}=deck,top=deckZ(deck);
+              const project=r=>r.map(([x,y])=>toScreen(x,y,top));
+              if(isSvg)svgCollector.push(`<g opacity="${clamp(Number(l.opacity??1),0,1)}">`);
+              else{targetCtx.save();targetCtx.globalAlpha=l.opacity??1;}
+              if(l.kind==="rail"){
+                const tracks=members.filter(p=>!seen.has(p));
+                drawRails(l,tracks,()=>top,true);
+                tracks.forEach(p=>seen.add(p));
+              }else{
+                const fill=terrainFeatureFill(l,{},theme);
+                if(separateDecks)for(const face of abutments)
+                  drawCompoundPoly(face.map(([x,y,h])=>toScreen(x,y,(draped?0:stackBase)+h)),[],fill,null,0);
+                drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),fill,null,0);
+              }
+              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
             }
           }
           return;

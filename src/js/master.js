@@ -6,55 +6,111 @@
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
     const cadSitePlate=()=>buildClipPolygon(48,state.siteClipShape||"square");
     const cadFace=p=>[p.points,...(p.holes||[])];
-    function cadTransport(layers,plate){
-      // Round caps in model space. Union width-correct outlines before
-      // clipping, so an isolated thin path cannot disappear in a raster cell.
+    // Assemble metric strips. Only the uncovered outside sector belongs to
+    // a bend. A whole joint disc adds material behind a narrow continuation.
+    function cadTransport(layers,plate,widthScale=1,groundOnly=false,mps=getMetersPerSlab()){
       const result={};
       for(const kind of ["road","footpath","rail"]){
-        const shapes=[];
-        for(const l of layers.filter(l=>l.kind===kind))for(const p of l.primitives){
-          if(p.referenceOnly)continue;
-          if(p.type==="poly"){shapes.push(cadFace(p));continue;}
-          const points=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
-          const w=(p.widthM||(kind==="road"?4.8:kind==="rail"?3:1.8))/(2*getMetersPerSlab());
-          for(let i=1;i<points.length;i++){
-            const a=points[i-1],b=points[i],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
-            if(cadKey(a)===cadKey(b))continue;
-            const ring=[];
-            for(const [j,q] of [b,a].entries())for(let k=0;k<=12;k++){
-              const t=angle+(j-.5+k/12)*Math.PI;
-              ring.push([cadRound(q[0]+Math.cos(t)*w),cadRound(q[1]+Math.sin(t)*w)]);
+        const shapes=[],ends=new Map(),strips=[],through=new Set();
+        for(const l of layers)if(l.kind===kind)for(const p of l.primitives){
+          if(p.referenceOnly||p.buried)continue;
+          if(p.type==="poly"){if(!(groundOnly&&p.bridge))shapes.push(cadFace(p));continue;}
+          const source=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
+          if(!source||source.length<2)continue;
+          const points=source.filter((b,i)=>!i||Math.hypot(b[0]-source[i-1][0],b[1]-source[i-1][1])>1e-8);
+          if(points.length<2)continue;
+          const w=(p.widthM||(kind==="road"?4.8:kind==="rail"?3:1.8))*(kind==="rail"?1:widthScale)/(2*mps);
+          for(const [a,b] of [[points[0],points[1]],[points.at(-1),points.at(-2)]]){
+            const key=cadKey(a);
+            if(!ends.has(key))ends.set(key,[]);
+            ends.get(key).push({a,b,w,bridge:p.bridge});
+          }
+          for(let i=1;i<points.length-1;i++)through.add(cadKey(points[i]));
+          if(points.length>2&&cadKey(points[0])===cadKey(points.at(-1)))through.add(cadKey(points[0]));
+          if(groundOnly&&p.bridge)continue;
+          strips.push({points,w});
+        }
+        const groups=new Map();
+        for(const {points,w} of strips){
+          const closed=points.length>2&&cadKey(points[0])===cadKey(points.at(-1));
+          const end=closed?ClipperLib.EndType.etClosedLine:ClipperLib.EndType.etOpenButt;
+          const d=Math.max(1,Math.round(w*profileGrid));
+          if(!groups.has(d))groups.set(d,new ClipperLib.ClipperOffset(2,Math.max(1,d*.006)));
+          const path=points.map(([x,y])=>({X:Math.round(x*profileGrid),Y:Math.round(y*profileGrid)}));
+          groups.get(d).AddPath(path,ClipperLib.JoinType.jtRound,end);
+        }
+        for(const [delta,offset] of groups){
+          const tree=new ClipperLib.PolyTree();offset.Execute(tree,delta);
+          for(const poly of fromTree(tree,profileGrid))shapes.push(poly);
+        }
+        for(const [key,list] of ends){
+          const {a}=list[0];
+          if(through.has(key)||groundOnly&&list.every(t=>t.bridge))continue;
+          if(list.length===1){
+            if(!list[0].bridge)shapes.push([Array.from({length:24},(_,i)=>[
+              a[0]+list[0].w*Math.cos(i*Math.PI/12),a[1]+list[0].w*Math.sin(i*Math.PI/12)])]);
+            continue;
+          }
+          for(const t of list)t.angle=Math.atan2(t.b[1]-a[1],t.b[0]-a[0]);
+          list.sort((s,t)=>s.angle-t.angle);
+          for(let i=0;i<list.length;i++){
+            const u=list[i],v=list[(i+1)%list.length];
+            const arc=v.angle-u.angle+(i===list.length-1?2*Math.PI:0)-Math.PI;
+            if(arc<1e-7||groundOnly&&u.bridge&&v.bridge)continue;
+            // Opposing butt ends already meet. Interpolate *only* between
+            // the two outside shoulders. Never snap arbitrary nearby roads.
+            // Use the same rounded end normal as ClipperOffset. Independent
+            // floating point rounding here produces hairline loops at the seam.
+            const shoulder=(edge,side)=>{
+              const [x,y]=edge.a.map(v=>Math.round(v*profileGrid)),[u,v]=edge.b.map(t=>Math.round(t*profileGrid));
+              const d=side*Math.round(edge.w*profileGrid)/Math.max(1,Math.hypot(u-x,v-y));
+              return [Math.round(x-(v-y)*d)/profileGrid,Math.round(y+(u-x)*d)/profileGrid];
+            };
+            const n=Math.ceil(arc/(Math.PI/12)),sector=[a];
+            for(let j=0;j<=n;j++){
+              const t=j/n,theta=u.angle+Math.PI/2+arc*t,r=u.w+(v.w-u.w)*t;
+              sector.push(j===0?shoulder(u,1):j===n?shoulder(v,-1):[a[0]+r*Math.cos(theta),a[1]+r*Math.sin(theta)]);
             }
-            shapes.push([ring]);
+            // Extend into the existing strips to overlap their grid-rounded
+            // butt edges. These points are strictly inside the two shoulders.
+            const inside=edge=>{
+              const d=Math.min(edge.w*.04,Math.hypot(edge.b[0]-a[0],edge.b[1]-a[1])*.25);
+              return [a[0]+d*Math.cos(edge.angle),a[1]+d*Math.sin(edge.angle)];
+            };
+            sector[0]=inside(u);
+            sector.push(inside(v));
+            shapes.push([sector]);
           }
         }
-        let multi=shapes.length?polygonEngine.intersection(shapes,[plate]):[];
-        if(kind==="footpath"&&multi.length&&result.road.length)multi=polygonEngine.difference(multi,result.road);
-        result[kind]=multi;
+        result[kind]=shapes.length?meetProfiles(shapes,[[plate]]):[];
       }
       return result;
     }
 
     function masterSite(){
       const plate=cadSitePlate(),layers=presentationLayers().filter(l=>l.visible).map(l=>l.kind==="rail"?{...l,primitives:l.primitives.filter(p=>!p.referenceOnly)}:l),notes=[];
-      let transport;
-      try{transport=cadTransport(layers,plate);}
-      catch(e){
-        const r=getUnifiedRoadSurfaces(1);
-        transport={rail:cadTransport(layers.filter(l=>l.kind==="rail"),plate).rail,road:r.carriagePolys.map(p=>[p.outer,...p.holes]),footpath:r.footPolys.map(p=>[p.outer,...p.holes])};
-        notes.push("Transport union failed. Metric grid fallback used. Inspect narrow paths.");
-      }
+      const transport=cadTransport(layers,plate);
       const polygons=transport=>layers.map(l=>{
         if(!transport[l.kind])return l;
-        const parts=polygonParts(transport[l.kind]);
-        if(parts.length!==transport[l.kind].length)notes.push("Check tiny or invalid "+l.kind+" components.");
+        // These rings come from the integer profile engine. A tiny valid
+        // opening must never invalidate the entire connected street network.
+        // Check topology on the exact grid used to produce the intersection,
+        // before returning to slab coordinates. Do not fill or omit holes.
+        const parts=[];
+        for(const poly of transport[l.kind]){
+          const grid=poly.map(r=>r.map(([x,y])=>[Math.round(x*profileGrid),Math.round(y*profileGrid)]));
+          const [face]=polygonParts([grid]);
+          if(!face)throw Error("Invalid "+l.kind+" boundary in the master network. Check source geometry before export.");
+          const restore=r=>r.map(([x,y])=>[x/profileGrid,y/profileGrid]);
+          parts.push({points:restore(face.points),holes:face.holes.map(restore)});
+        }
         return {...l,primitives:parts.map(p=>({...p,type:"poly"}))};
       });
       const mapped=polygons(transport);
       const bridgeLayers=layers.filter(l=>["road","footpath","rail"].includes(l.kind)).map(l=>({...l,primitives:l.primitives.filter(p=>p.bridge)}));
       const spans=bridgeLayers.some(l=>l.primitives.length);
-      const ground=spans?polygons(cadTransport(layers.map(l=>({...l,primitives:l.primitives.filter(p=>!p.bridge)})),plate)):mapped;
-      if(spans)notes.push("Bridge spans are mapped. Deck levels are schematic where vertical survey data is missing.");
+      const ground=spans?polygons(cadTransport(layers,plate,1,true)):mapped;
+      if(spans)notes.push("Tagged decks are separate in 3D. Levels use terrain and mapped constraints where available. Check approach grades.");
       const credits=sourceCredits(state.dataSources);
       if(/^Terrarium/.test(state.terrain.sourceLabel||"")&&state.terrain.heightsM)
         credits.push("Elevation via Mapzen Terrain Tiles / AWS | github.com/tilezen/joerd/blob/master/docs/attribution.md",
@@ -63,7 +119,7 @@
           "Global SRTM and GMTED2010 courtesy USGS. ETOPO1 courtesy NOAA.");
       const features=layers.flatMap(l=>l.primitives);
       return {layers:mapped,plate,notes,credits,
-        bridgeLayers,ground,
+        bridgeLayers,ground,approaches:layers.filter(l=>["road","footpath","rail"].includes(l.kind)),
         span:96*getMetersPerSlab(),
         reference:{origin:"Site centre, east X, north Y",latitude:state.geoLat,longitude:state.geoLon,
           projection:"Local site approximation. Use GeoJSON for geographic coordinates.",terrainSource:state.terrain.sourceLabel||null,
@@ -113,7 +169,12 @@
         const pts=p.points;
         if(!finite(pts)){counts.invalid++;continue;}
         if(p.layer==="Cut"&&!p.closed)counts.openCuts++;
-        if(p.closed&&!isSimpleRing(pts))counts.selfIntersections++;
+        if(p.closed&&!isSimpleRing(pts)){
+          // A scale-dependent minimum area is not a self-intersection. Verify
+          // small profiles at the actual six-decimal drawing precision.
+          const scaled=pts.map(([x,y])=>[Math.round(x*1e6),Math.round(y*1e6)]);
+          if(!isSimpleRing(scaled))counts.selfIntersections++;
+        }
         if(p.closed&&tolerance){
           const bounds=faceBounds(p),perimeter=pts.reduce((a,q,i)=>a+Math.hypot(q[0]-pts[(i+1)%pts.length][0],q[1]-pts[(i+1)%pts.length][1]),0);
           if(Math.min(bounds[2]-bounds[0],bounds[3]-bounds[1],2*Math.abs(signedPolyArea(pts))/perimeter)<tolerance)counts.smallProfiles++;

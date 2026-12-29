@@ -47,3 +47,15 @@ Development / experimental work stays on branches; main is reserved for reviewed
 `AxoCad release candidate` can be dispatched from the Actions tab once workflow is on the default branch; select the candidate branch and channel/tag. Tags must match package.json: stable vX.Y.Z (main only), development vX.Y.Z-rc.N, experimental vX.Y.Z-exp.N. It runs the same tests on the exact commit, checks build reproducibility and creates a **draft** with versioned HTML, checksum, changelog, data register and report. It will not overwrite existing release/tag. Only the owner publishes after manual sign-off above; development/experimental drafts are marked prerelease. Never publish stable solely because a syntax/build test passes.
 
 Rollback: retain prior stable tag, download its HTML/checksum under Releases, or use the unchanged baseline for historical recovery. Revert a faulty change in a new PR, no force pushes or tag rewriting.
+
+## v1.5.3 additions
+
+Run `npm run test:all` with the same Chromium gate as the PR. Check `test-results/browser-report.json` for the networks, symbols and recovery sections. No external service is required for these tests.
+
+- `tests/intelligence.test.mjs` exercises a licensed OS extract, split clipping, adjacent houses, duplicate rejection and small structures.
+- `tests/retrieval-checks.mjs` simulates an empty tile, HTTP 429/503 responses, partial cache refill, cancellation, polar and antimeridian requests, regional outage, attribution and save/load.
+- `tests/network-checks.mjs` checks a width transition, complete paths, unobstructed crossings, abutments, relative grades, explicit tunnels, open cuttings and a tiny hole within a connected path. The invalid bow tie must still fail.
+- `tests/symbol-checks.mjs` inspects projected geometry and direction, style round-trip, symbol density, all nine active layers, unchanged physical geometry and the assembled, exploded, terrain and plan screenshots. The studio regression checks stack height with decks both on and off.
+- For an additional external check use `python scripts/read-surfaces.py test-results/Railway_Laser.zip` with ezdxf and Shapely. Compare metre and mm exports, subtract hole areas and inspect credits. A passing test on five sheets is limited to that fixture.
+
+Keep live provider comparisons separate from offline runs. See [v1.5.3 measurements](GEOGRAPHY_1_5_3.md) and the [stage two register](../ROADMAP.md).

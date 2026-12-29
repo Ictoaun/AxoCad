@@ -400,6 +400,22 @@
               <label class="chk-row" title="Point trees and shrubs only. Keep forests, hedges and rows."><input id="chk-trees" type="checkbox" checked /><span>Tree dots</span></label>
               <label class="chk-row" title="Hide coarse satellite water for a cleaner vector drawing. The source data stays in the project."><input id="chk-satellite-water" type="checkbox" checked /><span>Satellite water</span></label>
             </div>
+            <details class="fold">
+              <summary>Rail symbols</summary>
+              <p class="hint">Spacing follows the track in map metres. Weight and mark length use drawing pixels. Symbols stay out of CAD.</p>
+              <div class="col">
+                <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">1.1 px</span></label>
+                <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.1" value="1.1" />
+              </div>
+              <div class="col">
+                <label for="sl-rail-spacing"><span>Mark spacing</span><span id="val-rail-spacing" class="val-readout">12 m</span></label>
+                <input id="sl-rail-spacing" type="range" min="6" max="32" step="1" value="12" />
+              </div>
+              <div class="col">
+                <label for="sl-rail-tick"><span>Mark length</span><span id="val-rail-tick" class="val-readout">5 px</span></label>
+                <input id="sl-rail-tick" type="range" min="0" max="12" step="1" value="5" />
+              </div>
+            </details>
             <div class="col">
               <label><span>Base Plate Opacity</span><span id="val-plate-opacity" class="val-readout">16%</span></label>
               <input id="sl-plate-opacity" type="range" min="0" max="50" step="2" value="16" />
@@ -591,6 +607,7 @@
               <button type="button" id="btn-osm-select-all" class="btn-sm">Select all</button>
               <button type="button" id="btn-osm-clear-filters" class="btn-sm">Clear all</button>
             </div>
+            <span class="small-note">Automatic gap checks use worldwide map tiles. In Great Britain, building checks can download up to 96 MB per OS grid square. Generalised outlines may combine terraces.</span>
             <label class="chk-row"><input id="chk-auto-dem" type="checkbox" /><span>Include terrain elevations</span></label>
             <div class="row">
               <button id="btn-osm-fetch" type="button" class="primary" style="flex:1;">Load site</button>

@@ -44,9 +44,9 @@ try{
    await save(name+'.zip',()=>downloadBlob(fabPackage(sample,label),label+'.zip'));
    await save(name+'.json',()=>downloadBlob(JSON.stringify(state),'Project.json'));
    if(name==='Nairn_Riverfront'){
-     await save('Nairn_v1.5.2.dae',()=>exportColladaDAE());
-     await save('Nairn_v1.5.2.stl',()=>exportBinarySTL());
-     await save('Nairn_v1.5.2.gltf',()=>exportGLTF());
+     await save('Nairn_v1.5.3.1.dae',()=>exportColladaDAE());
+     await save('Nairn_v1.5.3.1.stl',()=>exportBinarySTL());
+     await save('Nairn_v1.5.3.1.gltf',()=>exportGLTF());
      for(const id of ['plan','explode','section']){
        await p.evaluate(id=>{
          let preview=document.getElementById('preview-141');

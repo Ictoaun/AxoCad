@@ -1,6 +1,8 @@
-# AxoCad v1.5.2
+# AxoCad v1.5.3.1
 
-**Development build for review.** Read the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md) for controls, test measurements and limitations.
+**Mapping accuracy and geometry stability · development review.** Open the [standalone app](dist/AxoCAD.html) locally. Try **52.642022, −1.143522**, square with a **500 m radius**, then zoom into the canal crossing just southeast of centre. Recovery runs automatically. In Great Britain the OS check can transfer up to 96 MB per grid square with Buildings selected. Network services are required to load new geography. The sample, saved geometry and built-in exports work offline.
+
+In **Layers → Style → Rail symbols**, spacing follows track distance in metres. Weight and tick length stay in drawing pixels. The same numeric spacing from older projects now sets metres. The nine editable categories, ordering, callouts and saved colours are retained. See [measured changes and limits](docs/MAPPING_1_5_3_1.md) and the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md).
 
 Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and immutable original baseline. Start with the [v1.4.1 fabrication guide](docs/FABRICATION_1_4_1.md) for examples, measurements and manual checks. See the [v1.4.0 CAD notes](docs/CAD_1_4_0.md) for the underlying drawing conventions.
 
@@ -42,7 +44,7 @@ npm run test:browser
 # or, after browser installation:
 npm run test:all
 ```
-`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.2.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
+`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.3.1.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
 
 CI verifies the built artifact and baseline checksum, exercises actual Chromium, offline fixtures, visual comparisons, geometry, analysis and exports, and uploads test evidence and standalone HTML. Test and release procedures: [quality gates](docs/QUALITY_GATES.md). Review [data sources and licensing](docs/DATA_SOURCES.md) before distribution, especially commercial use. [Geographic fixtures](tests/fixtures/README.md) and [roadmap](ROADMAP.md) document coverage and limitations. No project-wide code licence has been selected.
 

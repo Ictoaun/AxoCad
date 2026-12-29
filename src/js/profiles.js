@@ -45,7 +45,7 @@
 
     // A bridge is an additional surface. Do not subtract its footprint
     // from the channel, ground-level transport or terrain beneath.
-    function bridgeProfiles(layers,plate){
+    function bridgeProfiles(layers,plate,widthScale=1){
       const groups=new Map();
       for(const l of layers)if(["road","rail","footpath"].includes(l.kind))for(const p of l.primitives){
         if(!p.bridge||p.referenceOnly)continue;
@@ -55,8 +55,18 @@
       }
       const profiles=[];
       for(const {layer,grade,items} of [...groups.values()].sort((a,b)=>a.grade-b.grade)){
-        const shape=cadTransport([{...layer,primitives:items}],plate)[layer.kind];
-        for(const poly of shape)profiles.push({layer,poly,grade});
+        const shape=cadTransport([{...layer,primitives:items}],plate,widthScale)[layer.kind];
+        for(const poly of shape){
+          const members=items.filter(p=>{
+            const points=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+            for(let i=1;i<points.length;i++){
+              const a=points[i-1],b=points[i];
+              if(fabInside([poly],(a[0]+b[0])/2,(a[1]+b[1])/2))return true;
+            }
+            return false;
+          });
+          profiles.push({layer,poly,grade,members});
+        }
       }
       return profiles;
     }
@@ -64,16 +74,49 @@
     // Estimate elevation from the highest intersecting DEM vertex. The
     // small separation distinguishes overlapping surfaces in a drawing,
     // and is never used as a surveyed height or manufacturing dimension.
-    function deckSurfaces(layers,plate,sample,dem){
-      const done=[];
-      for(const entry of bridgeProfiles(layers,plate)){
+    function deckSurfaces(layers,plate,sample,dem,relief=1,widthScale=1,approaches=layers){
+      const profiles=bridgeProfiles(layers,plate,widthScale);
+      if(!profiles.length)return [];
+      const done=[],nodes=new Set();
+      for(const l of approaches)for(const p of l.primitives)if(!p.bridge&&!p.referenceOnly&&!p.buried&&p.type!=="poly"){
+        for(const q of p.points||[[p.x1,p.y1],[p.x2,p.y2]])nodes.add(l.kind+"/"+cadKey(q));
+      }
+      for(const entry of profiles){
         const ring=entry.poly[0];
         let z=-Infinity;
         const probe=r=>{for(const q of r)z=Math.max(z,sample(...q));};
         probe(ring);
         if(dem)for(const piece of clipPolyToTerrainGrid(ring,state.terrain.gridSize))probe(piece);
-        for(const prev of done)if(prev.grade<entry.grade&&polygonEngine.intersection([prev.poly],[entry.poly]).length)z=Math.max(z,prev.z);
-        entry.z=z+.02/getMetersPerSlab();
+        // ele is absolute and only comparable to a georeferenced DEM.
+        // min_height is a relative lower bound. Neither layer nor maxheight
+        // is a surveyed deck height. Never lower a span into terrain.
+        const ground=z;
+        for(const p of entry.members){
+          if(Number.isFinite(p.deckMinM)&&p.deckMinM>0)z=Math.max(z,ground+p.deckMinM*relief/getMetersPerSlab());
+          if(dem&&state.terrain.mode==="real"&&Number.isFinite(p.deckElevationM))
+            z=Math.max(z,(p.deckElevationM-state.terrain.minM)*relief/getMetersPerSlab());
+        }
+        for(const prev of done)if(prev.grade<entry.grade&&polygonEngine.intersection([prev.poly],[entry.poly]).length)z=Math.max(z,prev.z+.02/getMetersPerSlab());
+        entry.z=z>ground?z:ground+.02/getMetersPerSlab();
+        entry.abutments=[];
+        const kind=entry.layer.kind,seen=new Set();
+        for(const p of entry.members){
+          if(p.type==="poly")continue;
+          const pts=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
+          for(const [a,b] of [[pts[0],pts[1]],[pts.at(-1),pts.at(-2)]]){
+            const key=kind+"/"+cadKey(a);
+            if(!nodes.has(key)||seen.has(key))continue;
+            const dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy);
+            if(d<1e-8)continue;
+            const w=(p.widthM||(kind==="road"?4.8:kind==="rail"?3:1.8))*(kind==="rail"?1:widthScale)/(2*getMetersPerSlab());
+            // Clip to the real deck end. No pier or invented approach length.
+            const points=[-w,w].map(t=>[a[0]-dy*t/d,a[1]+dx*t/d]);
+            if(!points.every(q=>pointInPoly(...q,plate)))continue;
+            const [l,r]=points;
+            entry.abutments.push([[...l,sample(...l)],[...r,sample(...r)],[...r,entry.z],[...l,entry.z]]);
+            seen.add(key);
+          }
+        }
         done.push(entry);
       }
       return done;
