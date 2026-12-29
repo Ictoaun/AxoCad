@@ -1,10 +1,10 @@
 # AxoCad v1.5.3.1
 
-**Mapping accuracy and geometry stability · development review.** Open the [standalone app](dist/AxoCAD.html) locally. Try **52.642022, −1.143522**, square with a **500 m radius**, then zoom into the canal crossing just southeast of centre. Recovery runs automatically. In Great Britain the OS check can transfer up to 96 MB per grid square with Buildings selected. Network services are required to load new geography. The sample, saved geometry and built-in exports work offline.
+**Mapping accuracy and geometry stability · merged development build.** Open the [standalone app](dist/AxoCAD.html) locally. Try **52.642022, −1.143522**, square with a **500 m radius**, then zoom into the canal crossing just southeast of centre. Recovery runs automatically. In Great Britain the OS check can transfer up to 96 MB per grid square with Buildings selected. Network services are required to load new geography. The sample, saved geometry and built-in exports work offline.
 
 In **Layers → Style → Rail symbols**, spacing follows track distance in metres. Weight and tick length stay in drawing pixels. The same numeric spacing from older projects now sets metres. The nine editable categories, ordering, callouts and saved colours are retained. See [measured changes and limits](docs/MAPPING_1_5_3_1.md) and the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md).
 
-Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and immutable original baseline. Start with the [v1.4.1 fabrication guide](docs/FABRICATION_1_4_1.md) for examples, measurements and manual checks. See the [v1.4.0 CAD notes](docs/CAD_1_4_0.md) for the underlying drawing conventions.
+Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and [immutable AxoCad 1.0 baseline](baseline/AxoCad_1.0.html). Start with the [v1.4.1 fabrication guide](docs/FABRICATION_1_4_1.md) for examples, measurements and manual checks. See the [v1.4.0 CAD notes](docs/CAD_1_4_0.md) for the underlying drawing conventions.
 
 [Geographical quality and measured changes](docs/GEOGRAPHY_1_5_0.md) · Check estimated dimensions and missing source evidence before relying on exports.
 

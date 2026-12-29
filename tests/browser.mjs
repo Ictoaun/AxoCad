@@ -102,7 +102,7 @@ async function download(p,fn,ext){
 }
 let page,reference;
 try{
- page=await open('dist/AxoCAD.html');reference=await open('baseline/AxoCAD_Atlas_Contour.html');
+ page=await open('dist/AxoCAD.html');reference=await open('baseline/AxoCad_1.0.html');
  assert.match(await page.title(),/AxoCad/);
  const a=await load(page,fixture);await load(reference,fixture);
  assert.deepEqual(a.names,layers);assert.equal(a.invalid,0);assert(a.svgValid);
