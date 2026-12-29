@@ -182,10 +182,14 @@
         renderSkin(addGroup(name+suffix,/^#[0-9a-f]{6}$/i.test(colour)?colour:"#94a3b8",cadKinds[kind],true),region);
       }
 
-      if(skin)for(const {layer,poly,z} of deckSurfaces(master.bridgeLayers,master.plate,slabElevAt,hasRelief)){
+      if(skin)for(const {layer,poly,z,abutments} of deckSurfaces(master.bridgeLayers,master.plate,slabElevAt,hasRelief,1,1,master.approaches)){
         const theme=THEMES[state.theme]||THEMES.vellum,kind=layer.kind;
         const colour=layer.customColor?layer.color:({rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[kind];
         const g=addGroup(cadKinds[kind]+"_Deck",colour||"#94a3b8",cadKinds[kind],true);
+        for(const face of abutments){
+          const [a,b,c,d]=face.map(([x,y,h])=>slabToCadM(x,y,h,s));
+          pushTri(g,a,b,c);pushTri(g,a,c,d);
+        }
         for(const tri of capTriangles({points:poly[0],holes:poly.slice(1)}))
           pushTri(g,...tri.map(([x,y])=>slabToCadM(x,y,z,s)),[0,0,1]);
       }
@@ -843,7 +847,23 @@
     // Convert a vector tile into the same geometry pipeline as OSM. Coordinates
     // are clipped to nominal tile ownership before conversion (prevents buffered duplicates).
     function tilesToElements(tiles){
-      const out=[];
+      const out=[],seams=new Map();
+      // Tiles round the two sides independently. Match only on the SAME edge
+      // of adjacent owners, within one quantisation step and with compatible
+      // direction, transport class, level and structure. Skip ambiguous pairs.
+      const record=(tile,extent,chain,geometry,tags,i,j)=>{
+        const a=chain[i],b=chain[j],x=tile.x,y=tile.y;
+        if(!tags.highway&&!tags.railway)return;
+        const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+        if(length<1e-6)return;
+        for(const axis of [0,1]){
+          const side=a[axis]===0?0:a[axis]===extent?1:-1;
+          if(side<0||Math.abs(b[axis]-a[axis])<1e-8)continue;
+          const key=[tile.z,extent,axis,axis?x:y,(axis?y:x)+side,tags.highway,tags.railway,tags.layer??0,tags.bridge].join("/");
+          if(!seams.has(key))seams.set(key,[]);
+          seams.get(key).push({side,along:a[1-axis],dx:dx/length,dy:dy/length,point:geometry[i],matches:[]});
+        }
+      };
       for(const tile of tiles||[]){
         const n=2**tile.z;
         for(const layer of tile.layers){
@@ -855,7 +875,15 @@
             if(f.type===2){
               for(const part of f.parts){
                 let chain=[];
-                const flush=()=>{if(chain.length>=2)out.push({type:"way",tags,geometry:chain.map(ll)});chain=[];};
+                const flush=()=>{
+                  if(chain.length>=2){
+                    const geometry=chain.map(ll);
+                    record(tile,extent,chain,geometry,tags,0,1);
+                    record(tile,extent,chain,geometry,tags,chain.length-1,chain.length-2);
+                    out.push({type:"way",tags,geometry});
+                  }
+                  chain=[];
+                };
                 for(let i=1;i<part.length;i++){
                   const a=part[i-1].map(v=>v-extent/2),b=part[i].map(v=>v-extent/2);
                   const s=clipSegment(...a,...b,extent/2,"square");
@@ -895,6 +923,21 @@
               }
             }
           }
+        }
+      }
+      for(const entries of seams.values()){
+        entries.sort((a,b)=>a.along-b.along);
+        for(let i=0;i<entries.length;i++){
+          const a=entries[i];
+          for(let j=i+1;j<entries.length&&entries[j].along-a.along<=1;j++){
+            const b=entries[j];
+            if(a.side===b.side||a.dx*b.dx+a.dy*b.dy>-.965)continue;
+            a.matches.push(b);b.matches.push(a);
+          }
+        }
+        for(const a of entries)if(a.side&&a.matches.length===1&&a.matches[0].matches.length===1){
+          const b=a.matches[0];
+          for(const k of ["lat","lon"])a.point[k]=b.point[k]=(a.point[k]+b.point[k])/2;
         }
       }
       // Synthetic feature IDs are local only; undefined member references must not suppress unrelated building ways.

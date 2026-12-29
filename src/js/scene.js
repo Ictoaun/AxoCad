@@ -15,7 +15,7 @@
       setVal("sl-lw", state.lineweight); setTxt("val-lw", Number(state.lineweight).toFixed(1));
       setVal("sl-hscale", state.heightScale); setTxt("val-hscale", `${Number(state.heightScale).toFixed(1)}×`);
       setVal("sl-rail-line", state.railLineWidth); setTxt("val-rail-line", state.railLineWidth+" px");
-      setVal("sl-rail-spacing", state.railSpacing); setTxt("val-rail-spacing", state.railSpacing+" px");
+      setVal("sl-rail-spacing", state.railSpacing); setTxt("val-rail-spacing", state.railSpacing+" m");
       setVal("sl-rail-tick", state.railTickLength); setTxt("val-rail-tick", state.railTickLength+" px");
       setVal("sl-road-wscale", state.roadWidthScale); setTxt("val-road-wscale", `${Number(state.roadWidthScale).toFixed(2)}×`);
       setVal("sel-proj", state.projection); setVal("sel-theme", state.theme); setVal("sel-font", state.fontFamily);

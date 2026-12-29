@@ -6,21 +6,15 @@
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
     const cadSitePlate=()=>buildClipPolygon(48,state.siteClipShape||"square");
     const cadFace=p=>[p.points,...(p.holes||[])];
-    // Build strips once at source width. Round only bends and free ends.
-    // A cap at every segment used to project beyond a narrow continuation
-    // and extend decks into their approaches. Preserve crossings per category.
+    // Assemble metric strips. Only the uncovered outside sector belongs to
+    // a bend. A whole joint disc adds material behind a narrow continuation.
     function cadTransport(layers,plate,widthScale=1,groundOnly=false){
       const result={},mps=getMetersPerSlab();
       for(const kind of ["road","footpath","rail"]){
-        const shapes=[],ends=new Map(),strips=[],abutments=new Set();
+        const shapes=[],ends=new Map(),strips=[],through=new Set();
         for(const l of layers)if(l.kind===kind)for(const p of l.primitives){
           if(p.referenceOnly||p.buried)continue;
-          if(groundOnly&&p.bridge){
-            const ends=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
-            if(ends.length){abutments.add(cadKey(ends[0]));abutments.add(cadKey(ends.at(-1)));}
-            continue;
-          }
-          if(p.type==="poly"){shapes.push(cadFace(p));continue;}
+          if(p.type==="poly"){if(!(groundOnly&&p.bridge))shapes.push(cadFace(p));continue;}
           const source=p.type==="line"?[[p.x1,p.y1],[p.x2,p.y2]]:p.points;
           if(!source||source.length<2)continue;
           const points=source.filter((b,i)=>!i||Math.hypot(b[0]-source[i-1][0],b[1]-source[i-1][1])>1e-8);
@@ -31,6 +25,9 @@
             if(!ends.has(key))ends.set(key,[]);
             ends.get(key).push({a,b,w,bridge:p.bridge});
           }
+          for(let i=1;i<points.length-1;i++)through.add(cadKey(points[i]));
+          if(points.length>2&&cadKey(points[0])===cadKey(points.at(-1)))through.add(cadKey(points[0]));
+          if(groundOnly&&p.bridge)continue;
           strips.push({points,w});
         }
         const groups=new Map();
@@ -46,15 +43,44 @@
           const tree=new ClipperLib.PolyTree();offset.Execute(tree,delta);
           for(const poly of fromTree(tree,profileGrid))shapes.push(poly);
         }
-        for(const list of ends.values()){
-          const {a,b}=list[0];
-          if(list.length===1&&(list[0].bridge||abutments.has(cadKey(a))))continue;
-          if(list.length===2){
-            const c=list[1].b,dx=b[0]-a[0],dy=b[1]-a[1];
-            if(Math.abs(dx*(c[1]-a[1])-dy*(c[0]-a[0]))<1e-8)continue;
+        for(const [key,list] of ends){
+          const {a}=list[0];
+          if(through.has(key)||groundOnly&&list.every(t=>t.bridge))continue;
+          if(list.length===1){
+            if(!list[0].bridge)shapes.push([Array.from({length:24},(_,i)=>[
+              a[0]+list[0].w*Math.cos(i*Math.PI/12),a[1]+list[0].w*Math.sin(i*Math.PI/12)])]);
+            continue;
           }
-          const w=Math.min(...list.map(t=>t.w));
-          shapes.push([Array.from({length:24},(_,i)=>[a[0]+w*Math.cos(i*Math.PI/12),a[1]+w*Math.sin(i*Math.PI/12)])]);
+          for(const t of list)t.angle=Math.atan2(t.b[1]-a[1],t.b[0]-a[0]);
+          list.sort((s,t)=>s.angle-t.angle);
+          for(let i=0;i<list.length;i++){
+            const u=list[i],v=list[(i+1)%list.length];
+            const arc=v.angle-u.angle+(i===list.length-1?2*Math.PI:0)-Math.PI;
+            if(arc<1e-7||groundOnly&&u.bridge&&v.bridge)continue;
+            // Opposing butt ends already meet. Interpolate *only* between
+            // the two outside shoulders. Never snap arbitrary nearby roads.
+            // Use the same rounded end normal as ClipperOffset. Independent
+            // floating point rounding here produces hairline loops at the seam.
+            const shoulder=(edge,side)=>{
+              const [x,y]=edge.a.map(v=>Math.round(v*profileGrid)),[u,v]=edge.b.map(t=>Math.round(t*profileGrid));
+              const d=side*Math.round(edge.w*profileGrid)/Math.max(1,Math.hypot(u-x,v-y));
+              return [Math.round(x-(v-y)*d)/profileGrid,Math.round(y+(u-x)*d)/profileGrid];
+            };
+            const n=Math.ceil(arc/(Math.PI/12)),sector=[a];
+            for(let j=0;j<=n;j++){
+              const t=j/n,theta=u.angle+Math.PI/2+arc*t,r=u.w+(v.w-u.w)*t;
+              sector.push(j===0?shoulder(u,1):j===n?shoulder(v,-1):[a[0]+r*Math.cos(theta),a[1]+r*Math.sin(theta)]);
+            }
+            // Extend into the existing strips to overlap their grid-rounded
+            // butt edges. These points are strictly inside the two shoulders.
+            const inside=edge=>{
+              const d=Math.min(edge.w*.04,Math.hypot(edge.b[0]-a[0],edge.b[1]-a[1])*.25);
+              return [a[0]+d*Math.cos(edge.angle),a[1]+d*Math.sin(edge.angle)];
+            };
+            sector[0]=inside(u);
+            sector.push(inside(v));
+            shapes.push([sector]);
+          }
         }
         result[kind]=shapes.length?meetProfiles(shapes,[[plate]]):[];
       }
@@ -93,7 +119,7 @@
           "Global SRTM and GMTED2010 courtesy USGS. ETOPO1 courtesy NOAA.");
       const features=layers.flatMap(l=>l.primitives);
       return {layers:mapped,plate,notes,credits,
-        bridgeLayers,ground,
+        bridgeLayers,ground,approaches:layers.filter(l=>["road","footpath","rail"].includes(l.kind)),
         span:96*getMetersPerSlab(),
         reference:{origin:"Site centre, east X, north Y",latitude:state.geoLat,longitude:state.geoLon,
           projection:"Local site approximation. Use GeoJSON for geographic coordinates.",terrainSource:state.terrain.sourceLabel||null,

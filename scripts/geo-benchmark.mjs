@@ -9,7 +9,7 @@ try{
  const page=await browser.newPage();await page.route(/^https?:/,r=>r.abort());
  await page.goto(pathToFileURL(resolve(process.argv[2]||'dist/AxoCAD.html')).href);
  const results={};
- for(const name of ['leicester','highlands','venice','manhattan','sydney','nairn']){
+ for(const name of ['leicester','leicester-canal','highlands','venice','manhattan','sydney','nairn']){
    const f=JSON.parse(name==='nairn'?gunzipSync(readFileSync('tests/fixtures/nairn.json.gz')):readFileSync('tests/fixtures/'+name+'.json'));
    results[name]=await page.evaluate(({elements,lat,lon,radius})=>{
      const t=[];let site;
