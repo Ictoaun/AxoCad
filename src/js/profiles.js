@@ -117,6 +117,51 @@
             seen.add(key);
           }
         }
+        // An unmeasured simple span has two known ground contacts. Interpolate
+        // between the actual approach cross-sections, retaining crossfall.
+        // The ground is a lower bound only. Never trace the bed of a valley.
+        // Keep explicit heights and complex/intersecting spans on the more
+        // conservative level deck with separately modelled end walls.
+        if(dem&&z===ground&&entry.abutments.length===2&&entry.members.length===1){
+          const [first,last]=entry.abutments;
+          const mid=p=>[(p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2];
+          const a=mid(first),b=mid(last),dx=b[0]-a[0],dy=b[1]-a[1],dd=dx*dx+dy*dy;
+          const line=entry.members[0].points||[a,b];
+          if(dd>1e-8&&line.every(([x,y])=>Math.abs((x-a[0])*dy-(y-a[1])*dx)<1e-6)){
+            const n=state.terrain.gridSize;
+            const station=(x,y)=>clamp(((x-a[0])*dx+(y-a[1])*dy)/dd,0,1);
+            const height=(x,y)=>{
+              const t=station(x,y),u=x-dx*t,v=y-dy*t;
+              const chord=(1-t)*sample(u,v)+t*sample(u+dx,v+dy);
+              return Math.max(sample(x,y),chord+4*t*(1-t)*.02*relief/getMetersPerSlab());
+            };
+            entry.heightAt=height;
+            entry.faces=[];
+            const emit=tri=>entry.faces.push(tri.map(([x,y])=>[x,y,height(x,y)]));
+            // Split at both DEM creases and mid-span even on a coarse grid.
+            const across=([x,y])=>station(x,y)-.5;
+            for(const tri of capTriangles({points:ring,holes:entry.poly.slice(1)})){
+              for(const part of clipPolyToTerrainGrid(ensureCCW(tri),n)){
+                for(const side of [-1,1]){
+                  const half=[];
+                  for(let i=0;i<part.length;i++){
+                    const p=part[i],q=part[(i+1)%part.length],u=across(p)*side,v=across(q)*side;
+                    if(u>=0)half.push(p);
+                    if(u*v<0)half.push([p[0]+(q[0]-p[0])*u/(u-v),p[1]+(q[1]-p[1])*u/(u-v)]);
+                  }
+                  for(let i=2;i<half.length;i++){
+                    const face=[half[0],half[i-1],half[i]];
+                    if(Math.abs(signedPolyArea(face))>1e-12)emit(face);
+                  }
+                }
+              }
+            }
+            for(const contact of entry.abutments){
+              contact[2][2]=contact[1][2];contact[3][2]=contact[0][2];
+            }
+            entry.z=entry.faces.reduce((peak,face)=>Math.max(peak,...face.map(p=>p[2])),ground);
+          }
+        }
         done.push(entry);
       }
       return done;

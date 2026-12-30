@@ -1,3 +1,4 @@
+import {terrainChecks} from './terrain-checks.mjs';
 import {hardscapeChecks} from './hardscape-checks.mjs';
 import {stabilityChecks} from "./stability-checks.mjs";
 import {retrievalChecks} from "./retrieval-checks.mjs";
@@ -302,6 +303,8 @@ try{
   }finally{regionalDEM=original;}
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
+ const folds=await open('dist/AxoCAD.html');results.terrain=await terrainChecks(folds);await folds.close();
+ check('terrain folds, hidden features, draping area and height, graded bridge contacts and foundations');
  const gpuPage=await open('dist/AxoCAD.html');await load(gpuPage,fixture);
  results.renderer=await rendererChecks(gpuPage,out);
  check('terrain cache, export parity, small paths and unavailable WebGL fallback');

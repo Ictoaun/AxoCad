@@ -372,7 +372,16 @@
         category("Buildings", "building", "#0f172a", "#ffffff", "Buildings")
       ];
       state.layers = sitePresentationLayers(orderedSampleLayers);
-      generateProceduralTerrain("coastal", state.terrain.gridSize || 25);
+      // Fixed, deliberately synthetic estuary. The water occupies the level
+      // lower terrace, with a rising inland ridge and a shallow depression.
+      activeDemRequestId++;
+      const n=33;
+      const elevation=Array.from({length:n*n},(_,i)=>{
+        const x=(i%n)*100/(n-1)-50,y=Math.floor(i/n)*100/(n-1)-50;
+        return Math.max(0,y+20)*(.16+.072*Math.cos(x*.081)+.04*Math.sin(y*.14))
+          +6*Math.exp(-((x+23)**2+(y-25)**2)/220);
+      });
+      finalizeTerrainGrid(elevation,n,"Synthetic estuary · not surveyed","custom");
       replaceSceneLayers(state.layers, "SAMPLE_SITE_PLAN.DXF", {
         diagramTitle: "SAMPLE SITE PLAN", diagramSub: "Synthetic demonstration · Eight layers · Not surveyed",
         siteRadiusM: 120, siteClipShape: "square", geoLat: 57.5867, geoLon: -3.8689

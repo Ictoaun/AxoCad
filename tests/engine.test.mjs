@@ -81,13 +81,22 @@ test('adaptive mesh respects ridges, diagonal, exact mode and same-range DEM rep
   const heights=Array.from({length:65*65},(_,i)=>Math.floor(i/65)+i%65);
   Object.assign(t,{enabled:true,heightsM:heights,gridSize:65,minM:0,reliefScale:1});
   const m=c.getTerrainMesh(5,false);
-  assert.equal(m.step,8);assert.equal(m.indices.length,384);
+  assert.equal(m.step,8);assert.equal(m.indices.length,468);
   assert.equal(c.getTerrainMesh(5,false),m);
   assert.equal(c.getTerrainMesh(5,true).step,1);
-  t.heightsM=heights.slice();t.heightsM[1]+=80;
+  t.heightsM=heights.slice();t.heightsM[65*9+9]+=80;
   const fine=c.getTerrainMesh(5,false);
   assert.equal(fine.step,1);
-  assert.deepEqual(Array.from(fine.indices.slice(0,6)),[0,1,66,0,66,65]);
+  // Both grid faces meet on the NW-SE diagonal even after clipping the DEM halo.
+  const [a,b]=fine.triangles.filter(f=>f.r===8&&f.c===8);
+  assert.equal(a.id[0],b.id[0]);assert.equal(a.id[2],b.id[1]);
+  for(const shape of ['square','circle']){
+    c.state.siteClipShape=shape;
+    const {xy,triangles}=c.getTerrainMesh(5,true);
+    const area=triangles.reduce((v,f)=>v+c.signedPolyArea(f.id.map(i=>xy[i])),0);
+    assert.ok(Math.abs(area-c.signedPolyArea(c.buildClipPolygon(48,shape)))<1e-7);
+    assert.ok(xy.every(([x,y])=>(shape==='circle'?Math.hypot(x,y):Math.max(Math.abs(x),Math.abs(y)))<=48.000001));
+  }
   t.heightsM=heights;c.state.projection='persp';
   assert.equal(c.getTerrainMesh(5,false).step,1);
 });

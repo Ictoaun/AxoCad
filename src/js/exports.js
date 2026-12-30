@@ -182,10 +182,14 @@
         renderSkin(addGroup(name+suffix,/^#[0-9a-f]{6}$/i.test(colour)?colour:"#94a3b8",cadKinds[kind],true),region);
       }
 
-      if(skin)for(const {layer,poly,z,abutments} of deckSurfaces(master.bridgeLayers,master.plate,slabElevAt,hasRelief,1,1,master.approaches)){
+      if(skin)for(const {layer,poly,z,abutments,faces} of deckSurfaces(master.bridgeLayers,master.plate,slabElevAt,hasRelief,1,1,master.approaches)){
         const theme=THEMES[state.theme]||THEMES.vellum,kind=layer.kind;
         const colour=layer.customColor?layer.color:({rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[kind];
         const g=addGroup(cadKinds[kind]+"_Deck",colour||"#94a3b8",cadKinds[kind],true);
+        if(faces){
+          for(const face of faces)pushTri(g,...face.map(([x,y,h])=>slabToCadM(x,y,h,s)),[0,0,1]);
+          continue;
+        }
         for(const face of abutments){
           const [a,b,c,d]=face.map(([x,y,h])=>slabToCadM(x,y,h,s));
           pushTri(g,a,b,c);pushTri(g,a,c,d);

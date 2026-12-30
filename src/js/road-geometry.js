@@ -441,18 +441,18 @@
           const upperFace=contained&&polyCCW.every(q=>q[1]-q[0]<=lower);
           if(upperFace||(contained&&polyCCW.every(q=>q[1]-q[0]>=lower))){
             const p=polyCCW.slice();
-            if(Math.abs(signedPolyArea(p))>1e-6){
+            if(Math.abs(signedPolyArea(p))>1e-12){
               p.faceId=2*(r*(gridSize-1)+c)+(upperFace?0:1);
               pieces.push(p);
             }
             continue;
           }
           const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-          const cp = clipPolygonToConvex(polyCCW, box);
+          const cp = clipPolygonToConvex(polyCCW, box,1e-9);
           if(cp.length<3)continue;
           for(const [k,tri] of [[0,[box[0],box[1],box[2]]],[1,[box[0],box[2],box[3]]]]){
-            const p=clipPolygonToConvex(cp,tri);
-            if(p.length>=3&&Math.abs(signedPolyArea(p))>1e-6){
+            const p=clipPolygonToConvex(cp,tri,1e-9);
+            if(p.length>=3&&Math.abs(signedPolyArea(p))>1e-12){
               // Non-index metadata is used by the depth-ordered viewport renderer.
               p.faceId=2*(r*(gridSize-1)+c)+k;pieces.push(p);
             }
@@ -473,7 +473,7 @@
     function drapePieces(p,N){
       renderStats.clippedFeatures++;
       const parts=[];
-      for(const tri of triangulatePolygonWithHoles(p.points||p.outer,p.holes||[]))
+      for(const tri of capTriangles({points:p.points||p.outer,holes:p.holes||[]}))
         parts.push(...clipPolyToTerrainGrid(ensureCCW(tri),N));
       return parts;
     }
@@ -520,7 +520,7 @@
       const datum=terrainBuildingDatum(p).max, foundations=[];
       for(const f of walls){
         const a=f.pts3[0],b=f.pts3[1];
-        const bottom=terrainSegmentPoints(a,b,state.terrain.gridSize).map(([x,y])=>[x,y,sampleTerrainSlabZ(x,y)-0.015]);
+        const bottom=terrainSegmentPoints(a,b,state.terrain.gridSize).map(([x,y])=>[x,y,sampleTerrainSlabZ(x,y)]);
         if(bottom.some(q=>datum-q[2]>0.05)){
           const aTop=[a[0],a[1],datum],bTop=[b[0],b[1],datum];
           foundations.push({...f,pts3:[...bottom,bTop,aTop],foundation:true,subtle:true});

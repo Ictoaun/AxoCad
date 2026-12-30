@@ -7,7 +7,7 @@
       return pts;
     }
 
-    function clipPolygonToConvex(subject, clipPoly) {
+    function clipPolygonToConvex(subject, clipPoly, mergeDistance=1e-3) {
       if (!subject || subject.length < 3) return [];
       let output = subject;
       for (let i = 0; i < clipPoly.length; i++) {
@@ -32,9 +32,9 @@
       for (let i = 0; i < output.length; i++) {
         const cur = output[i]; if (!Number.isFinite(cur[0]) || !Number.isFinite(cur[1])) continue;
         const prev = cleaned[cleaned.length - 1];
-        if (!prev || Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > 1e-3) cleaned.push(cur);
+        if (!prev || Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) > mergeDistance) cleaned.push(cur);
       }
-      if (cleaned.length >= 2 && Math.hypot(cleaned[0][0] - cleaned[cleaned.length - 1][0], cleaned[0][1] - cleaned[cleaned.length - 1][1]) <= 1e-3) cleaned.pop();
+      if (cleaned.length >= 2 && Math.hypot(cleaned[0][0] - cleaned[cleaned.length - 1][0], cleaned[0][1] - cleaned[cleaned.length - 1][1]) <= mergeDistance) cleaned.pop();
       return cleaned.length >= 3 ? cleaned : [];
     }
 
