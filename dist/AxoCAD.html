@@ -1354,8 +1354,8 @@
             <div class="filter-grid">
               <label class="filter-pill"><input id="flt-buildings" type="checkbox" checked /><span>Buildings</span></label>
               <label class="filter-pill"><input id="flt-rails" type="checkbox" checked /><span>Rails</span></label>
-              <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
               <label class="filter-pill"><input id="flt-paths" type="checkbox" checked /><span>Paths</span></label>
+              <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
               <label class="filter-pill" title="Parking, squares, forecourts and other mapped paving"><input id="flt-hardscape" type="checkbox" checked /><span>Hardscape</span></label>
               <label class="filter-pill"><input id="flt-green" type="checkbox" checked /><span>Green Space</span></label>
               <label class="filter-pill"><input id="flt-beach" type="checkbox" checked /><span>Beach</span></label>
@@ -4551,8 +4551,8 @@ const earTriangles=earTrianglesFactory();
 
     /**
      * Collects all road & footpath segments from layers and builds seamless non-overlapping
-     * boolean-unioned polygon hierarchies! Footpaths are subtracted against carriageways so
-     * they terminate cleanly at curb lines without ever overlapping intersections.
+     * boolean-unioned polygon hierarchies. Each network retains its full width and
+     * centreline. Paint and machining order determine ownership at a crossing.
      */
     function getUnifiedRoadSurfaces(physicalWidth,groundOnly=false) {
       const ws = physicalWidth ?? (state.roadWidthScale || 1.0);
@@ -4743,6 +4743,36 @@ const earTriangles=earTrianglesFactory();
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
       return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,hardscape:theme.defaultPlaza,parking:theme.parkingSurface,plaza:theme.defaultPlaza,rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
+    // Dissolve only compatible, opaque surfaces for painting. Individual GIS
+    // objects and their metadata remain available to analysis and CAD.
+    const paintSurfaces=new WeakMap();
+    function displaySurface(layer){
+      if(!["green","hardscape"].includes(layer.kind)||!layer.solidOnly||layer.primitives.length<2)return layer;
+      const id=layer.primitives,style=layer.customColor?"custom":"theme";
+      let hit=paintSurfaces.get(id);
+      if(hit?.style!==style){
+        const groups=new Map(),other=[];
+        for(const p of id){
+          if(p.type!=="poly"||p.canopy||p.bridge){other.push(p);continue;}
+          const k=(layer.kind==="green"&&!layer.customColor?p.fill:"")+(p.estimatedCover?"/estimate":"/mapped");
+          if(!groups.has(k))groups.set(k,[]);
+          groups.get(k).push(p);
+        }
+        const merged=[];
+        for(const batch of groups.values()){
+          if(batch.length<2||batch.length>4000){merged.push(...batch);continue;}
+          try{
+            const faces=joinProfiles(batch.map(cadFace));
+            if(!faces.length)throw Error("Empty surface union");
+            for(const [points,...holes] of faces)merged.push({type:"poly",points,holes,
+              fill:batch[0].fill,estimatedCover:batch[0].estimatedCover});
+          }catch{merged.push(...batch);}
+        }
+        hit={style,view:{},primitives:merged.concat(other)};paintSurfaces.set(id,hit);
+      }
+      return Object.assign(hit.view,layer,{primitives:hit.primitives});
+    }
+
     function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
       if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i])){
@@ -5772,10 +5802,10 @@ const earTriangles=earTrianglesFactory();
         targetCtx.fillRect(0, 0, W, H);
       }
 
-      const visibleLayers = presentationLayers().filter(l => l.visible);
+      const visibleLayers = presentationLayers().filter(l => l.visible).map(displaySurface);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
-        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
+        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,road:5,footpath:6,rail:7,building:8};
         const cover = visibleLayers.filter(l=>Object.hasOwn(priority,l.kind));
         cover.sort((a,b)=>priority[a.kind]-priority[b.kind]);
         let k=0;
@@ -7102,7 +7132,7 @@ const earTriangles=earTrianglesFactory();
     }
     // Export coordinates remain in the original 96-unit site frame until
     // serialization. One physical transform, north up, for all drawing formats.
-    const cadKinds={rail:"Rails",building:"Buildings",road:"C-ROAD",footpath:"C-PATH",hardscape:"Hardscape",green:"Green Space",beach:"Beach",water:"Water"};
+    const cadKinds={building:"Buildings",rail:"Rails",footpath:"C-PATH",road:"C-ROAD",hardscape:"Hardscape",green:"Green Space",beach:"Beach",water:"Water"};
     const cadRound=x=>+x.toFixed(7);
     const cadKey=q=>q.map(cadRound).join(",");
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
@@ -7758,7 +7788,7 @@ const earTriangles=earTrianglesFactory();
     }
 
     function surfacePartition(master){
-      const priority=['water','rail','road','footpath','hardscape','beach','green'];
+      const priority=['water','rail','footpath','road','hardscape','beach','green'];
       let available=[[master.plate]];
       const groups=[];
       const take=(layer,shapes,fill)=>{
@@ -7886,7 +7916,7 @@ const earTriangles=earTrianglesFactory();
     function activeFabricationOptions(settings){
       settings=hardscapeSettings(settings);
       const o={...fabDefaults,...settings,relief:{...settings.relief},partStock:{...settings.partStock},actions:{...settings.actions}};
-      for(const k of ["rail","road","footpath","hardscape","beach","green"]){
+      for(const k of ["rail","footpath","road","hardscape","beach","green"]){
         const v=o.relief[k]||(o.actions[k]==="part"?o.partStock[k]:0)||0;
         const op=o.actions[k]??(v>0?"raise":v<0?"recess":o.marks[k]===false?"ignore":"engrave");
         if(!["raise","recess","cut","engrave","score","ignore","insert","part"].includes(op))throw Error("Unknown treatment for "+k);
@@ -8632,7 +8662,7 @@ const earTriangles=earTrianglesFactory();
         // One planar owner at a crossing. Unmodified roads still outrank a
         // green-space relief, and a bridge is handled as a separate deck.
         let available=fabMinus(fabMinus(plate,water),protectedLand);
-        const order=["rail","road","footpath","hardscape","beach","green"];
+        const order=["rail","footpath","road","hardscape","beach","green"];
         const last=order.findLast(k=>o.relief[k]||["cut","part"].includes(o.actions[k]));
         for(const k of order){
           const polys=faces(k).map(cadFace);
@@ -9355,7 +9385,7 @@ const earTriangles=earTrianglesFactory();
       fields(g,{reserve:"Extra depth (mm)"},d=>d.mode==="flat");
       g=group("Surface treatments","Engrave and score only touch exposed stock. Cut removes one local ply. A recess removes whole plies until it reaches the depth. Check actual depths before cutting.");
       fields(g,{contours:"DEM contours"});
-      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",hardscape:"Hardscape",green:"Green Space",beach:"Beach"})){
+      for(const [k,title] of Object.entries({rail:"Rails",footpath:"Paths",road:"Roads",hardscape:"Hardscape",green:"Green Space",beach:"Beach"})){
         const row=document.createElement("div");
         row.className="fab-treatment wide";
         g.append(row);
@@ -9697,7 +9727,7 @@ const earTriangles=earTrianglesFactory();
         const rows=el("depths");rows.replaceChildren();
         if(r.verticalFactors.length)add(rows,"p","Vertical factor · "+r.verticalFactors.map(v=>mm(v)+"×").join(" / "));
         for(const d of r.depths){
-          const name=({rail:"Rails",road:"Roads",footpath:"Paths",hardscape:"Hardscape",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
+          const name=({rail:"Rails",footpath:"Paths",road:"Roads",hardscape:"Hardscape",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
           add(rows,"p",name+" · "+mm(d.min)+(d.max!==d.min?" to "+mm(d.max):"")+" mm"+
             (d.requested==="one ply"?" (one ply)":d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
         }
@@ -12221,6 +12251,26 @@ const earTriangles=earTrianglesFactory();
 
     // Refine only the cut-outs, never the source classification. A single
     // land-cover cell can contain a wall, a driveway and a strip of garden.
+    // Keep a raster boundary only where it is the sole land-cover evidence.
+    // Removing antialiased occupied pixels used to erode a full pixel along
+    // roads. Intersect positive observations with the actual vector free area.
+    function clipGreenEvidence(classes,n,layers,radius,shape){
+      const plate=buildClipPolygon(48,shape),boxes=[],unit=96/n;
+      for(let y=0;y<n;y++)for(let x=0;x<n;){
+        if(classes[y*n+x]!==1){x++;continue;}
+        const start=x;
+        while(x<n&&classes[y*n+x]===1)x++;
+        boxes.push(...rectProfile(start*unit-48,y*unit-48,x*unit-48,(y+1)*unit-48));
+      }
+      if(!boxes.length)return [];
+      if(boxes.length>18000)throw Error("Fragmented satellite observations");
+      const barriers=Object.values(cadTransport(layers,plate,1,true,radius/48)).flat();
+      for(const l of layers)if(!["road","rail","footpath"].includes(l.kind))for(const p of l.primitives)
+        if(p.type==="poly"&&!p.bridge&&!p.referenceOnly)barriers.push(cadFace(p));
+      const open=subtractProfiles(meetProfiles(boxes,[[plate]]),barriers);
+      return open.map(([points,...holes])=>({points,holes})).filter(p=>isSimpleRing(p.points)&&p.holes.every(isSimpleRing));
+    }
+
     function addEstimatedCover(result,raster,radius,shape,filters){
       if(!raster)return "Satellite land cover unavailable. Using mapped features only.";
       const {size:n}=raster,{layers}=result;
@@ -12261,7 +12311,12 @@ const earTriangles=earTrianglesFactory();
         // A tiny remainder after obstructed cells are cut out is not a
         // resolved water body at the classifier's native resolution.
         const resolution=Math.max(10,2*radius/n);
-        const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
+        let faces;
+        if(k===1&&sources.size){
+          try{faces=clipGreenEvidence(classes,n,layers,radius,shape);}
+          catch{result.counts.rasterFallback=true;}
+        }
+        const estimates=(faces??maskToAreas(mask,size,shape)).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
         if(!estimates.length)continue;
         providers.add(source);layer.primitives=estimates.concat(layer.primitives);added+=estimates.length;
       }
@@ -12527,8 +12582,13 @@ const earTriangles=earTrianglesFactory();
           if(layers[i]===paved[0])layers[i]=merged;else layers.splice(i,1);
         }
       }
+      // Normalise the old default order once. Custom stacks retain their
+      // positions and a saved offset stays with its named layer.
+      const path=layers.findIndex(l=>l.kind==="footpath"),road=layers.findIndex(l=>l.kind==="road");
+      if(path>=0&&road===path+1&&layers.filter(l=>l.kind==="road"||l.kind==="footpath").length===2)
+        [layers[path],layers[road]]=[layers[road],layers[path]];
       if(layers.length===7&&["building","road","footpath","hardscape","green","beach","water"].every(k=>layers.some(l=>l.kind===k))){
-        layers.splice(layers.findIndex(l=>l.kind==="road")+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
+        layers.splice(Math.max(path,road)+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
           desc:"0 Railway tracks",visible:false,opacity:1,extrude:false,solidOnly:false,customColor:false,primitives:[]});
       }
       return layers;

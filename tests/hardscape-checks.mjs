@@ -25,7 +25,7 @@ export async function hardscapeChecks(page){
     parseAnyJSON(saved);
     return rows;
   },synthetic());
-  for(const row of report)assert.deepEqual(row,{kinds:['water','beach','green','hardscape','footpath','road','rail','building'],
+  for(const row of report)assert.deepEqual(row,{kinds:['water','beach','green','hardscape','road','footpath','rail','building'],
     visible:true,colour:'#443322',opacity:.65,offset:.4,stored:2,areas:[['parking','asphalt'],['plaza','paving_stones']],
     repeat:true,paths:2,op:'recess',depth:-2});
 }

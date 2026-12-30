@@ -168,7 +168,7 @@
     }
 
     function surfacePartition(master){
-      const priority=['water','rail','road','footpath','hardscape','beach','green'];
+      const priority=['water','rail','footpath','road','hardscape','beach','green'];
       let available=[[master.plate]];
       const groups=[];
       const take=(layer,shapes,fill)=>{

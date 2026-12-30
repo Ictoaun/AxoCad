@@ -341,8 +341,8 @@
 
     /**
      * Collects all road & footpath segments from layers and builds seamless non-overlapping
-     * boolean-unioned polygon hierarchies! Footpaths are subtracted against carriageways so
-     * they terminate cleanly at curb lines without ever overlapping intersections.
+     * boolean-unioned polygon hierarchies. Each network retains its full width and
+     * centreline. Paint and machining order determine ownership at a crossing.
      */
     function getUnifiedRoadSurfaces(physicalWidth,groundOnly=false) {
       const ws = physicalWidth ?? (state.roadWidthScale || 1.0);
@@ -533,6 +533,36 @@
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
       return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,hardscape:theme.defaultPlaza,parking:theme.parkingSurface,plaza:theme.defaultPlaza,rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
+    // Dissolve only compatible, opaque surfaces for painting. Individual GIS
+    // objects and their metadata remain available to analysis and CAD.
+    const paintSurfaces=new WeakMap();
+    function displaySurface(layer){
+      if(!["green","hardscape"].includes(layer.kind)||!layer.solidOnly||layer.primitives.length<2)return layer;
+      const id=layer.primitives,style=layer.customColor?"custom":"theme";
+      let hit=paintSurfaces.get(id);
+      if(hit?.style!==style){
+        const groups=new Map(),other=[];
+        for(const p of id){
+          if(p.type!=="poly"||p.canopy||p.bridge){other.push(p);continue;}
+          const k=(layer.kind==="green"&&!layer.customColor?p.fill:"")+(p.estimatedCover?"/estimate":"/mapped");
+          if(!groups.has(k))groups.set(k,[]);
+          groups.get(k).push(p);
+        }
+        const merged=[];
+        for(const batch of groups.values()){
+          if(batch.length<2||batch.length>4000){merged.push(...batch);continue;}
+          try{
+            const faces=joinProfiles(batch.map(cadFace));
+            if(!faces.length)throw Error("Empty surface union");
+            for(const [points,...holes] of faces)merged.push({type:"poly",points,holes,
+              fill:batch[0].fill,estimatedCover:batch[0].estimatedCover});
+          }catch{merged.push(...batch);}
+        }
+        hit={style,view:{},primitives:merged.concat(other)};paintSurfaces.set(id,hit);
+      }
+      return Object.assign(hit.view,layer,{primitives:hit.primitives});
+    }
+
     function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
       if(groundBucketCache&&signature.length===groundBucketCache.sig.length&&signature.every((v,i)=>v===groundBucketCache.sig[i])){

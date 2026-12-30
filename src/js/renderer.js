@@ -295,10 +295,10 @@
         targetCtx.fillRect(0, 0, W, H);
       }
 
-      const visibleLayers = presentationLayers().filter(l => l.visible);
+      const visibleLayers = presentationLayers().filter(l => l.visible).map(displaySurface);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
-        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
+        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,road:5,footpath:6,rail:7,building:8};
         const cover = visibleLayers.filter(l=>Object.hasOwn(priority,l.kind));
         cover.sort((a,b)=>priority[a.kind]-priority[b.kind]);
         let k=0;

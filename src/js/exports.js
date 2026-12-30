@@ -1358,6 +1358,26 @@
 
     // Refine only the cut-outs, never the source classification. A single
     // land-cover cell can contain a wall, a driveway and a strip of garden.
+    // Keep a raster boundary only where it is the sole land-cover evidence.
+    // Removing antialiased occupied pixels used to erode a full pixel along
+    // roads. Intersect positive observations with the actual vector free area.
+    function clipGreenEvidence(classes,n,layers,radius,shape){
+      const plate=buildClipPolygon(48,shape),boxes=[],unit=96/n;
+      for(let y=0;y<n;y++)for(let x=0;x<n;){
+        if(classes[y*n+x]!==1){x++;continue;}
+        const start=x;
+        while(x<n&&classes[y*n+x]===1)x++;
+        boxes.push(...rectProfile(start*unit-48,y*unit-48,x*unit-48,(y+1)*unit-48));
+      }
+      if(!boxes.length)return [];
+      if(boxes.length>18000)throw Error("Fragmented satellite observations");
+      const barriers=Object.values(cadTransport(layers,plate,1,true,radius/48)).flat();
+      for(const l of layers)if(!["road","rail","footpath"].includes(l.kind))for(const p of l.primitives)
+        if(p.type==="poly"&&!p.bridge&&!p.referenceOnly)barriers.push(cadFace(p));
+      const open=subtractProfiles(meetProfiles(boxes,[[plate]]),barriers);
+      return open.map(([points,...holes])=>({points,holes})).filter(p=>isSimpleRing(p.points)&&p.holes.every(isSimpleRing));
+    }
+
     function addEstimatedCover(result,raster,radius,shape,filters){
       if(!raster)return "Satellite land cover unavailable. Using mapped features only.";
       const {size:n}=raster,{layers}=result;
@@ -1398,7 +1418,12 @@
         // A tiny remainder after obstructed cells are cut out is not a
         // resolved water body at the classifier's native resolution.
         const resolution=Math.max(10,2*radius/n);
-        const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
+        let faces;
+        if(k===1&&sources.size){
+          try{faces=clipGreenEvidence(classes,n,layers,radius,shape);}
+          catch{result.counts.rasterFallback=true;}
+        }
+        const estimates=(faces??maskToAreas(mask,size,shape)).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
         if(!estimates.length)continue;
         providers.add(source);layer.primitives=estimates.concat(layer.primitives);added+=estimates.length;
       }

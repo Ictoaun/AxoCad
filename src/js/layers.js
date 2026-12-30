@@ -43,7 +43,7 @@
     function activeFabricationOptions(settings){
       settings=hardscapeSettings(settings);
       const o={...fabDefaults,...settings,relief:{...settings.relief},partStock:{...settings.partStock},actions:{...settings.actions}};
-      for(const k of ["rail","road","footpath","hardscape","beach","green"]){
+      for(const k of ["rail","footpath","road","hardscape","beach","green"]){
         const v=o.relief[k]||(o.actions[k]==="part"?o.partStock[k]:0)||0;
         const op=o.actions[k]??(v>0?"raise":v<0?"recess":o.marks[k]===false?"ignore":"engrave");
         if(!["raise","recess","cut","engrave","score","ignore","insert","part"].includes(op))throw Error("Unknown treatment for "+k);
