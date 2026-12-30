@@ -156,10 +156,11 @@
 
     function getBuildingMetrics(tags, widthM) {
       const bType = String(tags["building:part"] || tags.building || "").toLowerCase();
-      const expTotal = parseOsmLengthMeters(tags.height), expMin = parseOsmLengthMeters(tags.min_height);
+      const expTotal = parseOsmLengthMeters(tags.height)??parseOsmLengthMeters(tags["building:height"]), expMin = parseOsmLengthMeters(tags.min_height);
       const levels = parseFloat(tags["building:levels"]), minLevels = parseFloat(tags["building:min_level"]);
       const expRoofH = parseOsmLengthMeters(tags["roof:height"]), roofLevels = parseFloat(tags["roof:levels"]);
-      const roofShapeRaw = String(tags["roof:shape"] || "flat").trim().toLowerCase();
+      const roofTag=String(tags["roof:shape"]||tags["building:roof:shape"]||"flat").trim().toLowerCase();
+      const roofShapeRaw=({gable:"gabled",hip:"hipped",pyramid:"pyramidal",shed:"skillion"})[roofTag]||roofTag;
       const roofOrient = String(tags["roof:orientation"] || "along").trim().toLowerCase();
       const bearing=String(tags["roof:direction"]??"").trim().toUpperCase();
       const compass="N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split(" ").indexOf(bearing);
@@ -476,7 +477,7 @@
         const bridge=!!(t.bridge&&t.bridge!=="no")||t.location==="elevated";
         const floor=bridge?parseOsmLengthMeters(t.min_height):null;
         const elevation=bridge&&t.ele!=null&&String(t.ele).trim()!==""?Number(t.ele):NaN;
-        return {...(bridge?{bridge:true}:{}),
+        return {...(t.service?{service:t.service}:{}),...(t.access?{access:t.access}:{}),...(bridge?{bridge:true}:{}),
           ...(floor>0&&floor<=250?{deckMinM:floor}:{}),
           ...(Number.isFinite(elevation)&&elevation>=-500&&elevation<9000?{deckElevationM:elevation}:{}),...(Number.isInteger(grade)?{grade}:{}),
           ...(t.embankment&&t.embankment!=="no"?{embankment:true}:{})};
@@ -809,8 +810,7 @@
         visible: primitives.length > 0, opacity: 1, extrude: kind === "building", solidOnly: !["building", "rail", "road", "footpath"].includes(kind),
         customColor: false, primitives, ...extra
       });
-      // Internal order is bottom-to-top; the layer panel reverses this to the
-      // source categories. Parking and plaza stay distinct until recovery finishes.
+      // Source order is bottom-to-top. Parking and plaza stay distinct until recovery finishes.
       // sitePresentationLayers then combines them into one Hardscape layer.
       const combinedRoads = [...roads, ...roadAreas];
       const combinedPaths = [...footpaths, ...footpathAreas];

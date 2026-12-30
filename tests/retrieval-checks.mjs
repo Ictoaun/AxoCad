@@ -61,8 +61,23 @@ export async function retrievalChecks(page){
       ]}));
       await fetchOSMData();
       const world=[osCalls,restored(),state.siteEvidence.buildingRecovery.vector.obstacles,state.siteEvidence.buildingRecovery.automatic];
+      osmCache.clear();
+      let gets=0;
+      readVectorTiles=async()=>null;
+      fetchWithTimeout=async(url,opt)=>{
+        if(opt.method==="POST")return new Response("",{status:405});
+        const q=new URL(url).searchParams.get("data");
+        if(q.includes('way["highway"]')&&q.includes("parking")&&q.includes("out tags geom"))gets++;
+        return new Response(JSON.stringify({elements:[
+          {...house(1,12),tags:{amenity:"parking"}},
+          {type:"way",id:4,tags:{highway:"service",service:"driveway"},geometry:[xy(0,0),xy(0,12)]}
+        ]}));
+      };
+      await fetchOSMData();
+      const compact=[gets,state.layers.length,state.layers.find(l=>l.kind==="hardscape")?.primitives.length,
+        state.layers.find(l=>l.kind==="road")?.primitives[0]?.service];
       parseAnyJSON(saved,"British.json");
-      return {n,automatic,world,kept,restored:restored(),os:homes?.sourceIds.includes("osgb"),
+      return {n,compact,automatic,world,kept,restored:restored(),os:homes?.sourceIds.includes("osgb"),
         credits:report.credits.some(v=>v.includes("Contains OS data")),partial:status.received,retries:status.retries,
         failures:status.failed.length,after:again.received,requests:Object.values(attempts).reduce((a,b)=>a+b,0),
         aborted:stopped===null,wrapped:dateline.some(t=>t.x===0)&&dateline.some(t=>t.x===2**t.z-1),polar:polar.length};
@@ -71,7 +86,7 @@ export async function retrievalChecks(page){
       vectorTileJSON=null;vectorCache.clear();osmCache.clear();
     }
   },fixture);
-  assert.deepEqual(r,{n:13,automatic:true,world:[0,1,1,true],kept:true,restored:13,os:true,credits:true,
+  assert.deepEqual(r,{n:13,compact:[1,8,1,"driveway"],automatic:true,world:[0,1,1,true],kept:true,restored:13,os:true,credits:true,
     partial:3,retries:2,failures:1,after:4,requests:7,aborted:true,wrapped:true,polar:0});
   return r;
 }

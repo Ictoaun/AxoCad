@@ -32,3 +32,5 @@ The file `leicester-terraces-os.json` contains twelve generalised building polyg
 ## Leicester canal crossing
 
 `leicester-canal.json` retains eleven OpenStreetMap ways including road bridge 4805529, path bridge 1282186702 and the underlying water. Selected from the 27 December 2026 extract for regression at 52.642022, −1.143522, 500 m square radius. © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). This is a focused crossing fixture. The original Leicester and terrace fixtures remain separate.
+
+The selected Leicester west ways in `leicester-west.json` are a 500 m square-radius regression case from an Overpass capture via Dresel, © OpenStreetMap contributors, ODbL 1.0. It includes mapped parking, parking aisles, cycleways and the brownfield parcel. It is a partial extract, unsuitable for total coverage counts.

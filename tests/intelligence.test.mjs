@@ -126,3 +126,30 @@ test('tile fallback keeps separate adjoining houses, courtyard holes and raised 
   assert.equal(q.primitives.map(p=>p.id).join('|'),'house A|house B|overhead|yard');
   assert.equal(q.primitives.at(-1).holes.length,1);
 });
+
+test('Leicester west transport and paving survive acquisition, excluding unsupported brownfield fill',()=>{
+ const c=app(),s=JSON.parse(readFileSync('tests/fixtures/leicester-west.json'));
+ const parsed=c.parseOSMElements(s.elements,s.lat,s.lon,s.radius,s.shape);
+ const rows=c.sitePresentationLayers(parsed.layers),refs=k=>rows.find(l=>l.kind===k).primitives.map(p=>p.sourceRef);
+ for(const id of [946759416,946759418,946759419,946759420,489117817,697694365,697694366])
+   assert.ok(refs('road').includes('way:'+id),String(id));
+ for(const id of [1282186701,1282186702])assert.ok(refs('footpath').includes('way:'+id));
+ for(const id of [170446946,660989386])assert.ok(refs('hardscape').includes('way:'+id));
+ for(const id of [155059768,155059769])assert.ok(!refs('hardscape').includes('way:'+id));
+ assert.equal(rows.length,8);
+});
+
+test('explicit surface evidence broadens paving and vegetation without zoning or building guesses',()=>{
+ const c=app(),tile=(cls,sub)=>c.vectorFeatureTags('transportation',{type:2,properties:{class:cls,subclass:sub}});
+ for(const surface of ['bitumen','concrete_tiles','paving_stones:concrete'])
+   assert(c.classifySite({landuse:'industrial',surface}).isPlaza);
+ assert(!c.classifySite({landuse:'industrial'}).isPlaza);
+ assert(!c.classifySite({area:'yes',location:'underground',surface:'concrete'}).isPlaza);
+ assert(c.classifySite({landcover:'mixed_woodland'}).isGreen);
+ assert.equal(tile('minor','living_street').highway,'living_street');
+ assert.equal(tile('driveway').highway,'service');
+ assert.equal(tile('path','walkway').highway,'walkway');
+ assert.equal(tile('proposed','service'),null);
+ const b=c.getBuildingMetrics({'building:height':'12','building:roof:shape':'gable','roof:height':'3'},8);
+ assert.equal(b.totalH,12);assert.equal(b.roofShape,'gabled');assert.equal(b.estimatedHeight,false);
+});
