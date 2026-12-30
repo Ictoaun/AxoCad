@@ -30,10 +30,10 @@ export async function railChecks(page,out){
     parseAnyJSON(geo,"tracks.geojson");
     const copy=layer(state,"rail").primitives;
     check(copy.length===9&&copy[0].widthM===3.5&&copy[0].gauge==="1435"&&copy.some(p=>p.grade===2&&p.bridge),"GeoJSON rail properties");
-    legacy.layers=legacy.layers.filter(l=>l.kind!=="rail");
+    legacy.layers=structuredClone(s.layers).filter(l=>l.kind!=="rail");
     legacy.layers[1].color="#323456";legacy.calloutOffsets={"road|Roads":{x:.2,y:.1}};
     parseAnyJSON(JSON.stringify(legacy),"eight.json");
-    check(state.layers.length===9&&!layer(state,"rail").primitives.length&&state.layers[1].color==="#323456"&&state.calloutOffsets["road|Roads"].x===.2,"Project migration");
+    check(state.layers.length===8&&!layer(state,"rail").primitives.length&&state.layers[1].color==="#323456"&&state.calloutOffsets["road|Roads"].x===.2,"Project migration");
     parseAnyJSON(file,"nine.json");
     check(layer(state,"rail").primitives.length===9,"Saved railway");
     const master=masterSite(),deck=bridgeProfiles(master.bridgeLayers,master.plate);
@@ -52,7 +52,7 @@ export async function railChecks(page,out){
     check(!laser.report.errors.length&&laser.terrain.at(-1).paths.some(p=>p.layer==="Score")&&laser.stack.slice(0,-1).every(s=>s.paths.every(p=>p.layer==="Cut")),"Score routing "+laser.report.errors);
     Object.assign(state,{explosion:28,showShadows:false,calloutSide:"right"});
     fitDrawing();renderScene();
-    check(lastCalloutHitAreas.length===9,"Missing callouts "+lastCalloutHitAreas.length);
+    check(lastCalloutHitAreas.length===8,"Missing callouts "+lastCalloutHitAreas.length);
     check(planDXF(cadPlan())===planDXF(cad),"Viewport changed CAD");
     Object.assign(window,{railFiles:{'Railway.geojson':geo,'Railway.dxf':planDXF(cad),'Railway.dwg':await encodeDWG(cad),'Railway.json':JSON.stringify(state),'Railway_Laser.zip':fabPackage(laser,"Railway_Laser")}});
     return {tracks:t.length,railPaths:paths.length,referenceLines:6,callouts:lastCalloutHitAreas.length,operations:laser.report.operations};

@@ -174,7 +174,7 @@
         const kind=layer.kind,theme=THEMES[state.theme]||THEMES.vellum;
         const colour=layer.customColor?layer.fill||layer.color:fill||({
           rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface||theme.roadSurface,
-          water:theme.defaultWater,green:theme.defaultGreen,plaza:theme.defaultPlaza,
+          water:theme.defaultWater,green:theme.defaultGreen,hardscape:theme.defaultPlaza,plaza:theme.defaultPlaza,
           beach:theme.defaultBeach||"#e7d3a4",parking:"#e6d7b9"
         })[kind];
         const suffix=kind==="green"&&fill&&fill!==theme.defaultGreen?"_"+fill.slice(1).toLowerCase():"";
@@ -495,7 +495,7 @@
           if (p.type === "poly" && p.points?.length >= 3) {
             const ring = ensureCCW(p.points).slice().reverse().map(pt=>toCoord(...pt)); ring.push(ring[0]);
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, grade:p.grade,deck_min_m:p.deckMinM,deck_elevation_m:p.deckElevationM,embankment:p.embankment,
               ...(l.kind==="rail"?{railway:p.railway,rail_status:p.railStatus,reference_only:p.referenceOnly,buried:p.buried,gauge:p.gauge,service:p.service,usage:p.usage}:{}), source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
@@ -687,7 +687,7 @@
         const a=recent?.classes[i]||0,b=older?.classes[i]||0;
         // No guessed grass over built-up land, no guessed sea over dry land.
         // Bare/sparse terrain, snow and generic built-up cannot identify one
-        // of our nine classes without mapped evidence.
+        // of our eight layers without mapped evidence.
         if(a&&b&&a!==b){summary.conflict++;if(a===2||b===2)summary.waterConflict++;continue;}
         const k=a||b;
         if(!k){summary.unknown++;continue;}

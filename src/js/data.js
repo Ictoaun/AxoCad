@@ -60,12 +60,12 @@
       return {
         buildings,
         // Building parts are part of the single Buildings category and are never
-        // exposed as a separate filter in the simplified nine-layer workflow.
+        // exposed as a separate filter in the simplified eight-layer workflow.
         bldgParts: buildings,
         roads: document.getElementById("flt-roads").checked,
         footpaths: document.getElementById("flt-paths").checked,
-        parking: document.getElementById("flt-carparks").checked,
-        plazas: document.getElementById("flt-plaza").checked,
+        parking: document.getElementById("flt-hardscape").checked,
+        plazas: document.getElementById("flt-hardscape").checked,
 
         green: document.getElementById("flt-green").checked,
         beaches: document.getElementById("flt-beach").checked,
@@ -376,7 +376,7 @@
             rejected:counts.rejectedAreas||0,geometryConflicts:counts.conflicts||0,
             satellite:raster?{provider:raster.provider,agree:raster.agree,single:raster.single,conflict:raster.conflict,unknown:raster.unknown,ambiguous:raster.ambiguous}:null
           },siteRadiusM:reqR,siteClipShape:shape,geoLat:lat,geoLon:lon,resetTerrain:true,fit:true});
-        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+(counts.rails||0)+" rail lines, "+counts.footpaths+" paths, "+counts.parking+" car parks, "+counts.plazas+" plazas, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
+        setOsmStatus("Loaded "+counts.buildings+" buildings, "+counts.roads+" roads, "+(counts.rails||0)+" rail lines, "+counts.footpaths+" paths, "+(counts.parking+counts.plazas)+" hardscape features, "+counts.green+" green areas, "+counts.beaches+" beaches and "+counts.water+" water features. "+coverageNote(layers,reqR,shape)+" "+note.join(" "),"ok",diag);
         showToast("Loaded "+siteLabel+" ("+counts.buildings+" buildings)");
         if(document.getElementById("chk-auto-dem").checked)await fetchRealDEM(lat,lon,reqR);
       }catch(error){

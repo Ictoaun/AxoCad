@@ -657,6 +657,8 @@
         const isBldg = Boolean(t.building) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
+        const hardSurface={surfaceType:t.amenity||t.place||t.landuse||t.landcover||t.highway||t["area:highway"]||t.surface,
+          surfaceMaterial:t.surface||t["surface:material"]};
         if (el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2) {
           if(el.geometry.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat)||Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
           const pts = el.geometry.map(g => [g.lon, g.lat]);
@@ -677,8 +679,8 @@
           else if (isBeach && f.beaches && closed) addArea(ring, null, beaches, { surfaceType: t.natural || t.landuse || "beach" });
           else if (isFootpathArea && closed && f.footpaths) addArea(ring, null, footpathAreas, { areaKind: "footpath", ...transportInfo(t) });
           else if (isRoadArea && closed && f.roads) addArea(ring, null, roadAreas, { areaKind: "road", ...transportInfo(t) });
-          else if (isParking && f.parking && closed) addArea(ring, null, parking);
-          else if (isPlaza && closed && f.plazas) addArea(ring, null, plazas);
+          else if (isParking && f.parking && closed) addArea(ring, null, parking, hardSurface);
+          else if (isPlaza && closed && f.plazas) addArea(ring, null, plazas, hardSurface);
           else if (isGreen && closed && f.green) addArea(ring, null, green, { fill: getGreenSpaceFill(t) });
 
           else if (isFootpath && !isFootpathArea && !isPlaza && !isParking && f.footpaths) addPolyline(pts, footpaths, { estimatedWidth:!mappedRoadWidth(t), widthM: getOsmRoadWidthM({ ...t, highway: highwayClass || "path" }), highway: highwayClass || "path", isFootpath: true, ...transportInfo(t), w: 0.55 });
@@ -703,8 +705,8 @@
             else if (isBeach && f.beaches && closed) addArea(pts, myInners, beaches, { surfaceType: t.natural || t.landuse || "beach" });
             else if (isFootpathArea && f.footpaths && closed) addArea(pts, myInners, footpathAreas, { areaKind: "footpath", ...transportInfo(t) });
             else if (isRoadArea && f.roads && closed) addArea(pts, myInners, roadAreas, { areaKind: "road", ...transportInfo(t) });
-            else if (isParking && f.parking && closed) addArea(pts, myInners, parking);
-            else if (isPlaza && closed && f.plazas) addArea(pts, myInners, plazas);
+            else if (isParking && f.parking && closed) addArea(pts, myInners, parking, hardSurface);
+            else if (isPlaza && closed && f.plazas) addArea(pts, myInners, plazas, hardSurface);
             else if (isGreen && closed && f.green) addArea(pts, myInners, green, { fill: getGreenSpaceFill(t) });
           });
         }
@@ -808,8 +810,8 @@
         customColor: false, primitives, ...extra
       });
       // Internal order is bottom-to-top; the layer panel reverses this to the
-      // requested, easy-to-read order: Buildings, Rails, Roads, Paths, Car parks,
-      // Plaza, Green Space, Beach, Water.
+      // source categories. Parking and plaza stay distinct until recovery finishes.
+      // sitePresentationLayers then combines them into one Hardscape layer.
       const combinedRoads = [...roads, ...roadAreas];
       const combinedPaths = [...footpaths, ...footpathAreas];
       const layers = [
@@ -905,7 +907,7 @@
         if (!state.mapColors || typeof state.mapColors !== "object") state.mapColors = {};
         if (!Number.isFinite(Number(state.siteRadiusM)) || Number(state.siteRadiusM) <= 0) state.siteRadiusM = 500;
         if (state.siteClipShape !== "circle" && state.siteClipShape !== "square") state.siteClipShape = "square";
-        replaceSceneLayers(savedLayers, state.docName || filename.toUpperCase(),{panX:rest.panX,panY:rest.panY,siteEvidence:rest.siteEvidence});
+        replaceSceneLayers(savedLayers, state.docName || filename.toUpperCase(),{restore:true,panX:rest.panX,panY:rest.panY,siteEvidence:rest.siteEvidence});
         recomputeContours(); recomputeSlopeAspect(); recomputeHydrology(); recomputeFloodRisk(); renderScene();
         document.dispatchEvent(new Event("site-project-loaded"));
         showToast("Project JSON loaded"); return;
@@ -917,7 +919,7 @@
         const { layers, counts } = parseOSMElements(data.elements, bounds.centerLat, bounds.centerLon, bounds.radiusM, "square", getSelectedFilters());
         if (!layers.some(l=>l.primitives.length))throw new Error("No features match the selected layers.");
         replaceSceneLayers(layers, filename.toUpperCase(), { diagramTitle: filename.replace(/\.[^.]+$/, "").toUpperCase(), diagramSub: "Imported Overpass OSM", siteRadiusM: Math.round(bounds.radiusM), siteClipShape: "square", geoLat: bounds.centerLat, geoLon: bounds.centerLon, resetTerrain: true });
-        setOsmStatus(`Imported: ${counts.buildings} buildings, ${counts.roads} roads, ${counts.rails||0} rail lines, ${counts.footpaths} paths, ${counts.parking || 0} car parks, ${counts.plazas || 0} plazas, ${counts.green} green spaces, ${counts.beaches || 0} beaches and ${counts.water} water features. ${coverageNote(layers,bounds.radiusM,"square")}`, "ok");
+        setOsmStatus(`Imported: ${counts.buildings} buildings, ${counts.roads} roads, ${counts.rails||0} rail lines, ${counts.footpaths} paths, ${(counts.parking||0)+(counts.plazas||0)} hardscape features, ${counts.green} green spaces, ${counts.beaches || 0} beaches and ${counts.water} water features. ${coverageNote(layers,bounds.radiusM,"square")}`, "ok");
         showToast(`Imported Overpass JSON (${counts.buildings} buildings)`); return;
       }
       const features = data.type === "FeatureCollection" ? data.features : (data.type === "Feature" ? [data] : []);
@@ -985,7 +987,7 @@
           : (p.highway || /road|street|highway|carriageway/.test(textTags)) ? "C-ROAD"
           : geoGreen ? "L-PARK"
           : (/^(beach|sand|shingle)$/.test(String(p.natural || p.landcover || "").toLowerCase()) || /\b(beach|sand|shingle)\b/.test(textTags)) ? "L-BEACH"
-          : (/plaza|square|pedestrian area/.test(textTags)) ? "L-PLAZ" : "GIS-DATA";
+          : (site.isPlaza||/plaza|square|pedestrian area|hardscape/.test(textTags)) ? "L-PLAZ" : "GIS-DATA";
         const n = railLine?"Rails":(geoPath || geoLine) && /car.?park|parking/i.test(String(p.layer||"")) ? inferredName : typeof p.layer==="string" && p.layer.trim() && !Number.isFinite(Number(p.layer)) ? p.layer : inferredName;
         const lyr = getL(n), g = f.geometry;
         if (n === "L-PARKING" || /CAR.?PARK|PARKING/.test(String(n).toUpperCase())) lyr.kind = "parking";
@@ -1007,7 +1009,7 @@
           const outer = cleanGeoRing(rings[0]);
           if(outer.length<3||!isSimpleRing(outer))return;
           const holes = rings.slice(1).map(cleanGeoRing).filter(r=>r.length>=3&&isSimpleRing(r)&&pointInPoly(...r[0],outer));
-          lyr.primitives.push({ type: "poly", closed: true, h: hVal, ...extra, ...(p.tree_crown?{treeCrown:true,canopy:true}:{}), estimatedCover:!!p.estimated_cover, coverageEvidence:["agreement","single-source","mixed"].includes(p.coverage_evidence)?p.coverage_evidence:undefined, coverageResolutionM:Number.isFinite(p.coverage_resolution_m)&&p.coverage_resolution_m>=10?p.coverage_resolution_m:undefined, estimatedWidth:!!p.width_estimated, estimatedHeight:bm?.estimatedHeight??!!p.height_estimated,estimatedRoof:bm?.estimatedRoof??!!p.roof_estimated,buildingPart:!!p.building_part,heightBasis:bm?.heightBasis||p.height_basis,generalized:!!p.generalized, waterType:p.water_type, sourceRef:p.source_ref,bridge:!!p.bridge&&p.bridge!=="no",source:p.source,sourceIds:Array.isArray(p.source_ids)?p.source_ids:[], ...(lyr.kind==="green" && geoGreen ? { fill: geoGreenFill } : {}), points: outer, ...(holes.length ? { holes } : {}) });
+          lyr.primitives.push({ type: "poly", closed: true, h: hVal, ...extra, surfaceClass:p.surface_class,surfaceType:p.surface_type,surfaceMaterial:p.surface, ...(p.tree_crown?{treeCrown:true,canopy:true}:{}), estimatedCover:!!p.estimated_cover, coverageEvidence:["agreement","single-source","mixed"].includes(p.coverage_evidence)?p.coverage_evidence:undefined, coverageResolutionM:Number.isFinite(p.coverage_resolution_m)&&p.coverage_resolution_m>=10?p.coverage_resolution_m:undefined, estimatedWidth:!!p.width_estimated, estimatedHeight:bm?.estimatedHeight??!!p.height_estimated,estimatedRoof:bm?.estimatedRoof??!!p.roof_estimated,buildingPart:!!p.building_part,heightBasis:bm?.heightBasis||p.height_basis,generalized:!!p.generalized, waterType:p.water_type, sourceRef:p.source_ref,bridge:!!p.bridge&&p.bridge!=="no",source:p.source,sourceIds:Array.isArray(p.source_ids)?p.source_ids:[], ...(lyr.kind==="green" && geoGreen ? { fill: geoGreenFill } : {}), points: outer, ...(holes.length ? { holes } : {}) });
         };
         if(geoLine && (geoWater || geoTree)){
           const meta=geoTree?canopyDiameter(p):channelWidth({...p,waterway:p.waterway||p.kind||p.class,width:p.width_m||p.width});

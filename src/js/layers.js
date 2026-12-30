@@ -27,9 +27,23 @@
       return data;
     }
 
+    // Migrate a treatment as a unit. Never pair one operation with a different depth.
+    function hardscapeSettings(settings){
+      const keys=["actions","relief","marks","partStock","floors"];
+      const source=["hardscape","parking","plaza"].find(k=>keys.some(name=>settings[name]?.[k]!==undefined));
+      if(!source||source==="hardscape")return settings;
+      const next={...settings};
+      for(const name of keys)if(settings[name]){
+        const {parking,plaza,...rest}=settings[name];
+        if(settings[name][source]!==undefined)rest.hardscape=settings[name][source];
+        next[name]=rest;
+      }
+      return next;
+    }
     function activeFabricationOptions(settings){
+      settings=hardscapeSettings(settings);
       const o={...fabDefaults,...settings,relief:{...settings.relief},partStock:{...settings.partStock},actions:{...settings.actions}};
-      for(const k of ["rail","road","footpath","parking","plaza","beach","green"]){
+      for(const k of ["rail","road","footpath","hardscape","beach","green"]){
         const v=o.relief[k]||(o.actions[k]==="part"?o.partStock[k]:0)||0;
         const op=o.actions[k]??(v>0?"raise":v<0?"recess":o.marks[k]===false?"ignore":"engrave");
         if(!["raise","recess","cut","engrave","score","ignore","insert","part"].includes(op))throw Error("Unknown treatment for "+k);

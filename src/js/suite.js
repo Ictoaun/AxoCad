@@ -1,6 +1,6 @@
     const fabricationPresets={
       minimal:{mode:"flat",scale:1000,stock:1,base:0},
-      urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,parking:-1},bridges:true},
+      urban:{mode:"flat",scale:1000,stock:1,base:3,relief:{road:-1,footpath:-1,hardscape:-1},bridges:true},
       river:{mode:"flat",scale:2500,stock:1,base:3,depth:4,bed:3,bank:"both",treatment:"insert",insertStock:1,
         relief:{road:-1,footpath:-1},bridges:true},
       terrain:{mode:"auto",stock:2,scale:2500,tile:"auto"}
@@ -59,7 +59,7 @@
       fields(g,{reserve:"Extra depth (mm)"},d=>d.mode==="flat");
       g=group("Surface treatments","Engrave and score only touch exposed stock. Cut removes one local ply. A recess removes whole plies until it reaches the depth. Check actual depths before cutting.");
       fields(g,{contours:"DEM contours"});
-      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach"})){
+      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",hardscape:"Hardscape",green:"Green Space",beach:"Beach"})){
         const row=document.createElement("div");
         row.className="fab-treatment wide";
         g.append(row);
@@ -123,7 +123,7 @@
       field(el("package-options"),"includeDWG","Include compatible DWG sheets",null,null,true);
       const presets={
         minimal:"One flat site with engraved outlines. Add a base or recesses below.",
-        urban:"Roads, paths and parking sit 1 mm below the ground. Footprints are engraved.",
+        urban:"Roads, paths and hardscape sit 1 mm below the ground. Footprints are engraved.",
         river:"Flat ground with a 4 mm water recess, stepped banks, a clear insert and separate bridges.",
         terrain:"Use the loaded elevations and fit the model onto your stock.",
         custom:"Model dimensions are in millimetres. Scale and site width adjust together."
@@ -174,7 +174,7 @@
         status.removeAttribute("data-state");el("table").hidden=false;
       }
       function set(o,preset="custom"){
-        stop();draft=structuredClone({...fabDefaults,...o});
+        stop();draft=structuredClone(hardscapeSettings({...fabDefaults,...o}));
         try{draft.library={...JSON.parse(localStorage.getItem("axo-materials")||"{}"),...draft.library};}catch{}
         for(const {k,node,check} of controls){
           if(k==="span")continue;
@@ -401,7 +401,7 @@
         const rows=el("depths");rows.replaceChildren();
         if(r.verticalFactors.length)add(rows,"p","Vertical factor · "+r.verticalFactors.map(v=>mm(v)+"×").join(" / "));
         for(const d of r.depths){
-          const name=({rail:"Rails",road:"Roads",footpath:"Paths",parking:"Car parks",plaza:"Plaza",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
+          const name=({rail:"Rails",road:"Roads",footpath:"Paths",hardscape:"Hardscape",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
           add(rows,"p",name+" · "+mm(d.min)+(d.max!==d.min?" to "+mm(d.max):"")+" mm"+
             (d.requested==="one ply"?" (one ply)":d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
         }

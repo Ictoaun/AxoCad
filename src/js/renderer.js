@@ -298,7 +298,7 @@
       const visibleLayers = presentationLayers().filter(l => l.visible);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
-        const priority={green:0,beach:1,water:2,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
+        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
         const cover = visibleLayers.filter(l=>Object.hasOwn(priority,l.kind));
         cover.sort((a,b)=>priority[a.kind]-priority[b.kind]);
         let k=0;
@@ -693,7 +693,7 @@
         let fillCol = layer.fill || null;
         if (!layer.customColor) {
           if (layer.kind === "green") { strokeCol = theme.defaultGreen; fillCol = theme.defaultGreen; }
-          else if (layer.kind === "plaza") { strokeCol = theme.defaultPlaza; fillCol = theme.defaultPlaza; }
+          else if (layer.kind === "hardscape" || layer.kind === "plaza") { strokeCol = theme.defaultPlaza; fillCol = theme.defaultPlaza; }
           else if (layer.kind === "parking") { strokeCol = theme.parkingEdge || "#a68d64"; fillCol = theme.parkingSurface || "#e6d7b9"; }
           else if (layer.kind === "beach") { strokeCol = theme.defaultBeach || "#e7d3a4"; fillCol = theme.defaultBeach || "#e7d3a4"; }
           else if (layer.kind === "roadArea") { strokeCol = theme.roadEdge; fillCol = theme.roadSurface; }
@@ -737,7 +737,7 @@
             layer, idx: state.layers.indexOf(sourceLayer.get(layer)||layer)+1,
             edgePoints: platePts.map(pt => ({ x: pt.x, y: pt.y })),
             key: getCalloutPositionKey(layer, idx + 1),
-            swatch: (["green", "plaza", "parking", "beach"].includes(layer.kind)) ? (fillCol || strokeCol) : ((layer.kind === "road" || layer.kind === "footpath") ? (layer.kind === "road" ? theme.roadEdge : (theme.footpathEdge || theme.roadEdge)) : strokeCol)
+            swatch: (["green", "hardscape", "plaza", "parking", "beach"].includes(layer.kind)) ? (fillCol || strokeCol) : ((layer.kind === "road" || layer.kind === "footpath") ? (layer.kind === "road" ? theme.roadEdge : (theme.footpathEdge || theme.roadEdge)) : strokeCol)
           });
         }
 
@@ -850,7 +850,7 @@
                 drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw);
               });
             } else {
-              const dimForAnalysis = (draped || !state.explosion) && analysisVisible && ["green","parking","plaza","beach"].includes(layer.kind);
+              const dimForAnalysis = (draped || !state.explosion) && analysisVisible && ["green","hardscape","parking","plaza","beach"].includes(layer.kind);
               const outerS = p.points.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1])));
               const holesS = (p.holes || []).map(h => h.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]))));
               let polyFill = p.fill || fillCol || null, polyStroke = null, polyWidth = 0;
@@ -858,7 +858,7 @@
               else if (layer.kind === "green") {
                 if (layer.solidOnly) { polyFill = layer.customColor ? (layer.fill || layer.color) : (p.fill || fillCol || theme.defaultGreen); polyStroke = state.greenOutlines && !p.canopy && !p.estimatedCover ? shadeHex(polyFill, theme.isDark ? 1.25 : 0.72) : null; polyWidth = polyStroke ? 0.68 * lw : 0; }
                 else { polyFill = polyFill ? hexToRgba(polyFill, 0.24) : null; polyStroke = strokeCol; polyWidth = 0.85 * lw; }
-              } else if (["plaza", "water", "parking", "beach", "roadArea", "footpathArea"].includes(layer.kind)) {
+              } else if (["hardscape", "plaza", "water", "parking", "beach", "roadArea", "footpathArea"].includes(layer.kind)) {
                 if (layer.solidOnly) {
                   polyFill = layer.customColor ? (layer.fill || layer.color) : (fillCol || strokeCol);
                   polyStroke = null;

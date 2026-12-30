@@ -1,6 +1,6 @@
     // Export coordinates remain in the original 96-unit site frame until
     // serialization. One physical transform, north up, for all drawing formats.
-    const cadKinds={rail:"Rails",building:"Buildings",road:"C-ROAD",footpath:"C-PATH",parking:"Car parks",plaza:"Plaza",green:"Green Space",beach:"Beach",water:"Water"};
+    const cadKinds={rail:"Rails",building:"Buildings",road:"C-ROAD",footpath:"C-PATH",hardscape:"Hardscape",green:"Green Space",beach:"Beach",water:"Water"};
     const cadRound=x=>+x.toFixed(7);
     const cadKey=q=>q.map(cadRound).join(",");
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");

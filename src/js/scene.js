@@ -137,13 +137,40 @@
         }
       }
     }
-    function replaceSceneLayers(newLayers, docName, meta = {}) {
-      if(Array.isArray(newLayers))validateLayers(newLayers);
-      // Preserve legacy order, custom names, keyed callouts and visibility.
-      if(newLayers?.length===8&&["building","road","footpath","parking","plaza","green","beach","water"].every(k=>newLayers.some(l=>l.kind===k))){
-        newLayers=newLayers.slice();
-        newLayers.splice(newLayers.findIndex(l=>l.kind==="road")+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
+    function sitePresentationLayers(input,restore=false){
+      const layers=input.slice();
+      const paved=layers.filter(l=>["hardscape","parking","plaza"].includes(l.kind));
+      if(paved.length&&!(paved.length===1&&paved[0].kind==="hardscape")){
+        // Prefer a deliberate, visible style. Stable priority breaks ties independently of stack order.
+        const score=l=>8*Number(l.visible!==false)+4*Number(!!l.customColor)+["plaza","parking","hardscape"].indexOf(l.kind);
+        const ranked=paved.slice().sort((a,b)=>score(b)-score(a));
+        const chosen=ranked[0],primitives=paved.flatMap(l=>l.primitives.map(p=>({...p,
+          surfaceClass:p.surfaceClass||l.kind,surfaceType:p.surfaceType||l.kind})));
+        const merged={...chosen,name:"Hardscape",kind:"hardscape",primitives,desc:primitives.length+" Paved areas",
+          visible:paved.some(l=>l.visible!==false),solidOnly:true,extrude:false};
+        if(!merged.customColor)Object.assign(merged,{color:"#8a96a5",fill:"#dfe4ec"});
+        if(restore){
+          merged.legacyStyles=paved.map(({primitives,...style})=>style);
+          for(const map of [state.calloutOffsets,state.calloutPositions])if(map){
+            const key=getCalloutPositionKey(merged);
+            for(const l of ranked)if(map[getCalloutPositionKey(l)]){map[key]??=map[getCalloutPositionKey(l)];break;}
+          }
+        }
+        for(let i=layers.length-1;i>=0;i--)if(paved.includes(layers[i])){
+          if(layers[i]===paved[0])layers[i]=merged;else layers.splice(i,1);
+        }
+      }
+      if(layers.length===7&&["building","road","footpath","hardscape","green","beach","water"].every(k=>layers.some(l=>l.kind===k))){
+        layers.splice(layers.findIndex(l=>l.kind==="road")+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
           desc:"0 Railway tracks",visible:false,opacity:1,extrude:false,solidOnly:false,customColor:false,primitives:[]});
+      }
+      return layers;
+    }
+
+    function replaceSceneLayers(newLayers, docName, meta = {}) {
+      if(Array.isArray(newLayers)){
+        validateLayers(newLayers);
+        newLayers=sitePresentationLayers(newLayers,meta.restore);
       }
       if(activeFetchCtrl)cancelActiveFetch(true);
       if(meta.resetTerrain&&state.printSettings)state.printSettings.parts={};
@@ -203,7 +230,7 @@
       }
       [...state.layers].reverse().forEach((layer, revIdx) => {
         const realIdx = state.layers.length - 1 - revIdx;
-        const isArea = ["green", "plaza", "water", "parking", "beach"].includes(layer.kind);
+        const isArea = ["green", "hardscape", "plaza", "water", "parking", "beach"].includes(layer.kind);
         const colorVal = (layer.color && /^#[0-9a-f]{6}$/i.test(layer.color)) ? layer.color : "#334155";
         const item = document.createElement("div"); item.className = "layer-item";
         item.innerHTML = `
@@ -241,7 +268,7 @@
         layerListEl.appendChild(item);
       });
       layerListEl.querySelectorAll(".chk-vis").forEach(el => el.addEventListener("change", e => { state.layers[+e.target.dataset.idx].visible = e.target.checked; invalidateTerrainCaches(); invalidateRoadCache(); updateExportStats(); renderScene(); }));
-      layerListEl.querySelectorAll(".layer-color-input").forEach(el => el.addEventListener("input", e => { const l = state.layers[+e.target.dataset.idx]; l.color = e.target.value; l.customColor = true; if (["green", "plaza", "water", "parking", "beach"].includes(l.kind)) l.fill = e.target.value; scheduleScene(); }));
+      layerListEl.querySelectorAll(".layer-color-input").forEach(el => el.addEventListener("input", e => { const l = state.layers[+e.target.dataset.idx]; l.color = e.target.value; l.customColor = true; if (["green", "hardscape", "plaza", "water", "parking", "beach"].includes(l.kind)) l.fill = e.target.value; scheduleScene(); }));
       layerListEl.querySelectorAll(".layer-name-input").forEach(el => el.addEventListener("input", e => { state.layers[+e.target.dataset.idx].name = e.target.value; scheduleScene(); }));
       layerListEl.querySelectorAll(".layer-desc-input").forEach(el => el.addEventListener("input", e => { state.layers[+e.target.dataset.idx].desc = e.target.value; scheduleScene(); }));
       layerListEl.querySelectorAll(".btn-solid-toggle").forEach(el => el.addEventListener("click", e => { const l = state.layers[+e.target.dataset.idx]; l.solidOnly = !l.solidOnly; updateLayerList(); renderScene(); }));
@@ -344,10 +371,10 @@
         category("Rails", "rail", "#776282", null, "Railway tracks"),
         category("Buildings", "building", "#0f172a", "#ffffff", "Buildings")
       ];
-      state.layers = orderedSampleLayers;
+      state.layers = sitePresentationLayers(orderedSampleLayers);
       generateProceduralTerrain("coastal", state.terrain.gridSize || 25);
-      replaceSceneLayers(orderedSampleLayers, "SAMPLE_SITE_PLAN.DXF", {
-        diagramTitle: "SAMPLE SITE PLAN", diagramSub: "Synthetic demonstration · Nine layers · Not surveyed",
+      replaceSceneLayers(state.layers, "SAMPLE_SITE_PLAN.DXF", {
+        diagramTitle: "SAMPLE SITE PLAN", diagramSub: "Synthetic demonstration · Eight layers · Not surveyed",
         siteRadiusM: 120, siteClipShape: "square", geoLat: 57.5867, geoLon: -3.8689
       });
     }

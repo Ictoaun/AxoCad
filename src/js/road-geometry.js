@@ -531,7 +531,7 @@
     }
     function terrainFeatureFill(l,p,theme){
       if(l.customColor)return l.fill||l.color||theme.terrainBase;
-      return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,parking:theme.parkingSurface,plaza:theme.defaultPlaza,rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
+      return ({green:p.fill||theme.defaultGreen,water:theme.defaultWater,beach:theme.defaultBeach,hardscape:theme.defaultPlaza,parking:theme.parkingSurface,plaza:theme.defaultPlaza,rail:theme.railSurface,road:theme.roadSurface,footpath:theme.footpathSurface})[l.kind]||p.fill||l.fill||l.color||theme.terrainBase;
     }
     function getDrapedGroundBuckets(layers,vector=true){
       const N=state.terrain.gridSize, signature=[N,state.siteRadiusM,state.siteClipShape,state.extrude,state.roadWidthScale,...layers.flatMap(l=>[l,l.primitives,l.primitives.length,l.extrude])];
@@ -567,7 +567,7 @@
     let drapedTextureCache=null;
     function terrainAreaStyle(layer,p,theme,analysis){
       const fill=terrainFeatureFill(layer,p,theme),transport=["rail","road","footpath"].includes(layer.kind);
-      const dim=analysis&&["green","plaza","parking","beach"].includes(layer.kind);
+      const dim=analysis&&["green","hardscape","plaza","parking","beach"].includes(layer.kind);
       const transparent=!transport&&!layer.solidOnly&&layer.kind!=="building";
       return {fill:dim?null:transparent?hexToRgba(fill,0.24):fill,
         stroke:dim?(theme.isDark?"rgba(255,255,255,0.22)":"rgba(15,23,42,0.20)"):(transparent?layer.color:(layer.kind==="green"&&state.greenOutlines&&!p.canopy&&!p.estimatedCover?shadeHex(fill,0.72):null))};

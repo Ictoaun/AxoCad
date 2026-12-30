@@ -324,11 +324,11 @@
     document.getElementById("btn-osm-cancel").addEventListener("click", () => cancelActiveFetch(false));
     document.getElementById("btn-loader-cancel").addEventListener("click", () => cancelActiveFetch(false));
     document.getElementById("btn-osm-select-all").addEventListener("click", () => {
-      ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-carparks", "flt-plaza", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = true; });
+      ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-hardscape", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = true; });
       syncMapPicker();
     });
     document.getElementById("btn-osm-clear-filters").addEventListener("click", () => {
-      ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-carparks", "flt-plaza", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = false; });
+      ["flt-buildings", "flt-rails", "flt-roads", "flt-paths", "flt-hardscape", "flt-green", "flt-beach", "flt-water"].forEach(id => { document.getElementById(id).checked = false; });
       syncMapPicker();
     });
     document.getElementById("btn-osm-find").addEventListener("click", findLocation);

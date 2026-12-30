@@ -181,7 +181,7 @@
         // One planar owner at a crossing. Unmodified roads still outrank a
         // green-space relief, and a bridge is handled as a separate deck.
         let available=fabMinus(fabMinus(plate,water),protectedLand);
-        const order=["rail","road","footpath","parking","plaza","beach","green"];
+        const order=["rail","road","footpath","hardscape","beach","green"];
         const last=order.findLast(k=>o.relief[k]||["cut","part"].includes(o.actions[k]));
         for(const k of order){
           const polys=faces(k).map(cadFace);
