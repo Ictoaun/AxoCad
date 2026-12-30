@@ -149,7 +149,7 @@
       const point=([x,y])=>[cadRound(x*mm),cadRound(-y*mm)];
       const materialLayers=(o.bridges||o.printDecks)&&master.ground?master.ground:master.layers;
       const faces=kind=>materialLayers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>p.type==="poly"));
-      const waterFaces=faces("water"),buildings=faces("building"),plate=[[master.plate]];
+      const waterFaces=faces("water"),buildings=faces("building").filter(p=>!p.schematicWheel&&!(p.structuralParent&&p.minH>0)),plate=[[master.plate]];
       const water=fabMeet(waterFaces.map(cadFace),plate);
       const pocket=!["engrave","score","flush"].includes(o.treatment)&&water.length>0;
       if(!water.length&&!["engrave","score","flush"].includes(o.treatment))warnings.push("No visible water polygons for the recess.");

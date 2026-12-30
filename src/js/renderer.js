@@ -123,19 +123,52 @@
       return { ...box, cx, cy, obbArea: box.lenU * box.lenV, uv: (u, v) => [cx + u * box.ux + v * box.vx, cy + u * box.uy + v * box.vy] };
     }
 
+    // A schematic rim only, in the plane of the mapped long axis. The
+    // opening and axial thickness are presentation conventions, not a survey.
+    function wheelMesh(p,base,scale){
+      const q=p.points,edges=q.map(([x,y],i)=>[q[(i+1)%4][0]-x,q[(i+1)%4][1]-y]);
+      const length=v=>Math.hypot(...v);
+      edges.sort((a,b)=>length(b)-length(a));
+      const r=length(edges[0])/2,d=Math.abs(signedPolyArea(q))/(4*r);
+      const [u,v]=edges[0].map(n=>n/(2*r));
+      const cx=q.reduce((a,b)=>a+b[0],0)/4,cy=q.reduce((a,b)=>a+b[1],0)/4;
+      const rz=(p.h-p.minH)*scale/2,cz=base+p.minH*scale+rz;
+      const ring=Array.from({length:64},(_,i)=>{
+        const a=i*Math.PI/32;
+        const at=(k,z)=>[cx+u*k*r*Math.cos(a)-v*z,cy+v*k*r*Math.cos(a)+u*z,cz+rz*k*Math.sin(a)];
+        return [at(1,-d),at(1,d),at(.94,d),at(.94,-d)];
+      });
+      const walls=[];
+      ring.forEach((section,i)=>{
+        const next=ring[(i+1)%ring.length];
+        for(let j=0;j<4;j++){
+          const k=(j+1)%4,pts3=[section[j],section[k],next[k],next[j]];
+          walls.push({pts3,n:computeFaceNormal(pts3),subtle:true});
+        }
+      });
+      return {walls,roofs:[]};
+    }
+
     function buildExtrudedFaces(p, zLayer, hScale, useRoofs, zSkirtBottom = null) {
+      if(p.schematicWheel&&p.points.length===4)return wheelMesh(p,zLayer,hScale);
       const totalH = Math.max(0.03/getMetersPerSlab(), (p.h || 0) * hScale);
       const minH = Math.max(0, Math.min(totalH - 0.02/getMetersPerSlab(), (p.minH || 0) * hScale));
       const rawRoofH = (useRoofs && p.roofShape && p.roofShape !== "flat") ? Math.max(0, (p.roofH || 0) * hScale) : 0;
       const roofH = Math.min(rawRoofH, (totalH - minH) * 0.78);
-      const z0 = (zSkirtBottom !== null && minH <= 0.05) ? zSkirtBottom : (zLayer + minH);
+      const z0 = (zSkirtBottom !== null && minH <= 1e-8) ? zSkirtBottom : (zLayer + minH);
       const zPeak = zLayer + totalH, zEave = zPeak - roofH;
       const shape = (useRoofs && roofH > 0.10/getMetersPerSlab() && p.roofShape) ? p.roofShape : "flat";
       const ccw = ensureCCW(p.points);
       let cx = 0, cy = 0; ccw.forEach(pt => { cx += pt[0]; cy += pt[1]; }); cx /= ccw.length; cy /= ccw.length;
 
       const obb = getOrientedBox(ccw, p.roofOrient || "along", p.roofDir ?? null);
-      const isCleanRect = ccw.length >= 4 && ccw.length <= 6 && (!p.holes || !p.holes.length) && (obb.obbArea > 1e-4 ? Math.abs(signedPolyArea(ccw)) / obb.obbArea : 0) > 0.985;
+      const isCleanRect = ccw.length >= 4 && ccw.length <= 6 && (!p.holes || !p.holes.length) && (obb.obbArea > 1e-4 ? Math.abs(signedPolyArea(ccw)) / obb.obbArea : 0) > .999999;
+      // Roof fans must see every edge. A centroid may lie in a courtyard
+      // or outside a concave footprint. Keep the original perimeter there.
+      const canFan=!p.holes?.length&&ccw.every(([x,y],i)=>{
+        const [a,b]=ccw[(i+1)%ccw.length];
+        return (a-x)*(cy-y)-(b-y)*(cx-x)>1e-10;
+      });
       const walls = [], roofs = [];
       const pushWall = (pts3, nx, ny, subtle = false) => walls.push({ pts3, n: [nx, ny, 0], subtle });
       const pushRoof = (pts3, subtle = false) => { let n = computeFaceNormal(pts3); if (n[2] < 0) n = [-n[0], -n[1], -n[2]]; roofs.push({ pts3, n, subtle }); };
@@ -175,10 +208,10 @@
         pushWall([[c1[0], c1[1], z0], [c2[0], c2[1], z0], [c2[0], c2[1], zEave], [c1[0], c1[1], zPeak]], obb.ux, obb.uy);
         pushWall([[c3[0], c3[1], z0], [c0[0], c0[1], z0], [c0[0], c0[1], zPeak], [c3[0], c3[1], zEave]], -obb.ux, -obb.uy);
         pushRoof([[c0[0], c0[1], zPeak], [c1[0], c1[1], zPeak], [c2[0], c2[1], zEave], [c3[0], c3[1], zEave]]);
-      } else if (shape === "pyramidal" && (!p.holes || !p.holes.length)) {
+      } else if (shape === "pyramidal" && canFan) {
         addStandardWalls(ccw, zEave);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [cx, cy, zPeak]]); }
-      } else if (shape === "dome" || shape === "onion") {
+      } else if (canFan && (shape === "dome" || shape === "onion")) {
         addStandardWalls(ccw, zEave);
         let prev = ccw.map(pt => [pt[0], pt[1], zEave]);
         for (let r = 1; r <= 3; r++) {
@@ -190,7 +223,7 @@
           prev = next;
         }
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([prev[i], prev[j], [cx, cy, zPeak]], true); }
-      } else if (shape === "mansard" && (!p.holes || !p.holes.length)) {
+      } else if (shape === "mansard" && canFan) {
         addStandardWalls(ccw, zEave);
         const inset = ccw.map(pt => [cx + (pt[0] - cx) * 0.72, cy + (pt[1] - cy) * 0.72]);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [inset[j][0], inset[j][1], zPeak], [inset[i][0], inset[i][1], zPeak]]); }

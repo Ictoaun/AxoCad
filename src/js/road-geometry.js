@@ -489,6 +489,9 @@
       return ts.sort((a,b)=>a-b).filter((t,i,s)=>i===0||t-s[i-1]>1e-8).map(t=>[a[0]+dx*t,a[1]+dy*t]);
     }
     function terrainBuildingDatum(p,physical=false){
+      // All elevated volumes of a single mapped assembly need one datum,
+      // otherwise the DEM warps a wheel or splits a cantilever into steps.
+      if(p.structureBase?.points?.length>=3)p=p.structureBase;
       const t=state.terrain;
       let datum=buildingDatumCache.get(p);
       if(!datum||datum.heights!==t.heightsM||datum.radius!==state.siteRadiusM||
@@ -516,7 +519,7 @@
       return datum.display;
     }
     function conformBuildingWalls(walls,p){
-      if((p.minH||0)>0.05)return;
+      if(p.schematicWheel||(p.minH||0)>1e-8)return;
       const datum=terrainBuildingDatum(p).max, foundations=[];
       for(const f of walls){
         const a=f.pts3[0],b=f.pts3[1];
@@ -538,12 +541,12 @@
     const paintSurfaces=new WeakMap();
     function displaySurface(layer){
       if(!["green","hardscape"].includes(layer.kind)||!layer.solidOnly||layer.primitives.length<2)return layer;
-      const id=layer.primitives,style=layer.customColor?"custom":"theme";
+      const id=layer.primitives,style=id.length+(layer.customColor?"custom":"theme");
       let hit=paintSurfaces.get(id);
       if(hit?.style!==style){
         const groups=new Map(),other=[];
         for(const p of id){
-          if(p.type!=="poly"||p.canopy||p.bridge){other.push(p);continue;}
+          if(p.type!=="poly"||p.canopy||p.treeCrown||p.bridge){other.push(p);continue;}
           const k=(layer.kind==="green"&&!layer.customColor?p.fill:"")+(p.estimatedCover?"/estimate":"/mapped");
           if(!groups.has(k))groups.set(k,[]);
           groups.get(k).push(p);

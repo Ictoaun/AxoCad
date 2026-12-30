@@ -135,7 +135,10 @@
       const local=box(radiusM+Math.min(100,Math.max(30,radiusM*.1))), context=box(radiusM+Math.min(450,Math.max(180,radiusM*0.35))), wide=box(radiusM+1200);
       const clauses=[];
       const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
-      if(filters.buildings){add('["building"]'); if(filters.bldgParts!==false)add('["building:part"]');}
+      if(filters.buildings){add('["building"]');
+        add('["attraction"~"^(big_wheel|ferris_wheel)$"]');
+        add('["man_made"~"^(tower|water_tower|chimney|cooling_tower)$"]');
+        if(filters.bldgParts!==false)add('["building:part"]');}
       if(filters.rails){
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
@@ -397,6 +400,9 @@
         }
         if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
+        if(counts.retrieved)diag.unshift(counts.retrieved+" OSM elements received, including context outside the boundary. "+(counts.nonSolidEnvelopes||0)+" outlines represented by mapped parts.");
+        if(counts.schematicWheels||counts.unresolvedStructures)note.push((counts.schematicWheels||0)+" schematic wheels, "+(counts.unresolvedStructures||0)+" incomplete wheel outlines omitted. No schematic fabrication parts.");
+        if(counts.rasterFallback)note.push("Complex cover uses the conservative raster mask.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(!fresh&&!reduced&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
