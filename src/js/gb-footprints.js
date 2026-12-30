@@ -31,9 +31,9 @@
       return areas.length?{x,y,ax,ay,bx,by,det,half,areas}:null;
     }
 
-    // In a disposable worker, stream selected polygon members serially. Discard records
+    // In a disposable worker, stream selected shapefile members serially. Discard records
     // outside the site before decoding any points. Verify the entire member.
-    async function readBritishBuildings({frame,area,buildings=true,woodland=false}){
+    async function readBritishBuildings({frame,area,buildings=true,woodland=false,roads=false}){
       const api="https://api.os.uk/downloads/v1/products/OpenMapLocal/downloads?area="+area;
       const load=async(url,start,end)=>{
         const range=start!==undefined;
@@ -64,13 +64,26 @@
         p+=46+n+dir.getUint16(p+30,true)+dir.getUint16(p+32,true);
       }
       const output={records:[],size:0,area,extra:[],skipped:[]};
-      const names=[...(buildings?["Building","ImportantBuilding"]:[]),...(woodland?["Woodland"]:[])];
+      const names=[...(buildings?["Building","ImportantBuilding","Glasshouse"]:[]),...(woodland?["Woodland"]:[]),...(roads?["Road"]:[])];
       for(const name of names){
         const member=members.get(area+"_"+name+".shp");
         if(!member||output.size+member.size>96e6||member.raw>400e6){output.skipped.push(name+" missing or above budget");continue;}
         output.size+=member.size;
         try{
-          const result=await decode(member);
+          const road=name==="Road";
+          const result=await decode(member,road?3:5);
+          if(road&&result.records.length){
+            const table=members.get(area+"_Road.dbf");
+            if(!table||table.raw>150e6||output.size+table.size>96e6)throw Error("Road classification unavailable or above budget");
+            output.size+=table.size;
+            const wanted=new Set(result.records.map(([id])=>id));
+            const attrs=await decode(table,0,wanted);
+            if(attrs.rows!==result.rows)throw Error("Road record counts differ");
+            const classes=new Map(attrs.records);
+            result.candidates=result.records.length;
+            result.records=result.records.filter(([id])=>classes.has(id)).map(([id,rings])=>[id,rings,classes.get(id)]);
+            result.edition+="-"+attrs.edition;
+          }
           if(name==="Building")Object.assign(output,{edition:result.edition,records:result.records});
           else output.extra.push({name,...result});
           // Return verified work even if a subsequent member times out.
@@ -80,7 +93,8 @@
       }
       if(!output.edition&&!output.extra.length)throw Error(output.skipped.join(", "));
       return output;
-      async function decode(member){
+      async function decode(member,type,wanted){
+        let rows=0,expected=0;
         const {off,size,raw}=member,bytes=await load(rec.url,off,Math.min(rec.size-1,off+size+1023));
         const head=new DataView(bytes.buffer),i=30+head.getUint16(26,true)+head.getUint16(28,true);
         if(head.getUint32(0,true)!==0x04034b50||i+size>bytes.length)throw Error("OS archive changed during load");
@@ -96,9 +110,32 @@
           const a=new Uint8Array(rest.length+value.length);a.set(rest);a.set(value,rest.length);
           const view=new DataView(a.buffer),u=k=>view.getUint32(k,true),f=k=>view.getFloat64(k,true);
           let j=0;
+          if(!type){
+            // Read only selected DBF records. Verify the supported field
+            // layout, deleted status and grade flags before using any line.
+            if(first){
+              if(a.length<257){rest=a;continue;}
+              const fields=[["CLASSIFICA",45],["DRAWLEVEL",1],["OVERRIDE",1]];
+              const at=[...Array(7)].map((_,k)=>32+k*32);
+              if(view.getUint16(8,true)!==257||view.getUint16(10,true)!==206||a[256]!==13||
+                at.slice(0,3).reduce((sum,i)=>sum+a[i+16],1)!==149||
+                fields.some(([name,len],k)=>a[at[k+3]+16]!==len||dec.decode(a.subarray(at[k+3],at[k+3]+name.length))!==name))
+                throw Error("Unrecognised OS road schema");
+              expected=u(4);j=257;first=false;
+            }
+            while(j+206<=a.length&&rows<expected){
+              rows++;
+              if(wanted.has(rows)&&a[j]===32&&a[j+194]===48&&a[j+195]===70){
+                const cls=dec.decode(a.subarray(j+149,j+194)).trim();
+                if(/^(Local Road|Restricted Local Access Road|Minor Road|Local Access Road|Shared Use Carriageway)$/.test(cls))records.push([rows,cls]);
+              }
+              j+=206;
+            }
+            rest=a.slice(j);continue;
+          }
           if(first){
             if(a.length<100){rest=a;continue;}
-            if(view.getUint32(0)!==9994||u(32)!==5)throw Error("Expected OS polygon shapefile");
+            if(view.getUint32(0)!==9994||u(32)!==type)throw Error("Unexpected OS geometry type");
             first=false;j=100;
           }
           while(j+8<=a.length){
@@ -106,7 +143,8 @@
             if(end-j>4e6||end-j<12)throw Error("Invalid OS record");
             if(end>a.length)break;
             const q=j+8;
-            if(u(q)===5&&f(q+4)<=x+half&&f(q+12)<=y+half&&f(q+20)>=x-half&&f(q+28)>=y-half){
+            if(view.getUint32(j)!==++rows)throw Error("Non-sequential OS identifiers");
+            if(u(q)===type&&f(q+4)<=x+half&&f(q+12)<=y+half&&f(q+20)>=x-half&&f(q+28)>=y-half){
               const m=u(q+36),n=u(q+40),start=q+44+4*m;
               if(!m||m>n||n>80000||start+16*n>end||records.length>=40000)throw Error("OS region too complex. Reduce radius.");
               const rings=[];
@@ -122,20 +160,24 @@
           }
           rest=a.slice(j);
         }
+        if(!type){
+          if(rows!==expected)throw Error("Incomplete OS road classification");
+          if(rest.length===1&&rest[0]===26)rest=new Uint8Array();
+        }
         if(first||rest.length||total!==raw||(~crc>>>0)!==member.crc)throw Error("OS archive verification failed");
-        return {records,size,area,edition:member.crc.toString(16)};
+        return {records,rows,size,area,edition:member.crc.toString(16)};
       }
     }
     // Keep only verified local records for exact repeated requests. Never
     // cache an archive, a failed response or an aborted scene.
     const osLocalCache=new Map();
-    function loadBritishArea(frame,area,signal,buildings=true,woodland=false){
-      const key=[buildings,woodland,area,frame.x,frame.y,frame.half].join("/");
+    function loadBritishArea(frame,area,signal,buildings=true,woodland=false,roads=false){
+      const key=[buildings,woodland,roads,area,frame.x,frame.y,frame.half].join("/");
       const cached=osLocalCache.get(key);
       if(!signal.aborted&&cached&&Date.now()-cached.time<300000)return Promise.resolve({...cached.data,cached:true});
       return new Promise((resolve,reject)=>{
         signal.throwIfAborted();
-        const js='('+readBritishBuildings.toString()+')('+JSON.stringify({frame,area,buildings,woodland})+').then(data=>postMessage({data})).catch(e=>postMessage({error:e.message}))';
+        const js='('+readBritishBuildings.toString()+')('+JSON.stringify({frame,area,buildings,woodland,roads})+').then(data=>postMessage({data})).catch(e=>postMessage({error:e.message}))';
         const url=URL.createObjectURL(new Blob([js],{type:'text/javascript'}));
         let worker,partial;
         try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
@@ -159,7 +201,29 @@
       const local=([e,n])=>[((e-x)*by-(n-y)*bx)*scale/det,((e-x)*ay-(n-y)*ax)*scale/det];
       const plate=buildClipPolygon(48,shape),primitives=[];
       let rejected=0;
-      for(const [id,raw] of records){
+      for(const [id,raw,roadClass] of records){
+        if(kind==="road"){
+          if(!roadClass){rejected++;continue;}
+          for(const line of raw){
+            const pts=line.map(local);
+            if(pts.length<2||!pts.every(q=>q.every(Number.isFinite))){rejected++;continue;}
+            let path;
+            for(let j=1;j<pts.length;j++){
+              const seg=clipSegment(...pts[j-1],...pts[j],48,shape);
+              if(!seg){path=null;continue;}
+              const [a,b,c,d]=seg;
+              if(Math.hypot(a-c,b-d)<1e-7)continue;
+              if(!path||Math.hypot(a-path.at(-1)[0],b-path.at(-1)[1])>1e-7){
+                path=[[a,b]];
+                primitives.push({type:"polyline",points:path,source:"OS OpenMap Local",sourceIds:["osgb"],
+                  sourceRef:"OpenMapLocal/"+area+"/"+edition+"/"+id,roadClass,estimatedWidth:true,
+                  widthM:/Access|Shared/.test(roadClass)?3.5:4.8,generalized:true});
+              }
+              path.push([c,d]);
+            }
+          }
+          continue;
+        }
         const rings=raw.map(r=>repairSiteRing(r.map(local)));
         if(!rings.every(isSimpleRing)){rejected++;continue;}
         // SHP shells are clockwise. The site's south-positive y axis flips winding.

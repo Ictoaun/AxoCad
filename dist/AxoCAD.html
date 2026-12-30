@@ -12220,7 +12220,7 @@ const earTriangles=earTrianglesFactory();
     }
     // Recover only long, clearly distinct vector routes, never a parallel
     // duplicate or a line through a mapped building or water polygon.
-    function supplementMissingTransport(primary,vector,radius,filters){
+    function supplementMissingTransport(primary,vector,radius,filters,independentRoads=false){
       const size=640,scale=size/96,mps=radius/48,clearance=2.5/mps;
       const relevant=primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind));
       let occupancy=footprintPixels(relevant,radius,size);
@@ -12238,7 +12238,7 @@ const earTriangles=earTrianglesFactory();
       for(const kind of ["road","footpath","rail"]){
         if(!filters[FILTER_FOR_KIND[kind]]||kind==="rail"&&primary.counts?.excludedRails)continue;
         const layer=primary.layers.find(l=>l.kind===kind),back=vector.layers.find(l=>l.kind===kind);
-        if(!layer.primitives.length)continue;
+        if(!layer||!back||!layer.primitives.length&&!independentRoads)continue;
         const additions=[];
         for(const p of back.primitives){
           if(p.type!=="polyline"||p.points.length<2)continue;
@@ -12263,6 +12263,11 @@ const earTriangles=earTrianglesFactory();
           // crossing or a speculative snap. Keep the original source coordinates.
           const stub=kind!=="rail"&&!p.bridge&&clear*mps>=8&&clear>=len*.60&&
             (lastClear-firstClear-clear)*mps<.01&&Math.max(firstClear,len-lastClear)*mps<=6;
+          if(independentRoads){
+            // No speculative parallel lanes or unsupported grade crossings.
+            if(!p.sourceIds?.includes("osgb")||p.bridge||!stub)continue;
+            if(additions.some(other=>p.points.every(([x,y])=>other.points.some((q,i,a)=>i&&distPtToSeg(x,y,...a[i-1],...q)<clearance))))continue;
+          }
           if(!obstructed&&(len*mps>=12&&clear/len>=.90||stub))
             additions.push({...p,estimatedWidth:true,generalized:true});
         }
@@ -14053,9 +14058,9 @@ const earTriangles=earTrianglesFactory();
       return areas.length?{x,y,ax,ay,bx,by,det,half,areas}:null;
     }
 
-    // In a disposable worker, stream selected polygon members serially. Discard records
+    // In a disposable worker, stream selected shapefile members serially. Discard records
     // outside the site before decoding any points. Verify the entire member.
-    async function readBritishBuildings({frame,area,buildings=true,woodland=false}){
+    async function readBritishBuildings({frame,area,buildings=true,woodland=false,roads=false}){
       const api="https://api.os.uk/downloads/v1/products/OpenMapLocal/downloads?area="+area;
       const load=async(url,start,end)=>{
         const range=start!==undefined;
@@ -14086,13 +14091,26 @@ const earTriangles=earTrianglesFactory();
         p+=46+n+dir.getUint16(p+30,true)+dir.getUint16(p+32,true);
       }
       const output={records:[],size:0,area,extra:[],skipped:[]};
-      const names=[...(buildings?["Building","ImportantBuilding"]:[]),...(woodland?["Woodland"]:[])];
+      const names=[...(buildings?["Building","ImportantBuilding","Glasshouse"]:[]),...(woodland?["Woodland"]:[]),...(roads?["Road"]:[])];
       for(const name of names){
         const member=members.get(area+"_"+name+".shp");
         if(!member||output.size+member.size>96e6||member.raw>400e6){output.skipped.push(name+" missing or above budget");continue;}
         output.size+=member.size;
         try{
-          const result=await decode(member);
+          const road=name==="Road";
+          const result=await decode(member,road?3:5);
+          if(road&&result.records.length){
+            const table=members.get(area+"_Road.dbf");
+            if(!table||table.raw>150e6||output.size+table.size>96e6)throw Error("Road classification unavailable or above budget");
+            output.size+=table.size;
+            const wanted=new Set(result.records.map(([id])=>id));
+            const attrs=await decode(table,0,wanted);
+            if(attrs.rows!==result.rows)throw Error("Road record counts differ");
+            const classes=new Map(attrs.records);
+            result.candidates=result.records.length;
+            result.records=result.records.filter(([id])=>classes.has(id)).map(([id,rings])=>[id,rings,classes.get(id)]);
+            result.edition+="-"+attrs.edition;
+          }
           if(name==="Building")Object.assign(output,{edition:result.edition,records:result.records});
           else output.extra.push({name,...result});
           // Return verified work even if a subsequent member times out.
@@ -14102,7 +14120,8 @@ const earTriangles=earTrianglesFactory();
       }
       if(!output.edition&&!output.extra.length)throw Error(output.skipped.join(", "));
       return output;
-      async function decode(member){
+      async function decode(member,type,wanted){
+        let rows=0,expected=0;
         const {off,size,raw}=member,bytes=await load(rec.url,off,Math.min(rec.size-1,off+size+1023));
         const head=new DataView(bytes.buffer),i=30+head.getUint16(26,true)+head.getUint16(28,true);
         if(head.getUint32(0,true)!==0x04034b50||i+size>bytes.length)throw Error("OS archive changed during load");
@@ -14118,9 +14137,32 @@ const earTriangles=earTrianglesFactory();
           const a=new Uint8Array(rest.length+value.length);a.set(rest);a.set(value,rest.length);
           const view=new DataView(a.buffer),u=k=>view.getUint32(k,true),f=k=>view.getFloat64(k,true);
           let j=0;
+          if(!type){
+            // Read only selected DBF records. Verify the supported field
+            // layout, deleted status and grade flags before using any line.
+            if(first){
+              if(a.length<257){rest=a;continue;}
+              const fields=[["CLASSIFICA",45],["DRAWLEVEL",1],["OVERRIDE",1]];
+              const at=[...Array(7)].map((_,k)=>32+k*32);
+              if(view.getUint16(8,true)!==257||view.getUint16(10,true)!==206||a[256]!==13||
+                at.slice(0,3).reduce((sum,i)=>sum+a[i+16],1)!==149||
+                fields.some(([name,len],k)=>a[at[k+3]+16]!==len||dec.decode(a.subarray(at[k+3],at[k+3]+name.length))!==name))
+                throw Error("Unrecognised OS road schema");
+              expected=u(4);j=257;first=false;
+            }
+            while(j+206<=a.length&&rows<expected){
+              rows++;
+              if(wanted.has(rows)&&a[j]===32&&a[j+194]===48&&a[j+195]===70){
+                const cls=dec.decode(a.subarray(j+149,j+194)).trim();
+                if(/^(Local Road|Restricted Local Access Road|Minor Road|Local Access Road|Shared Use Carriageway)$/.test(cls))records.push([rows,cls]);
+              }
+              j+=206;
+            }
+            rest=a.slice(j);continue;
+          }
           if(first){
             if(a.length<100){rest=a;continue;}
-            if(view.getUint32(0)!==9994||u(32)!==5)throw Error("Expected OS polygon shapefile");
+            if(view.getUint32(0)!==9994||u(32)!==type)throw Error("Unexpected OS geometry type");
             first=false;j=100;
           }
           while(j+8<=a.length){
@@ -14128,7 +14170,8 @@ const earTriangles=earTrianglesFactory();
             if(end-j>4e6||end-j<12)throw Error("Invalid OS record");
             if(end>a.length)break;
             const q=j+8;
-            if(u(q)===5&&f(q+4)<=x+half&&f(q+12)<=y+half&&f(q+20)>=x-half&&f(q+28)>=y-half){
+            if(view.getUint32(j)!==++rows)throw Error("Non-sequential OS identifiers");
+            if(u(q)===type&&f(q+4)<=x+half&&f(q+12)<=y+half&&f(q+20)>=x-half&&f(q+28)>=y-half){
               const m=u(q+36),n=u(q+40),start=q+44+4*m;
               if(!m||m>n||n>80000||start+16*n>end||records.length>=40000)throw Error("OS region too complex. Reduce radius.");
               const rings=[];
@@ -14144,20 +14187,24 @@ const earTriangles=earTrianglesFactory();
           }
           rest=a.slice(j);
         }
+        if(!type){
+          if(rows!==expected)throw Error("Incomplete OS road classification");
+          if(rest.length===1&&rest[0]===26)rest=new Uint8Array();
+        }
         if(first||rest.length||total!==raw||(~crc>>>0)!==member.crc)throw Error("OS archive verification failed");
-        return {records,size,area,edition:member.crc.toString(16)};
+        return {records,rows,size,area,edition:member.crc.toString(16)};
       }
     }
     // Keep only verified local records for exact repeated requests. Never
     // cache an archive, a failed response or an aborted scene.
     const osLocalCache=new Map();
-    function loadBritishArea(frame,area,signal,buildings=true,woodland=false){
-      const key=[buildings,woodland,area,frame.x,frame.y,frame.half].join("/");
+    function loadBritishArea(frame,area,signal,buildings=true,woodland=false,roads=false){
+      const key=[buildings,woodland,roads,area,frame.x,frame.y,frame.half].join("/");
       const cached=osLocalCache.get(key);
       if(!signal.aborted&&cached&&Date.now()-cached.time<300000)return Promise.resolve({...cached.data,cached:true});
       return new Promise((resolve,reject)=>{
         signal.throwIfAborted();
-        const js='('+readBritishBuildings.toString()+')('+JSON.stringify({frame,area,buildings,woodland})+').then(data=>postMessage({data})).catch(e=>postMessage({error:e.message}))';
+        const js='('+readBritishBuildings.toString()+')('+JSON.stringify({frame,area,buildings,woodland,roads})+').then(data=>postMessage({data})).catch(e=>postMessage({error:e.message}))';
         const url=URL.createObjectURL(new Blob([js],{type:'text/javascript'}));
         let worker,partial;
         try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
@@ -14181,7 +14228,29 @@ const earTriangles=earTrianglesFactory();
       const local=([e,n])=>[((e-x)*by-(n-y)*bx)*scale/det,((e-x)*ay-(n-y)*ax)*scale/det];
       const plate=buildClipPolygon(48,shape),primitives=[];
       let rejected=0;
-      for(const [id,raw] of records){
+      for(const [id,raw,roadClass] of records){
+        if(kind==="road"){
+          if(!roadClass){rejected++;continue;}
+          for(const line of raw){
+            const pts=line.map(local);
+            if(pts.length<2||!pts.every(q=>q.every(Number.isFinite))){rejected++;continue;}
+            let path;
+            for(let j=1;j<pts.length;j++){
+              const seg=clipSegment(...pts[j-1],...pts[j],48,shape);
+              if(!seg){path=null;continue;}
+              const [a,b,c,d]=seg;
+              if(Math.hypot(a-c,b-d)<1e-7)continue;
+              if(!path||Math.hypot(a-path.at(-1)[0],b-path.at(-1)[1])>1e-7){
+                path=[[a,b]];
+                primitives.push({type:"polyline",points:path,source:"OS OpenMap Local",sourceIds:["osgb"],
+                  sourceRef:"OpenMapLocal/"+area+"/"+edition+"/"+id,roadClass,estimatedWidth:true,
+                  widthM:/Access|Shared/.test(roadClass)?3.5:4.8,generalized:true});
+              }
+              path.push([c,d]);
+            }
+          }
+          continue;
+        }
         const rings=raw.map(r=>repairSiteRing(r.map(local)));
         if(!rings.every(isSimpleRing)){rejected++;continue;}
         // SHP shells are clockwise. The site's south-positive y axis flips winding.
@@ -14434,11 +14503,11 @@ const earTriangles=earTrianglesFactory();
       const cached=osmCache.get(cacheKey),fresh=cached&&Date.now()-cached.time<300000;
       const diag=[],tileAudit=fresh&&cached.tiles?cached.tileAudit||{}:{},vectorAudit={},osAudit=[],failedProviders=[];
       let tileState=null,coverState=null;
-      const frame=(filters.buildings||filters.green)&&gbFrame(lat,lon,reqR);
+      const frame=(filters.buildings||filters.green||filters.roads)&&gbFrame(lat,lon,reqR);
       // Overlap the first regional request with the worldwide sources, but
       // never decompress multiple large OS members in parallel.
       const regional=async area=>{
-        try{return {data:await loadBritishArea(frame,area,signal,filters.buildings,filters.green)};}
+        try{return {data:await loadBritishArea(frame,area,signal,filters.buildings,filters.green,filters.roads)};}
         catch(error){return {error};}
       };
       const firstArea=frame&&regional(frame.areas[0]),woods=[];
@@ -14549,11 +14618,22 @@ const earTriangles=earTrianglesFactory();
               audit.skipped=data.skipped||[];
               let combined=n;
               for(const extra of data.extra||[]){
-                const kind=extra.name==="Woodland"?"green":"building";
+                const kind=extra.name==="Woodland"?"green":extra.name==="Road"?"road":"building";
                 const other=britishCandidates(frame,extra.records,area,extra.edition,reqR,shape,kind);
                 const info=audit[extra.name]={edition:extra.edition,rejected:other.rejected};
-                if(kind==="green")woods.push({other,info});
-                else combined+=supplementMissingBuildings(result,other,reqR,info);
+                if(kind==="road"){
+                  info.candidates=other.layers[0].primitives.length;
+                  info.accepted=supplementMissingTransport(result,other,reqR,{roads:true},true);
+                  info.omitted=info.candidates-info.accepted;
+                  info.contextRecords=extra.candidates||0;
+                  if(info.accepted)note.push(info.accepted+" generalised OS road links. Widths estimated.");
+                }else if(kind==="green")woods.push({other,info});
+                else{
+                  if(extra.name==="Glasshouse")for(const p of other.layers[0].primitives){
+                    p.structure="glasshouse";p.h=3*48/reqR;
+                  }
+                  combined+=supplementMissingBuildings(result,other,reqR,info);
+                }
               }
               if(combined)note.push("OS "+area+" · "+combined+" supplementary building outlines. Generalised blocks, approximate alignment.");
               if(audit.skipped.length)diag.push("OS "+area+" · "+audit.skipped.join(", "));
@@ -14597,10 +14677,11 @@ const earTriangles=earTrianglesFactory();
         if(!layers.some(l=>l.primitives.length)){
           setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
         }
-        if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
+        if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted||a.Road?.accepted||a.ImportantBuilding?.accepted||a.Glasshouse?.accepted)?"Partial site · OS OpenMap Local fallback. Check coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.retrieved)diag.unshift(counts.retrieved+" OSM elements received, including context outside the boundary. "+(counts.nonSolidEnvelopes||0)+" outlines represented by mapped parts.");
         if(counts.schematicWheels||counts.unresolvedStructures)note.push((counts.schematicWheels||0)+" schematic wheels, "+(counts.unresolvedStructures||0)+" incomplete wheel outlines omitted. No schematic fabrication parts.");
+        for(const a of osAudit)if(a.Road)diag.push("OS "+a.area+" · "+a.Road.accepted+" of "+a.Road.candidates+" local road links added. Others too close, obstructed or short.");
         if(counts.rasterFallback)note.push("Complex cover uses the conservative raster mask.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(!fresh&&!reduced&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
@@ -14658,11 +14739,12 @@ const earTriangles=earTrianglesFactory();
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
+          if(p.schematicWheel)r.schematicWheels=(r.schematicWheels||0)+1;
           if(p.estimatedRoof)r.estimatedRoofs++;
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
           if(p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
-          else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof)r.estimated++;
+          else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof||p.schematicWheel)r.estimated++;
           else if(p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;
         }
@@ -14670,7 +14752,7 @@ const earTriangles=earTrianglesFactory();
       });
       const total=k=>categories.reduce((n,r)=>n+r[k],0);
       const osRows=scope?.buildingRecovery?.osOpenMapLocal;
-      const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0),0):0;
+      const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0)+(Number(o?.ImportantBuilding?.accepted)||0)+(Number(o?.Glasshouse?.accepted)||0),0):0;
       const partial=scope?.vectorCoverage?.failed?.length||0;
       const summary=(osAdded?osAdded+" supplementary OS outlines. ":"")+
         (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+

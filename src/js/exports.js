@@ -1290,7 +1290,7 @@
     }
     // Recover only long, clearly distinct vector routes, never a parallel
     // duplicate or a line through a mapped building or water polygon.
-    function supplementMissingTransport(primary,vector,radius,filters){
+    function supplementMissingTransport(primary,vector,radius,filters,independentRoads=false){
       const size=640,scale=size/96,mps=radius/48,clearance=2.5/mps;
       const relevant=primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind));
       let occupancy=footprintPixels(relevant,radius,size);
@@ -1308,7 +1308,7 @@
       for(const kind of ["road","footpath","rail"]){
         if(!filters[FILTER_FOR_KIND[kind]]||kind==="rail"&&primary.counts?.excludedRails)continue;
         const layer=primary.layers.find(l=>l.kind===kind),back=vector.layers.find(l=>l.kind===kind);
-        if(!layer.primitives.length)continue;
+        if(!layer||!back||!layer.primitives.length&&!independentRoads)continue;
         const additions=[];
         for(const p of back.primitives){
           if(p.type!=="polyline"||p.points.length<2)continue;
@@ -1333,6 +1333,11 @@
           // crossing or a speculative snap. Keep the original source coordinates.
           const stub=kind!=="rail"&&!p.bridge&&clear*mps>=8&&clear>=len*.60&&
             (lastClear-firstClear-clear)*mps<.01&&Math.max(firstClear,len-lastClear)*mps<=6;
+          if(independentRoads){
+            // No speculative parallel lanes or unsupported grade crossings.
+            if(!p.sourceIds?.includes("osgb")||p.bridge||!stub)continue;
+            if(additions.some(other=>p.points.every(([x,y])=>other.points.some((q,i,a)=>i&&distPtToSeg(x,y,...a[i-1],...q)<clearance))))continue;
+          }
           if(!obstructed&&(len*mps>=12&&clear/len>=.90||stub))
             additions.push({...p,estimatedWidth:true,generalized:true});
         }
