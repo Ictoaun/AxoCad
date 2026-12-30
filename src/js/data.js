@@ -389,7 +389,11 @@
         }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
         else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
-        if(filters.green||filters.water)try{note.push(addEstimatedCover(result,raster,reqR,shape,filters));}
+        if(filters.green||filters.water)try{
+          const green=filters.green?await prepareGreenEvidence(raster,result.layers,reqR,shape,signal):undefined;
+          if(!current())return;
+          note.push(addEstimatedCover(result,raster,reqR,shape,filters,green));
+        }
         catch(error){diag.push("Land-cover processing failed: "+error.message);note.push("Mapped geometry retained.");}
         retainSelectedLayers(result,filters);validateLayers(result.layers);
         if(!current())return;
@@ -426,6 +430,9 @@
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
+            receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,
+            schematicWheels:counts.schematicWheels||0,incompleteStructures:counts.unresolvedStructures||0,
+            rasterFallback:!!counts.rasterFallback,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
               buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
             buildingRecovery:{automatic:true,vector:vectorAudit,osOpenMapLocal:osAudit},
@@ -466,7 +473,7 @@
             const key=p.surfaceType||p.surfaceClass||"unspecified";
             r.surfaceTypes[key]=(r.surfaceTypes[key]||0)+1;
           }
-          if(p.generalized&&!p.estimatedCover)r.supplementary++;
+          if(p.generalized||p.estimatedCover)r.supplementary++;
           if(p.boundaryTrimM2||p.tileTrimM2)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
