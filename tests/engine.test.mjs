@@ -175,3 +175,25 @@ test('vector clipping preserves disconnected sub-metre arms and edge notches',()
   const cuts=c.clipFaces([[-10,35],[10,35],[10,55],[-10,55]],[[[-2,44],[2,44],[2,52],[-2,52]]],plate);
   assert.equal(cuts.length,1);assert.equal(cuts[0].holes.length,0);assert.ok(!c.pointInPoly(0,45,cuts[0].points));
 });
+
+test('bounded still-water estimates preserve shorelines, islands, uncertain levels and moving water',()=>{
+  const c=app(),n=33;
+  const lake={points:c.buildClipPolygon(40,'square'),holes:[c.buildClipPolygon(5,'square')],
+    type:'poly',sourceIds:['osm'],sourceRef:'way:12',waterType:'lake'};
+  const water=[{kind:'water',primitives:[lake]}];
+  const source=Array.from({length:n*n},(_,i)=>10+(i%3)*.1);
+  const grid=source.slice(),result=c.stillWaterLevels(grid,n,water);
+  assert.equal(result.estimates[0].levelM,10.1);
+  assert(result.original.length>100);
+  assert.equal(grid[16*n+10],10.1);
+  assert.equal(grid[16*n+16],source[16*n+16]);
+  assert.equal(grid[16*n+4],source[16*n+4]);
+  for(const [k,v] of result.original)grid[k]=v;
+  assert.deepEqual(grid,source);
+  grid[16*n+10]+=10;
+  assert.equal(c.stillWaterLevels(grid,n,water).estimates[0].status,'conflicting');
+  for(const type of ['river','stream','sea','canal','estuary','water']){
+    lake.waterType=type;
+    assert.equal(c.stillWaterLevels(grid,n,water).estimates.length,0);
+  }
+});

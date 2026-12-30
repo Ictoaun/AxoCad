@@ -336,11 +336,14 @@
 
       const project=cameraProjector();
       const toScreen = (x, y, z) => { const p = project(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
-      const occlusion=draped&&state.terrain.showMesh?terrainOcclusion(toScreen,W,H):null;
+      const occlusion=draped&&state.terrain.showMesh?viewOcclusion(toScreen,W,H,cx,cy,unitScale,exporting?0:dpr):null;
       let maskId=0;
       function paintFace(points,paint,pen=targetCtx){
         const visible=occlusion?.mask(points);
         if(!visible)return paint();
+        if(!isSvg&&visible instanceof Path2D){
+          pen.save();pen.clip(visible,"evenodd");paint();pen.restore();return;
+        }
         if(!visible.length)return;
         const rings=visible.flat();
         if(isSvg){
@@ -549,15 +552,19 @@
           }
         }
 
-        if (t.enabled && t.showMesh && (t.reliefScale ?? 1.0) > 0.05) {
-          const skirts=[];
+        const skirts=[];
+        if (t.enabled && t.showMesh) {
           for(const rim of terrainLayout(N).edges){
             const pts=[toScreen(...rim.at(-1),-2.4),toScreen(...rim[0],-2.4)];
             for(const [x,y] of rim)pts.push(toScreen(x,y,sampleTerrainSlabZ(x,y)));
-            skirts.push({pts,depth:pts[0].depth+pts[1].depth});
+            // Back walls must not be visible through a fold. Front walls
+            // close the plate after painting the terrain and ground overlays.
+            if(!frontTerrainFace(pts[0],pts[1],pts[2]))skirts.push(pts);
           }
-          skirts.sort((a, b) => a.depth - b.depth);
-          skirts.forEach(f => drawPolyPath(f.pts, theme.skirtColor, theme.plateStroke, 0.35 * lw));
+          if(skirts.length){
+            const base=cadSitePlate().map(q=>toScreen(...q,-2.4));
+            drawPolyPath(base,theme.skirtColor,null,0);
+          }
         }
 
         if (showMesh || draped) {
@@ -575,7 +582,7 @@
             }
           }
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
-            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
+            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible,folded:!!occlusion});
           }else{
             const layout=terrainLayout(N),order=terrainPaintOrder(N);
             if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=layout.triangles.length;renderStats.terrainStride=1;}
@@ -594,6 +601,7 @@
             const intact=vectorDrape&&drapedBuckets&&!occlusion&&!wireCol;
             const uv=texture?layout.xy.map(q=>q.map(v=>(v+50)*(texture.size-1)/100)):null;
             for(const [index,f] of faces.entries()){
+              if(showMesh&&!frontTerrainFace(...f.pts))continue;
               if(showMesh||texture){
                 if(texture){
                   drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.id.map(i=>uv[i]),overlap,padding);
@@ -635,9 +643,12 @@
 
         if (t.enabled && t.showContours && cachedContours.length) {
           cachedContours.forEach(seg => {
+            const clipped=clipSegment(seg.x1,seg.y1,seg.x2,seg.y2,48,state.siteClipShape);
+            if(!clipped)return;
+            const [x,y,u,v]=clipped;
             groundLine(
-              toScreen(seg.x1, seg.y1, sampleTerrainSlabZ(seg.x1, seg.y1)),
-              toScreen(seg.x2, seg.y2, sampleTerrainSlabZ(seg.x2, seg.y2)),
+              toScreen(x,y,sampleTerrainSlabZ(x,y)),
+              toScreen(u,v,sampleTerrainSlabZ(u,v)),
               seg.major ? theme.contourMajor : theme.contourMinor,
               (seg.major ? 0.95 : 0.45) * lw
             );
@@ -656,6 +667,7 @@
           });
         }
         if(analysisVisible){if(isSvg)svgCollector.push("</g>");else targetCtx.restore();}
+        for(const rim of skirts)drawPolyPath(rim,theme.skirtColor,theme.skirtColor,.45*lw);
       }
 
       // Use a neutral paper base for unclassified ground. This belongs to the
@@ -683,6 +695,14 @@
             while(i<data.length){
               const count=data[i++],points=new Array(count);
               for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]);
+              if(draped&&state.terrain.showMesh){
+                let area=0;
+                for(let i=1;i+1<points.length;i++){
+                  const a=points[0],b=points[i],c=points[i+1];
+                  area+=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+                }
+                if(area<=0)continue;
+              }
               paintFace(points,()=>drawPolyPath(points,theme.shadowColor,null,0,target),target||targetCtx);
             }
           }

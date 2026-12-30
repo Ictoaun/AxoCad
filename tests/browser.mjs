@@ -1,3 +1,4 @@
+import {sidewallChecks} from './sidewall-checks.mjs';
 import {terrainChecks} from './terrain-checks.mjs';
 import {hardscapeChecks} from './hardscape-checks.mjs';
 import {stabilityChecks} from "./stability-checks.mjs";
@@ -303,6 +304,7 @@ try{
   }finally{regionalDEM=original;}
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
+ const edge=await open('dist/AxoCAD.html');results.sidewall=await sidewallChecks(edge);await edge.close();check('opaque front wall in Canvas, GPU, close view and circular sites');
  const folds=await open('dist/AxoCAD.html');results.terrain=await terrainChecks(folds);await folds.close();
  check('terrain folds, hidden features, draping area and height, graded bridge contacts and foundations');
  const gpuPage=await open('dist/AxoCAD.html');await load(gpuPage,fixture);

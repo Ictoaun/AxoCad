@@ -674,7 +674,7 @@
           else if (isBldg && closed) buildCandidate(ring, null, t, false);
           else if(t.railway==="platform"&&closed&&f.plazas)addArea(ring,null,plazas,{surfaceType:"platform"});
           else if(t.railway==="platform"&&!closed&&f.footpaths)addPolyline(pts,footpaths,{surfaceType:"platform",widthM:mappedRoadWidth(t)||1.8,estimatedWidth:!mappedRoadWidth(t)});
-          else if (isWaterA && closed && f.water) addArea(ring, null, water, { waterType: waterValue || t.waterway || t.natural || "water" });
+          else if (isWaterA && closed && f.water) addArea(ring, null, water, { waterType: waterValue || t.waterway || (t.landuse==="reservoir"?"reservoir":t.natural) || "water" });
           else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
           else if (isWaterL && f.water) addPolyline(pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
           else if (isBeach && f.beaches && closed) addArea(ring, null, beaches, { surfaceType: t.natural || t.landuse || "beach" });
@@ -700,7 +700,7 @@
             if (isPart && closed) buildCandidate(pts, myInners, t, true);
             else if (isBldg && closed) buildCandidate(pts, myInners, t, false);
             else if(t.railway==="platform"&&closed&&f.plazas)addArea(pts,myInners,plazas,{surfaceType:"platform"});
-            else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || t.natural || "water" });
+            else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || (t.landuse==="reservoir"?"reservoir":t.natural) || "water" });
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
             else if (isBeach && f.beaches && closed) addArea(pts, myInners, beaches, { surfaceType: t.natural || t.landuse || "beach" });
@@ -898,6 +898,7 @@
         if (!["anchor", "layer"].includes(state.calloutSort)) state.calloutSort = "anchor";
         if (typeof state.showCalloutLeaders !== "boolean") state.showCalloutLeaders = true;
         if (!["right", "left", "float", "none"].includes(state.calloutSide)) state.calloutSide = "right";
+        state.terrain.stillWater=null;
         if (savedTerrain && typeof savedTerrain === "object") {
           for(const key of Object.keys(projectDefaults.terrain))if(Object.hasOwn(savedTerrain,key))state.terrain[key]=savedTerrain[key];
         }

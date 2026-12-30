@@ -476,5 +476,6 @@
         completeness:"Unknown. Counts refer to clipped pieces, including parts. Sources can share the same original mapping.",
         bridgeElevation:"Terrain envelopes and relative grade separation are estimates. Elevation tags require a compatible vertical datum.",
         recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
-          gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null}:null};
+          gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null,
+          stillWaterEstimates:t.stillWater?.estimates||[],adjustedInteriorNodes:t.stillWater?.original?.length||0}:null};
     }

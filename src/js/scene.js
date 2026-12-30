@@ -94,7 +94,7 @@
       activeDemRequestId++;
       activeWindRequestId++;
       const t = state.terrain;
-      t.enabled = false; t.interpolatedNodes=0; t.heightsM = null; t.minM = 0; t.maxM = 0; t.mode = "none";
+      t.enabled = false; t.interpolatedNodes=0; t.stillWater=null; t.heightsM = null; t.minM = 0; t.maxM = 0; t.mode = "none";
       t.sourceLabel = "No DEM loaded";
       state.analysisOverlay = "none"; state.showFlowPaths = false; state.showWind = false; state.windRoseBins = null;
       state.windDirDeg = 235; state.windSpeedMs = 6;
