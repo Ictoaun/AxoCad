@@ -123,19 +123,52 @@
       return { ...box, cx, cy, obbArea: box.lenU * box.lenV, uv: (u, v) => [cx + u * box.ux + v * box.vx, cy + u * box.uy + v * box.vy] };
     }
 
+    // A schematic rim only, in the plane of the mapped long axis. The
+    // opening and axial thickness are presentation conventions, not a survey.
+    function wheelMesh(p,base,scale){
+      const q=p.points,edges=q.map(([x,y],i)=>[q[(i+1)%4][0]-x,q[(i+1)%4][1]-y]);
+      const length=v=>Math.hypot(...v);
+      edges.sort((a,b)=>length(b)-length(a));
+      const r=length(edges[0])/2,d=Math.abs(signedPolyArea(q))/(4*r);
+      const [u,v]=edges[0].map(n=>n/(2*r));
+      const cx=q.reduce((a,b)=>a+b[0],0)/4,cy=q.reduce((a,b)=>a+b[1],0)/4;
+      const rz=(p.h-p.minH)*scale/2,cz=base+p.minH*scale+rz;
+      const ring=Array.from({length:64},(_,i)=>{
+        const a=i*Math.PI/32;
+        const at=(k,z)=>[cx+u*k*r*Math.cos(a)-v*z,cy+v*k*r*Math.cos(a)+u*z,cz+rz*k*Math.sin(a)];
+        return [at(1,-d),at(1,d),at(.94,d),at(.94,-d)];
+      });
+      const walls=[];
+      ring.forEach((section,i)=>{
+        const next=ring[(i+1)%ring.length];
+        for(let j=0;j<4;j++){
+          const k=(j+1)%4,pts3=[section[j],section[k],next[k],next[j]];
+          walls.push({pts3,n:computeFaceNormal(pts3),subtle:true});
+        }
+      });
+      return {walls,roofs:[]};
+    }
+
     function buildExtrudedFaces(p, zLayer, hScale, useRoofs, zSkirtBottom = null) {
+      if(p.schematicWheel&&p.points.length===4)return wheelMesh(p,zLayer,hScale);
       const totalH = Math.max(0.03/getMetersPerSlab(), (p.h || 0) * hScale);
       const minH = Math.max(0, Math.min(totalH - 0.02/getMetersPerSlab(), (p.minH || 0) * hScale));
       const rawRoofH = (useRoofs && p.roofShape && p.roofShape !== "flat") ? Math.max(0, (p.roofH || 0) * hScale) : 0;
       const roofH = Math.min(rawRoofH, (totalH - minH) * 0.78);
-      const z0 = (zSkirtBottom !== null && minH <= 0.05) ? zSkirtBottom : (zLayer + minH);
+      const z0 = (zSkirtBottom !== null && minH <= 1e-8) ? zSkirtBottom : (zLayer + minH);
       const zPeak = zLayer + totalH, zEave = zPeak - roofH;
       const shape = (useRoofs && roofH > 0.10/getMetersPerSlab() && p.roofShape) ? p.roofShape : "flat";
       const ccw = ensureCCW(p.points);
       let cx = 0, cy = 0; ccw.forEach(pt => { cx += pt[0]; cy += pt[1]; }); cx /= ccw.length; cy /= ccw.length;
 
       const obb = getOrientedBox(ccw, p.roofOrient || "along", p.roofDir ?? null);
-      const isCleanRect = ccw.length >= 4 && ccw.length <= 6 && (!p.holes || !p.holes.length) && (obb.obbArea > 1e-4 ? Math.abs(signedPolyArea(ccw)) / obb.obbArea : 0) > 0.985;
+      const isCleanRect = ccw.length >= 4 && ccw.length <= 6 && (!p.holes || !p.holes.length) && (obb.obbArea > 1e-4 ? Math.abs(signedPolyArea(ccw)) / obb.obbArea : 0) > .999999;
+      // Roof fans must see every edge. A centroid may lie in a courtyard
+      // or outside a concave footprint. Keep the original perimeter there.
+      const canFan=!p.holes?.length&&ccw.every(([x,y],i)=>{
+        const [a,b]=ccw[(i+1)%ccw.length];
+        return (a-x)*(cy-y)-(b-y)*(cx-x)>1e-10;
+      });
       const walls = [], roofs = [];
       const pushWall = (pts3, nx, ny, subtle = false) => walls.push({ pts3, n: [nx, ny, 0], subtle });
       const pushRoof = (pts3, subtle = false) => { let n = computeFaceNormal(pts3); if (n[2] < 0) n = [-n[0], -n[1], -n[2]]; roofs.push({ pts3, n, subtle }); };
@@ -175,10 +208,10 @@
         pushWall([[c1[0], c1[1], z0], [c2[0], c2[1], z0], [c2[0], c2[1], zEave], [c1[0], c1[1], zPeak]], obb.ux, obb.uy);
         pushWall([[c3[0], c3[1], z0], [c0[0], c0[1], z0], [c0[0], c0[1], zPeak], [c3[0], c3[1], zEave]], -obb.ux, -obb.uy);
         pushRoof([[c0[0], c0[1], zPeak], [c1[0], c1[1], zPeak], [c2[0], c2[1], zEave], [c3[0], c3[1], zEave]]);
-      } else if (shape === "pyramidal" && (!p.holes || !p.holes.length)) {
+      } else if (shape === "pyramidal" && canFan) {
         addStandardWalls(ccw, zEave);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [cx, cy, zPeak]]); }
-      } else if (shape === "dome" || shape === "onion") {
+      } else if (canFan && (shape === "dome" || shape === "onion")) {
         addStandardWalls(ccw, zEave);
         let prev = ccw.map(pt => [pt[0], pt[1], zEave]);
         for (let r = 1; r <= 3; r++) {
@@ -190,7 +223,7 @@
           prev = next;
         }
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([prev[i], prev[j], [cx, cy, zPeak]], true); }
-      } else if (shape === "mansard" && (!p.holes || !p.holes.length)) {
+      } else if (shape === "mansard" && canFan) {
         addStandardWalls(ccw, zEave);
         const inset = ccw.map(pt => [cx + (pt[0] - cx) * 0.72, cy + (pt[1] - cy) * 0.72]);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [inset[j][0], inset[j][1], zPeak], [inset[i][0], inset[i][1], zPeak]]); }
@@ -295,10 +328,10 @@
         targetCtx.fillRect(0, 0, W, H);
       }
 
-      const visibleLayers = presentationLayers().filter(l => l.visible);
+      const visibleLayers = presentationLayers().filter(l => l.visible).map(displaySurface);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
-        const priority={green:0,beach:1,water:2,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
+        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,road:5,footpath:6,rail:7,building:8};
         const cover = visibleLayers.filter(l=>Object.hasOwn(priority,l.kind));
         cover.sort((a,b)=>priority[a.kind]-priority[b.kind]);
         let k=0;
@@ -336,6 +369,33 @@
 
       const project=cameraProjector();
       const toScreen = (x, y, z) => { const p = project(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
+      const occlusion=draped&&state.terrain.showMesh?viewOcclusion(toScreen,W,H,cx,cy,unitScale,exporting?0:dpr):null;
+      let maskId=0;
+      function paintFace(points,paint,pen=targetCtx){
+        const visible=occlusion?.mask(points);
+        if(!visible)return paint();
+        if(!isSvg&&visible instanceof Path2D){
+          pen.save();pen.clip(visible,"evenodd");paint();pen.restore();return;
+        }
+        if(!visible.length)return;
+        const rings=visible.flat();
+        if(isSvg){
+          const id="ridge"+(++maskId),d=rings.map(r=>"M"+r.map(p=>p.join(",")).join("L")+"Z").join("");
+          svgCollector.push(`<defs><clipPath id="${id}"><path clip-rule="evenodd" d="${d}"/></clipPath></defs><g clip-path="url(#${id})">`);
+          paint();svgCollector.push("</g>");
+        }else{
+          pen.save();pen.beginPath();
+          for(const r of rings){
+            r.forEach(([x,y],i)=>i?pen.lineTo(x,y):pen.moveTo(x,y));
+            pen.closePath();
+          }
+          pen.clip("evenodd");paint();pen.restore();
+        }
+      }
+      function groundLine(a,b,...style){
+        if(!occlusion)return drawLine(a,b,...style);
+        for(const [p,q] of occlusion.line(a,b))drawLine(p,q,...style);
+      }
       const drawLine = (p1, p2, stroke, width = 1, dash = []) => {
         if (isSvg) {
           const da = dash.length ? ` stroke-dasharray="${dash.join(",")}"` : "";
@@ -395,15 +455,24 @@
           if(source.length<2)continue;
           const points=[source[0]];
           for(let i=1;i<source.length;i++){
-            if(draped&&!onDeck)points.push(...terrainSegmentPoints(source[i-1],source[i],state.terrain.gridSize).slice(1));
+            if(draped){
+              const a=source[i-1],b=source[i],sections=terrainSegmentPoints(a,b,state.terrain.gridSize);
+              if(onDeck){
+                const m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+                sections.push(m);sections.sort((p,q)=>(p[0]-q[0])*(b[0]-a[0])+(p[1]-q[1])*(b[1]-a[1]));
+              }
+              points.push(...sections.slice(1));
+            }
             else points.push(source[i]);
           }
           const path=points.map(([x,y],i)=>{
             const joint=!onDeck&&(i===0||i===points.length-1)?railEnds.get(cadKey([x,y])):undefined;
-            const z=joint??(zAt(x,y)+.1);
+            const z=joint??zAt(x,y);
             return {...toScreen(x,y,z),z};
           });
-          lines.push(path);
+          if(occlusion){
+            for(let j=1;j<path.length;j++)lines.push(...occlusion.line(path[j-1],path[j]));
+          }else lines.push(path);
           if(!detailed)continue;
           let travelled=0;
           const gap=step/2;
@@ -419,7 +488,9 @@
               if(marks.has(pos))continue;
               marks.add(pos);
               // Project the station itself. Perspective is not affine in XY.
-              const {x,y}=toScreen(X,Y,a.z+(b.z-a.z)*t),u=half*dy/len,v=half*dx/len;
+              const station=toScreen(X,Y,a.z+(b.z-a.z)*t);
+              if(occlusion&&!occlusion.line(station,station).length)continue;
+              const {x,y}=station,u=half*dy/len,v=half*dx/len;
               ticks.push([{x:x+u,y:y-v},{x:x-u,y:y+v}]);
             }
           }
@@ -514,24 +585,19 @@
           }
         }
 
-        if (t.enabled && t.showMesh && (t.reliefScale ?? 1.0) > 0.05) {
-          const zBot = -2.4, skirts = [];
-          const pushS = (ax, ay, az, bx, by, bz) => {
-            const p0 = toScreen(ax, ay, zBot), p1 = toScreen(bx, by, zBot), p2 = toScreen(bx, by, bz), p3 = toScreen(ax, ay, az);
-            skirts.push({ pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
-          };
-          for (let c = 0; c < N - 1; c++) {
-            const x0 = -50 + c * cell, x1 = x0 + cell;
-            pushS(x0, -50, gridNodeSlabZ(0, c), x1, -50, gridNodeSlabZ(0, c + 1));
-            pushS(x1, 50, gridNodeSlabZ(N - 1, c + 1), x0, 50, gridNodeSlabZ(N - 1, c));
+        const skirts=[];
+        if (t.enabled && t.showMesh) {
+          for(const rim of terrainLayout(N).edges){
+            const pts=[toScreen(...rim.at(-1),-2.4),toScreen(...rim[0],-2.4)];
+            for(const [x,y] of rim)pts.push(toScreen(x,y,sampleTerrainSlabZ(x,y)));
+            // Back walls must not be visible through a fold. Front walls
+            // close the plate after painting the terrain and ground overlays.
+            if(!frontTerrainFace(pts[0],pts[1],pts[2]))skirts.push(pts);
           }
-          for (let r = 0; r < N - 1; r++) {
-            const y0 = -50 + r * cell, y1 = y0 + cell;
-            pushS(-50, y1, gridNodeSlabZ(r + 1, 0), -50, y0, gridNodeSlabZ(r, 0));
-            pushS(50, y0, gridNodeSlabZ(r, N - 1), 50, y1, gridNodeSlabZ(r + 1, N - 1));
+          if(skirts.length){
+            const base=cadSitePlate().map(q=>toScreen(...q,-2.4));
+            drawPolyPath(base,theme.skirtColor,null,0);
           }
-          skirts.sort((a, b) => a.depth - b.depth);
-          skirts.forEach(f => drawPolyPath(f.pts, theme.skirtColor, theme.plateStroke, 0.35 * lw));
         }
 
         if (showMesh || draped) {
@@ -549,51 +615,43 @@
             }
           }
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
-            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
+            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible,folded:!!occlusion});
           }else{
-            if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=2*(N-1)**2;renderStats.terrainStride=1;}
-            const quads = [];
-            for (let r = 0; r < N - 1; r++) {
-              const y0 = -50 + r * cell, y1 = y0 + cell;
-              for (let c = 0; c < N - 1; c++) {
-                const x0 = -50 + c * cell, x1 = x0 + cell;
-                const p0 = toScreen(x0, y0, gridNodeSlabZ(r, c)), p1 = toScreen(x1, y0, gridNodeSlabZ(r, c + 1));
-                const p2 = toScreen(x1, y1, gridNodeSlabZ(r + 1, c + 1)), p3 = toScreen(x0, y1, gridNodeSlabZ(r + 1, c));
-                quads.push({ r, c, x0, y0, x1, y1, pts: [p0, p1, p2, p3], depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25 });
-              }
-            }
-            const faces=[];
-            for(const q of quads){
-              for(const [k,ids] of [[0,[0,1,2]],[1,[0,2,3]]]){
-                const pts=ids.map(i=>q.pts[i]);
-                faces.push({q,k,ids,pts,depth:pts.reduce((a,p)=>a+p.depth,0)/3,faceId:2*(q.r*(N-1)+q.c)+k});
-              }
-            }
+            const layout=terrainLayout(N),order=terrainPaintOrder(N);
+            if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=layout.triangles.length;renderStats.terrainStride=1;}
+            const projectGround=([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y));
+            const projected=layout.xy.map(projectGround);
+            const faces=layout.triangles.map(({r,c,k,faceId,id})=>({
+              faceId,id,pts:id.map(i=>projected[i]),depth:order(r,c,k),r,c
+            }));
             faces.sort((a,b)=>a.depth-b.depth);
             // A half CSS pixel leaves uncovered antialiased edges in 1× PNG.
             // Allow enough source texels for the expanded clip at print scale.
             const overlap=exportOpts?Math.max(.5,1.2/dpr):.5;
             const padding=exportOpts&&texture?Math.max(2,Math.ceil(3*texture.size/(100*unitScale))):2;
-            for(const f of faces){
-              const q=f.q;
+            // Without folds the projected, grid-split boundary is exact.
+            // Fill each compound surface once to remove interior AA seams.
+            const intact=vectorDrape&&drapedBuckets&&!occlusion&&!wireCol;
+            const uv=texture?layout.xy.map(q=>q.map(v=>(v+50)*(texture.size-1)/100)):null;
+            for(const [index,f] of faces.entries()){
+              if(showMesh&&!frontTerrainFace(...f.pts))continue;
               if(showMesh||texture){
                 if(texture){
-                  const uvs=(texture.size-1)/(N-1);
-                  const uv=[[q.c*uvs,q.r*uvs],[(q.c+1)*uvs,q.r*uvs],[(q.c+1)*uvs,(q.r+1)*uvs],[q.c*uvs,(q.r+1)*uvs]];
-                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.ids.map(i=>uv[i]),overlap,padding);
+                  drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.id.map(i=>uv[i]),overlap,padding);
                 }else{
-                  const [r,g,b]=evaluateTerrainPixelRgb((q.x0+q.x1)/2,(q.y0+q.y1)/2,theme,sunVec,solarData,windGrid);
+                  const [r,g,b]=evaluateTerrainPixelRgb((f.c+.5)*cell-50,(f.r+.5)*cell-50,theme,sunVec,solarData,windGrid);
                   const fill=rgbToHex(r,g,b);
                   drawPolyPath(f.pts,fill,fill,0.35);
                 }
                 if(wireCol)drawPolyPath(f.pts,null,wireCol,0.35*lw);
               }
+              if(intact||faces[index+1]?.faceId===f.faceId)continue;
               const pieces=vectorDrape?drapedBuckets?.get(f.faceId):null;
               if(pieces)for(const item of pieces){
                 const {layer,p,poly}=item;
                 const style=terrainAreaStyle(layer,p,theme,analysisVisible),fill=style.fill;
                 if(!fill)continue;
-                const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)+0.005));
+                const pts=poly.map(([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y)));
                 const opacity=clamp(Number(layer.opacity??1),0,1);
                 if(isSvg)svgCollector.push(`<g opacity="${opacity}">`);
                 else{targetCtx.save();targetCtx.globalAlpha=opacity;}
@@ -601,14 +659,29 @@
                 if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
               }
             }
+            if(intact)for(const item of drapedBuckets.plan){
+              const {layer,p}=item,style=terrainAreaStyle(layer,p,theme,analysisVisible);
+              if(!style.fill&&!style.stroke)continue;
+              if(!item.boundaries)item.boundaries=[p.points||p.outer,...(p.holes||[])].map(r=>
+                r.flatMap((a,i)=>terrainSegmentPoints(a,r[(i+1)%r.length],N).slice(0,-1)));
+              const [outer,...holes]=item.boundaries.map(r=>r.map(projectGround));
+              const alpha=clamp(Number(layer.opacity??1),0,1);
+              if(isSvg)svgCollector.push(`<g opacity="${alpha}">`);
+              else{targetCtx.save();targetCtx.globalAlpha=alpha;}
+              drawCompoundPoly(outer,holes,style.fill,style.stroke,.08*unitScale);
+              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+            }
           }
         }
 
         if (t.enabled && t.showContours && cachedContours.length) {
           cachedContours.forEach(seg => {
-            drawLine(
-              toScreen(seg.x1, seg.y1, sampleTerrainSlabZ(seg.x1, seg.y1) + 0.10),
-              toScreen(seg.x2, seg.y2, sampleTerrainSlabZ(seg.x2, seg.y2) + 0.10),
+            const clipped=clipSegment(seg.x1,seg.y1,seg.x2,seg.y2,48,state.siteClipShape);
+            if(!clipped)return;
+            const [x,y,u,v]=clipped;
+            groundLine(
+              toScreen(x,y,sampleTerrainSlabZ(x,y)),
+              toScreen(u,v,sampleTerrainSlabZ(u,v)),
               seg.major ? theme.contourMajor : theme.contourMinor,
               (seg.major ? 0.95 : 0.45) * lw
             );
@@ -619,14 +692,15 @@
         if (state.showFlowPaths && cachedHydro && cachedHydro.streams.length) {
           const flowCol = theme.isDark ? "#38bdf8" : "#0284c7";
           cachedHydro.streams.forEach(st => {
-            drawLine(
-              toScreen(st.x1, st.y1, sampleTerrainSlabZ(st.x1, st.y1) + 0.18),
-              toScreen(st.x2, st.y2, sampleTerrainSlabZ(st.x2, st.y2) + 0.18),
+            groundLine(
+              toScreen(st.x1, st.y1, sampleTerrainSlabZ(st.x1, st.y1)),
+              toScreen(st.x2, st.y2, sampleTerrainSlabZ(st.x2, st.y2)),
               flowCol, st.weight * 0.72 * lw
             );
           });
         }
         if(analysisVisible){if(isSvg)svgCollector.push("</g>");else targetCtx.restore();}
+        for(const rim of skirts)drawPolyPath(rim,theme.skirtColor,theme.skirtColor,.45*lw);
       }
 
       // Use a neutral paper base for unclassified ground. This belongs to the
@@ -653,8 +727,16 @@
             let i=0;
             while(i<data.length){
               const count=data[i++],points=new Array(count);
-              for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]+0.14);
-              drawPolyPath(points,theme.shadowColor,null,0,target);
+              for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]);
+              if(draped&&state.terrain.showMesh){
+                let area=0;
+                for(let i=1;i+1<points.length;i++){
+                  const a=points[0],b=points[i],c=points[i+1];
+                  area+=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+                }
+                if(area<=0)continue;
+              }
+              paintFace(points,()=>drawPolyPath(points,theme.shadowColor,null,0,target),target||targetCtx);
             }
           }
         };
@@ -680,20 +762,20 @@
       const separateDecks=draped||decks.some(d=>d.members.some(p=>p.deckMinM>0));
       const deckZ=d=>(draped?0:stackBase)+(separateDecks?d.z:0);
       for(const deck of decks)if(deck.layer.kind==="rail")for(const p of deck.members)if(p.points?.length){
-        for(const q of [p.points[0],p.points.at(-1)])railEnds.set(cadKey(q),deckZ(deck)+.1);
+        for(const q of [p.points[0],p.points.at(-1)])railEnds.set(cadKey(q),deck.heightAt?.(...q)??deckZ(deck));
       }
       // 3. Draw Layers Bottom-to-Top
       visibleLayers.forEach((layer, idx) => {
         const z = draped ? 0 : stackBase+idx * state.explosion * 0.8;
-        const zOff = draped ? idx * 0.045 : 0;
+
         const isDense = layer.primitives.length > 150;
-        const zAt = (x, y) => z + zOff + (draped ? sampleTerrainSlabZ(x, y) : 0);
+        const zAt = (x, y) => z + (draped ? sampleTerrainSlabZ(x, y) : 0);
 
         let strokeCol = layer.color || (theme.isDark ? "#e2e8f0" : "#0f172a");
         let fillCol = layer.fill || null;
         if (!layer.customColor) {
           if (layer.kind === "green") { strokeCol = theme.defaultGreen; fillCol = theme.defaultGreen; }
-          else if (layer.kind === "plaza") { strokeCol = theme.defaultPlaza; fillCol = theme.defaultPlaza; }
+          else if (layer.kind === "hardscape" || layer.kind === "plaza") { strokeCol = theme.defaultPlaza; fillCol = theme.defaultPlaza; }
           else if (layer.kind === "parking") { strokeCol = theme.parkingEdge || "#a68d64"; fillCol = theme.parkingSurface || "#e6d7b9"; }
           else if (layer.kind === "beach") { strokeCol = theme.defaultBeach || "#e7d3a4"; fillCol = theme.defaultBeach || "#e7d3a4"; }
           else if (layer.kind === "roadArea") { strokeCol = theme.roadEdge; fillCol = theme.roadSurface; }
@@ -737,7 +819,7 @@
             layer, idx: state.layers.indexOf(sourceLayer.get(layer)||layer)+1,
             edgePoints: platePts.map(pt => ({ x: pt.x, y: pt.y })),
             key: getCalloutPositionKey(layer, idx + 1),
-            swatch: (["green", "plaza", "parking", "beach"].includes(layer.kind)) ? (fillCol || strokeCol) : ((layer.kind === "road" || layer.kind === "footpath") ? (layer.kind === "road" ? theme.roadEdge : (theme.footpathEdge || theme.roadEdge)) : strokeCol)
+            swatch: (["green", "hardscape", "plaza", "parking", "beach"].includes(layer.kind)) ? (fillCol || strokeCol) : ((layer.kind === "road" || layer.kind === "footpath") ? (layer.kind === "road" ? theme.roadEdge : (theme.footpathEdge || theme.roadEdge)) : strokeCol)
           });
         }
 
@@ -772,13 +854,17 @@
               else{targetCtx.save();targetCtx.globalAlpha=l.opacity??1;}
               if(l.kind==="rail"){
                 const tracks=members.filter(p=>!seen.has(p));
-                drawRails(l,tracks,()=>top,true);
+                drawRails(l,tracks,deck.heightAt||(()=>top),true);
                 tracks.forEach(p=>seen.add(p));
               }else{
                 const fill=terrainFeatureFill(l,{},theme);
-                if(separateDecks)for(const face of abutments)
-                  drawCompoundPoly(face.map(([x,y,h])=>toScreen(x,y,(draped?0:stackBase)+h)),[],fill,null,0);
-                drawCompoundPoly(project(poly[0]),poly.slice(1).map(project),fill,null,0);
+                const paint=(pts,holes=[],solid=false)=>paintFace(pts,()=>drawCompoundPoly(pts,holes,fill,solid?fill:null,solid ? .28 : 0));
+                const screen=face=>face.map(([x,y,h])=>toScreen(x,y,(draped?0:stackBase)+h));
+                if(deck.faces)for(const face of deck.faces)paint(screen(face),[],l.opacity===1);
+                else{
+                  if(separateDecks)for(const face of abutments)paint(screen(face));
+                  paint(project(poly[0]),poly.slice(1).map(project));
+                }
               }
               if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
             }
@@ -831,7 +917,7 @@
               let zLayerBase = z, zSkirtBottom = null;
               if (draped) {
                 const datum=terrainBuildingDatum(p);
-                zLayerBase=datum.max; zSkirtBottom=datum.min-0.02;
+                zLayerBase=datum.max; zSkirtBottom=datum.min;
               }
               const mesh=buildingMesh(p,zLayerBase,zSkirtBottom,!!draped);
               const {walls,roofs}=projectBuilding(mesh,toScreen,sunVec);
@@ -843,14 +929,14 @@
 
               walls.forEach(f => {
                 const fac = theme.isDark ? (0.58 + 0.50 * ((f.dot + 1) * 0.5)) : (0.78 + 0.28 * ((f.dot + 1) * 0.5));
-                drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw);
+                paintFace(f.pts,()=>drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw));
               });
               roofs.forEach(f => {
                 const fac = roofs.length === 1 ? (theme.isDark ? 0.96 : 1.0) : (theme.isDark ? (0.68 + 0.44 * ((f.dot + 1) * 0.5)) : (0.84 + 0.18 * ((f.dot + 1) * 0.5)));
-                drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw);
+                paintFace(f.pts,()=>drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw));
               });
             } else {
-              const dimForAnalysis = (draped || !state.explosion) && analysisVisible && ["green","parking","plaza","beach"].includes(layer.kind);
+              const dimForAnalysis = (draped || !state.explosion) && analysisVisible && ["green","hardscape","parking","plaza","beach"].includes(layer.kind);
               const outerS = p.points.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1])));
               const holesS = (p.holes || []).map(h => h.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1]))));
               let polyFill = p.fill || fillCol || null, polyStroke = null, polyWidth = 0;
@@ -858,7 +944,7 @@
               else if (layer.kind === "green") {
                 if (layer.solidOnly) { polyFill = layer.customColor ? (layer.fill || layer.color) : (p.fill || fillCol || theme.defaultGreen); polyStroke = state.greenOutlines && !p.canopy && !p.estimatedCover ? shadeHex(polyFill, theme.isDark ? 1.25 : 0.72) : null; polyWidth = polyStroke ? 0.68 * lw : 0; }
                 else { polyFill = polyFill ? hexToRgba(polyFill, 0.24) : null; polyStroke = strokeCol; polyWidth = 0.85 * lw; }
-              } else if (["plaza", "water", "parking", "beach", "roadArea", "footpathArea"].includes(layer.kind)) {
+              } else if (["hardscape", "plaza", "water", "parking", "beach", "roadArea", "footpathArea"].includes(layer.kind)) {
                 if (layer.solidOnly) {
                   polyFill = layer.customColor ? (layer.fill || layer.color) : (fillCol || strokeCol);
                   polyStroke = null;

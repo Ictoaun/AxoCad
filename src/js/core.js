@@ -152,7 +152,7 @@
         enabled: true,
         mode: "coastal",
         gridSize: 25,
-        heightsM: null,interpolatedNodes:0,
+        heightsM: null,interpolatedNodes:0,stillWater:null,
         minM: 0,
         maxM: 14,
         reliefScale: 1.2,

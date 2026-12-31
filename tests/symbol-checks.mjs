@@ -26,7 +26,7 @@ export async function symbolChecks(page,out){
       cad:JSON.stringify(cadTransport(state.layers,cadSitePlate())),svg:out.join(''),
       active:state.layers.filter(l=>l.visible&&l.primitives.length).length};
   });
-  assert.equal(before.active,9);assert.equal(before.lines,7);
+  assert.equal(before.active,8);assert.equal(before.lines,7);
   assert(before.ticks>10&&before.perpendicular,'Rail symbol placement');
   await snap('plan');
   await writeFile(resolve(out,'Sample.json'),before.project);

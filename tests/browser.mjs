@@ -1,3 +1,9 @@
+import {regionalChecks} from './regional-checks.mjs';
+import {structureChecks} from './structure-checks.mjs';
+import {crossingChecks} from './crossing-checks.mjs';
+import {sidewallChecks} from './sidewall-checks.mjs';
+import {terrainChecks} from './terrain-checks.mjs';
+import {hardscapeChecks} from './hardscape-checks.mjs';
 import {stabilityChecks} from "./stability-checks.mjs";
 import {retrievalChecks} from "./retrieval-checks.mjs";
 import {symbolChecks} from "./symbol-checks.mjs";
@@ -46,7 +52,7 @@ async function open(file){
  await p.waitForFunction(()=>typeof state!=='undefined'&&[8,9].includes(state.layers.length)&&canvas.width>0);
  return p;
 }
-const layers=['Water','Beach','Green Space','Plaza','Car parks','Paths','Roads','Rails','Buildings'];
+const layers=['Water','Beach','Green Space','Hardscape','Roads','Paths','Rails','Buildings'];
 const fixture=synthetic();
 const check=(name)=>{results.checks.push(name);console.log('PASS',name);};
 const median=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
@@ -68,7 +74,7 @@ async function load(p,f,shape='square'){
   const loadMs=performance.now()-start;
   const timings=[];for(let i=0;i<5;i++){const t=performance.now();renderScene();timings.push(performance.now()-t);}
   const svg=[];renderScene(svg);
-  return {counts:parsed.counts,names:parsed.layers.map(l=>l.name),invalid,parseMs,loadMs,timings,svgValid:svg.join('').startsWith('<svg')&&!/\b(?:NaN|Infinity)\b/.test(svg.join('')),coverage:coverageNote(parsed.layers,f.radius,shape)};
+  return {counts:parsed.counts,names:state.layers.map(l=>l.name),invalid,parseMs,loadMs,timings,svgValid:svg.join('').startsWith('<svg')&&!/\b(?:NaN|Infinity)\b/.test(svg.join('')),coverage:coverageNote(parsed.layers,f.radius,shape)};
  },{f,shape});
 }
 async function frame(p,scenario){
@@ -104,11 +110,12 @@ let page,reference;
 try{
  page=await open('dist/AxoCAD.html');reference=await open('baseline/AxoCad_1.0.html');
  assert.match(await page.title(),/AxoCad/);
+ await hardscapeChecks(page);check('eight and nine layer project migration, settings and CAD hardscape');
  const a=await load(page,fixture);await load(reference,fixture);
  assert.deepEqual(a.names,layers);assert.equal(a.invalid,0);assert(a.svgValid);
  const metrics=await page.evaluate(()=>{
   const area=(outer,holes=[])=>Math.abs(signedPolyArea(outer))-holes.reduce((s,h)=>s+Math.abs(signedPolyArea(h)),0);
-  const m=getMetersPerSlab(), find=k=>state.layers.find(l=>l.kind===k);
+  const m=getMetersPerSlab(), find=k=>k==='parking'?{primitives:state.layers.find(l=>l.kind==='hardscape').primitives.filter(p=>p.surfaceClass==='parking')}:state.layers.find(l=>l.kind===k);
   const polyArea=l=>l.primitives.filter(q=>q.type==='poly').reduce((s,p)=>s+area(p.points,p.holes),0)*m*m;
   const union=getUnifiedRoadSurfaces();
   return {nonempty:state.layers.filter(l=>l.kind!=='rail').every(l=>l.primitives.length>0),building:polyArea(find('building')),green:polyArea(find('green')),parking:polyArea(find('parking')),road:union.carriagePolys.reduce((s,p)=>s+area(p.outer,p.holes),0)*m*m,water:polyArea(find('water')),greenHoles:find('green').primitives.reduce((s,p)=>s+(p.holes||[]).length,0),pathCount:find('footpath').primitives.length,parkingCount:find('parking').primitives.length,roadBounds:union.carriagePolys.every(p=>p.outer.every(q=>q.every(Number.isFinite)&&Math.abs(q[0])<=48.2&&Math.abs(q[1])<=48.2))};
@@ -123,7 +130,7 @@ try{
  for(const name of ['assembled','exploded','steep'])await compareVisual(page,reference,name);
  await frame(page,'exploded');
  const before=await page.evaluate(()=>({rows:lastCalloutHitAreas.map(x=>({...x})),rect:viewport.getBoundingClientRect().toJSON()}));
- assert.equal(before.rows.length,8);
+ assert.equal(before.rows.length,7);
  const row=before.rows[3],x=before.rect.left+row.x+10,y=before.rect.top+row.y+10;
  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x-30,y,{steps:5});await page.mouse.up();
  await page.waitForFunction(()=>Math.abs(state.calloutGroupOffset.x)>0);
@@ -137,7 +144,7 @@ try{
  await page.keyboard.up('Shift');
  await page.waitForFunction(()=>Object.keys(state.calloutOffsets).length===1);
  const individual=await page.evaluate(()=>{renderScene();return lastCalloutHitAreas.map(x=>({...x}));});
- for(let i=0;i<8;i++)assert.ok(Math.abs(individual[i].x-after[i].x-(i===2?17:0))<2);
+ for(let i=0;i<after.length;i++)assert.ok(Math.abs(individual[i].x-after[i].x-(i===2?17:0))<2);
  const saved=await page.evaluate(()=>JSON.stringify(state));
  await page.evaluate(saved=>{state.calloutGroupOffset={x:0,y:0};parseAnyJSON(saved,'fixture.json');},saved);
  assert.equal(await page.evaluate(()=>JSON.stringify(state.calloutGroupOffset)),JSON.stringify(JSON.parse(saved).calloutGroupOffset));
@@ -300,6 +307,9 @@ try{
   }finally{regionalDEM=original;}
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
+ const edge=await open('dist/AxoCAD.html');results.sidewall=await sidewallChecks(edge);results.crossing=await crossingChecks(edge);results.structures=await structureChecks(edge);results.regional=await regionalChecks(edge);await edge.close();check('opaque front wall in Canvas, GPU, close view and circular sites');
+ const folds=await open('dist/AxoCAD.html');results.terrain=await terrainChecks(folds);await folds.close();
+ check('terrain folds, hidden features, draping area and height, graded bridge contacts and foundations');
  const gpuPage=await open('dist/AxoCAD.html');await load(gpuPage,fixture);
  results.renderer=await rendererChecks(gpuPage,out);
  check('terrain cache, export parity, small paths and unavailable WebGL fallback');
@@ -310,7 +320,7 @@ try{
  results.waterReliability=await waterChecks(waterPage,out);
  await waterPage.close();
  check('Nairn source fusion, clipping, estuary seams, bridge and island safeguards, worker and export parity');
- const symbols=await open("dist/AxoCAD.html");results.symbols=await symbolChecks(symbols,out);await symbols.close();check("nine-layer sample, normal rail marks and unchanged physical geometry");
+ const symbols=await open("dist/AxoCAD.html");results.symbols=await symbolChecks(symbols,out);await symbols.close();check("eight-layer sample, normal rail marks and unchanged physical geometry");
  const recovery=await open("dist/AxoCAD.html");results.recovery=await retrievalChecks(recovery);await recovery.close();check("Leicester recovery, tile retries, OS outage, attribution and project restoration");
  const stability=await open("dist/AxoCAD.html");results.stability=await stabilityChecks(stability,out);await stability.close();check("Leicester bridge, tile quantisation and fixed railway stations");
  const networks=await open("dist/AxoCAD.html");results.networks=await networkChecks(networks);await networks.close();check("abutments, width transitions, paths, grade and tunnels");

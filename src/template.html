@@ -585,14 +585,13 @@
           </div>
 
           <div class="card">
-            <div class="card-title"><span>Import layers</span><span class="pill-tag">9 categories</span></div>
+            <div class="card-title"><span>Import layers</span><span class="pill-tag">8 categories</span></div>
             <div class="filter-grid">
               <label class="filter-pill"><input id="flt-buildings" type="checkbox" checked /><span>Buildings</span></label>
               <label class="filter-pill"><input id="flt-rails" type="checkbox" checked /><span>Rails</span></label>
-              <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
               <label class="filter-pill"><input id="flt-paths" type="checkbox" checked /><span>Paths</span></label>
-              <label class="filter-pill"><input id="flt-carparks" type="checkbox" checked /><span>Car parks</span></label>
-              <label class="filter-pill"><input id="flt-plaza" type="checkbox" checked /><span>Plaza</span></label>
+              <label class="filter-pill"><input id="flt-roads" type="checkbox" checked /><span>Roads</span></label>
+              <label class="filter-pill" title="Parking, squares, forecourts and other mapped paving"><input id="flt-hardscape" type="checkbox" checked /><span>Hardscape</span></label>
               <label class="filter-pill"><input id="flt-green" type="checkbox" checked /><span>Green Space</span></label>
               <label class="filter-pill"><input id="flt-beach" type="checkbox" checked /><span>Beach</span></label>
               <label class="filter-pill"><input id="flt-water" type="checkbox" checked /><span>Water</span></label>
@@ -607,7 +606,7 @@
               <button type="button" id="btn-osm-select-all" class="btn-sm">Select all</button>
               <button type="button" id="btn-osm-clear-filters" class="btn-sm">Clear all</button>
             </div>
-            <span class="small-note">Automatic gap checks use worldwide map tiles. In Great Britain, building checks can download up to 96 MB per OS grid square. Generalised outlines may combine terraces.</span>
+            <span class="small-note">Automatic gap checks use worldwide map tiles. In Great Britain, building and woodland checks can download up to 96 MB per OS grid square. Generalised outlines may combine terraces.</span>
             <label class="chk-row"><input id="chk-auto-dem" type="checkbox" /><span>Include terrain elevations</span></label>
             <div class="row">
               <button id="btn-osm-fetch" type="button" class="primary" style="flex:1;">Load site</button>

@@ -81,13 +81,22 @@ test('adaptive mesh respects ridges, diagonal, exact mode and same-range DEM rep
   const heights=Array.from({length:65*65},(_,i)=>Math.floor(i/65)+i%65);
   Object.assign(t,{enabled:true,heightsM:heights,gridSize:65,minM:0,reliefScale:1});
   const m=c.getTerrainMesh(5,false);
-  assert.equal(m.step,8);assert.equal(m.indices.length,384);
+  assert.equal(m.step,8);assert.equal(m.indices.length,468);
   assert.equal(c.getTerrainMesh(5,false),m);
   assert.equal(c.getTerrainMesh(5,true).step,1);
-  t.heightsM=heights.slice();t.heightsM[1]+=80;
+  t.heightsM=heights.slice();t.heightsM[65*9+9]+=80;
   const fine=c.getTerrainMesh(5,false);
   assert.equal(fine.step,1);
-  assert.deepEqual(Array.from(fine.indices.slice(0,6)),[0,1,66,0,66,65]);
+  // Both grid faces meet on the NW-SE diagonal even after clipping the DEM halo.
+  const [a,b]=fine.triangles.filter(f=>f.r===8&&f.c===8);
+  assert.equal(a.id[0],b.id[0]);assert.equal(a.id[2],b.id[1]);
+  for(const shape of ['square','circle']){
+    c.state.siteClipShape=shape;
+    const {xy,triangles}=c.getTerrainMesh(5,true);
+    const area=triangles.reduce((v,f)=>v+c.signedPolyArea(f.id.map(i=>xy[i])),0);
+    assert.ok(Math.abs(area-c.signedPolyArea(c.buildClipPolygon(48,shape)))<1e-7);
+    assert.ok(xy.every(([x,y])=>(shape==='circle'?Math.hypot(x,y):Math.max(Math.abs(x),Math.abs(y)))<=48.000001));
+  }
   t.heightsM=heights;c.state.projection='persp';
   assert.equal(c.getTerrainMesh(5,false).step,1);
 });
@@ -165,4 +174,26 @@ test('vector clipping preserves disconnected sub-metre arms and edge notches',()
   for(const arm of arms)assert.ok(Math.abs(c.signedPolyArea(arm.points)-.48)<.00001);
   const cuts=c.clipFaces([[-10,35],[10,35],[10,55],[-10,55]],[[[-2,44],[2,44],[2,52],[-2,52]]],plate);
   assert.equal(cuts.length,1);assert.equal(cuts[0].holes.length,0);assert.ok(!c.pointInPoly(0,45,cuts[0].points));
+});
+
+test('bounded still-water estimates preserve shorelines, islands, uncertain levels and moving water',()=>{
+  const c=app(),n=33;
+  const lake={points:c.buildClipPolygon(40,'square'),holes:[c.buildClipPolygon(5,'square')],
+    type:'poly',sourceIds:['osm'],sourceRef:'way:12',waterType:'lake'};
+  const water=[{kind:'water',primitives:[lake]}];
+  const source=Array.from({length:n*n},(_,i)=>10+(i%3)*.1);
+  const grid=source.slice(),result=c.stillWaterLevels(grid,n,water);
+  assert.equal(result.estimates[0].levelM,10.1);
+  assert(result.original.length>100);
+  assert.equal(grid[16*n+10],10.1);
+  assert.equal(grid[16*n+16],source[16*n+16]);
+  assert.equal(grid[16*n+4],source[16*n+4]);
+  for(const [k,v] of result.original)grid[k]=v;
+  assert.deepEqual(grid,source);
+  grid[16*n+10]+=10;
+  assert.equal(c.stillWaterLevels(grid,n,water).estimates[0].status,'conflicting');
+  for(const type of ['river','stream','sea','canal','estuary','water']){
+    lake.waterType=type;
+    assert.equal(c.stillWaterLevels(grid,n,water).estimates.length,0);
+  }
 });

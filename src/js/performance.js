@@ -92,11 +92,11 @@
     const shadowGeometry=new WeakMap();
     function getShadowGeometry(bldgLayer,sunVec,draped){
       const t=state.terrain,dem=draped?t.heightsM:null;
-      const key=[...sunVec,state.heightScale,state.siteRadiusM,t.gridSize,t.reliefScale,
+      const key=[...sunVec,state.siteClipShape,state.heightScale,state.siteRadiusM,t.gridSize,t.reliefScale,
         bldgLayer.primitives.length].join("|");
       const previous=shadowGeometry.get(bldgLayer.primitives);
       if(previous?.key===key&&previous.dem===dem)return previous.chunks;
-      const PLATE=50,chunks=[];
+      const chunks=[];
       let buffer=[],length=0;
       const flush=()=>{
         if(!buffer.length)return;
@@ -114,10 +114,10 @@
           for(const piece of clipPolyToTerrainGrid(ensureCCW(tri),t.gridSize))pack(piece);
         }
       };
-      const plateClip = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      const plateClip=cadSitePlate();
       const invZ = 1 / sunVec[2], hScale = state.heightScale || 1;
       bldgLayer.primitives.forEach(p => {
-        if (p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
+        if (p.schematicWheel || p.type !== "poly" || !p.h || !p.points || p.points.length < 3) return;
         const sTop = [-sunVec[0] * Math.min(125, p.h * hScale * invZ), -sunVec[1] * Math.min(125, p.h * hScale * invZ)];
         const sBot = [-sunVec[0] * Math.min(125, (p.minH || 0) * hScale * invZ), -sunVec[1] * Math.min(125, (p.minH || 0) * hScale * invZ)];
         const cr = clipPolygonToConvex(ensureCCW(p.points.map(pt => [pt[0] + sTop[0], pt[1] + sTop[1]])), plateClip);

@@ -87,11 +87,11 @@ export async function rendererChecks(page,out){
         return old.call(this,type,...args);
       };
       renderScene();
-      recovered=groundBucketCache.buckets.ready&&renderStats.terrainFaces===8192;
+      recovered=groundBucketCache.buckets.ready&&renderStats.terrainFaces===topo.tris.length;
     }finally{HTMLCanvasElement.prototype.getContext=old;}
     return {reduced,full:topo.tris.length,analysis,recovered};
   });
-  assert.deepEqual(resolution,{reduced:128,full:7932,analysis:8192,recovered:true});
+  assert.deepEqual(resolution,{reduced:156,full:7932,analysis:7932,recovered:true});
   comparison.resolution=resolution;
   const shortPath=await page.evaluate(()=>{
     state.terrain.enabled=false;
