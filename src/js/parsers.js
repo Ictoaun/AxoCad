@@ -489,7 +489,7 @@
       // between running rails, not the envelope occupied by a track.
       function transportInfo(t){
         const grade=Number(t.layer);
-        const bridge=!!(t.bridge&&t.bridge!=="no")||t.location==="elevated";
+        const bridge=!!(t.bridge&&t.bridge!=="no")||t.location==="elevated"||t.man_made==="bridge";
         const floor=bridge?parseOsmLengthMeters(t.min_height):null;
         const elevation=bridge&&t.ele!=null&&String(t.ele).trim()!==""?Number(t.ele):NaN;
         return {...(t.service?{service:t.service}:{}),...(t.access?{access:t.access}:{}),...(bridge?{bridge:true}:{}),
@@ -684,6 +684,7 @@
         const isBldg = Boolean(t.building||specialType(t)) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
+        if(t.man_made==="bridge"&&!highwayClass&&!t.railway)hardscapeAudit.untypedDecks=(hardscapeAudit.untypedDecks||0)+1;
         const hardSurface={surfaceType:t.amenity||t.place||t.industrial||t.man_made||t.landuse||t.landcover||t["area:highway"]||t.highway||t.parking||t.surface,
           surfaceMaterial:t.surface||t["surface:material"]||(/^(asphalt|paved|paving_stones|concrete)$/.test(t.landcover)?t.landcover:undefined),
           ...(isParking&&/^(grass|grassland|sand|earth|dirt|mud|unpaved)$/.test(t.surface)?{surfaceConflict:true}:{}),
@@ -974,6 +975,9 @@
           if (!pos || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) delete state.calloutPositions[key];
           else state.calloutPositions[key] = { x: clamp(Number(pos.x), 0, 100), y: clamp(Number(pos.y), 0, 100) };
         });
+        if(!Object.hasOwn(rest,"backgroundMode")&&state.theme!=="vellum"&&Object.hasOwn(THEMES,state.theme)){
+          state.backgroundMode="custom";state.backgroundColor=THEMES[state.theme].bg;
+        }
         if(!["transparent","white","custom"].includes(state.backgroundMode))state.backgroundMode="white";
         for(const k of ["rimColor","backgroundColor"])if(!/^#[0-9a-f]{6}$/i.test(state[k]))state[k]=paperDefaults[k];
         state.rimWeight=clamp(state.rimWeight,.15,2);

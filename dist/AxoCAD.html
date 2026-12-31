@@ -7867,6 +7867,9 @@ const earTriangles=earTrianglesFactory();
         const shape=cadTransport([{...layer,primitives:items}],plate,widthScale)[layer.kind];
         for(const poly of shape){
           const members=items.filter(p=>{
+            // A deck polygon's edge midpoints can all lie on its union
+            // boundary. Require positive area, avoiding an adjacent span.
+            if(p.type==="poly")return polygonEngine.intersection([poly],[[p.points,...(p.holes||[])]]).length>0;
             const points=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
             for(let i=1;i<points.length;i++){
               const a=points[i-1],b=points[i];
@@ -13559,7 +13562,7 @@ const earTriangles=earTrianglesFactory();
       // between running rails, not the envelope occupied by a track.
       function transportInfo(t){
         const grade=Number(t.layer);
-        const bridge=!!(t.bridge&&t.bridge!=="no")||t.location==="elevated";
+        const bridge=!!(t.bridge&&t.bridge!=="no")||t.location==="elevated"||t.man_made==="bridge";
         const floor=bridge?parseOsmLengthMeters(t.min_height):null;
         const elevation=bridge&&t.ele!=null&&String(t.ele).trim()!==""?Number(t.ele):NaN;
         return {...(t.service?{service:t.service}:{}),...(t.access?{access:t.access}:{}),...(bridge?{bridge:true}:{}),
@@ -13754,6 +13757,7 @@ const earTriangles=earTrianglesFactory();
         const isBldg = Boolean(t.building||specialType(t)) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
+        if(t.man_made==="bridge"&&!highwayClass&&!t.railway)hardscapeAudit.untypedDecks=(hardscapeAudit.untypedDecks||0)+1;
         const hardSurface={surfaceType:t.amenity||t.place||t.industrial||t.man_made||t.landuse||t.landcover||t["area:highway"]||t.highway||t.parking||t.surface,
           surfaceMaterial:t.surface||t["surface:material"]||(/^(asphalt|paved|paving_stones|concrete)$/.test(t.landcover)?t.landcover:undefined),
           ...(isParking&&/^(grass|grassland|sand|earth|dirt|mud|unpaved)$/.test(t.surface)?{surfaceConflict:true}:{}),
@@ -14044,6 +14048,9 @@ const earTriangles=earTrianglesFactory();
           if (!pos || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) delete state.calloutPositions[key];
           else state.calloutPositions[key] = { x: clamp(Number(pos.x), 0, 100), y: clamp(Number(pos.y), 0, 100) };
         });
+        if(!Object.hasOwn(rest,"backgroundMode")&&state.theme!=="vellum"&&Object.hasOwn(THEMES,state.theme)){
+          state.backgroundMode="custom";state.backgroundColor=THEMES[state.theme].bg;
+        }
         if(!["transparent","white","custom"].includes(state.backgroundMode))state.backgroundMode="white";
         for(const k of ["rimColor","backgroundColor"])if(!/^#[0-9a-f]{6}$/i.test(state[k]))state[k]=paperDefaults[k];
         state.rimWeight=clamp(state.rimWeight,.15,2);
@@ -14627,7 +14634,7 @@ const earTriangles=earTrianglesFactory();
     const pathTest = /^(footway|path|cycleway|steps|bridleway|corridor|pedestrian|track|via_ferrata|trail|hiking|footpath|bridalway|boardwalk|ladder|walkway|sidewalk|crossing|trail_link|bridle_path|cycle_path|footpath_link)$/i;
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
-      const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
+      const isAreaHighway = t.man_made==="bridge" || !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
       // A parking designation is direct evidence of use, not necessarily
       // of asphalt. Never project an underground lot or a line onto the land.
@@ -14645,7 +14652,10 @@ const earTriangles=earTrianglesFactory();
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
       const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
-      const isPlaza = !isParking && atGrade &&
+      // An area tagged as a pedestrian bridge is a deck, even if its
+      // paving material would otherwise qualify as plaza evidence.
+      const deck=t.man_made==="bridge"||t.location==="elevated"||!!(t.bridge&&t.bridge!=="no");
+      const isPlaza = !isParking && atGrade && !deck &&
         !/^(grass|grassland|lawn|turf|sand|earth|dirt|mud|unpaved)$/.test(t.surface)&&
         ((highwayClass === "pedestrian" && (isAreaHighway || t.place === "square")) ||
         (area && (!t.barrier || t.area==="yes" || t.place==="square" || /^(industrial|commercial|retail|depot|yard)$/.test(t.landuse)) && matchesCover(t,"plazas")));

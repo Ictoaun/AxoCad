@@ -1,3 +1,4 @@
+import ClipperLib from 'clipper-lib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -5,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 
 function app(){
  const el=()=>({getContext:()=>({}),style:{}});
- const c={document:{getElementById:el,createElement:el,querySelector:()=>null}};
+ const c={ClipperLib,document:{getElementById:el,createElement:el,querySelector:()=>null}};
  const html=readFileSync('dist/AxoCAD.html','utf8');
  runInNewContext(html.slice(html.indexOf('const THEMES ='),html.indexOf('function switchTab('))+'\nthis.state=state;',c);
  return c;
@@ -194,4 +195,19 @@ test('courtyards, planted islands, water and raised upper floors have distinct g
  assert.equal(s.counts.roads,1);
  assert.equal(s.counts.hardscapeAudit.parkTrims,1);
  assert.equal(s.counts.hardscapeAudit.unresolved,0);
+});
+test('paved pedestrian decks retain their mapped level over water',()=>{
+ const c=app();
+ const site=c.parseOSMElements([
+  way(1,{water:'river',natural:'water'},-5,-30,10,60),
+  way(2,{man_made:'bridge',layer:'1',area:'yes',highway:'pedestrian',surface:'paving_stones',min_height:'4'},-10,-2,20,4),
+  way(3,{man_made:'bridge',surface:'concrete'},-10,4,20,4)
+ ],0,0,48);
+ const path=site.layers.find(l=>l.kind==='footpath');
+ assert.equal(site.counts.plazas,0);assert.equal(site.counts.hardscapeAudit.untypedDecks,1);
+ assert.equal(site.counts.water,1);assert.equal(site.counts.footpathAreas,1);
+ assert.ok(path.primitives[0].bridge);assert.equal(path.primitives[0].grade,1);
+ c.state.siteRadiusM=48;
+ const decks=c.deckSurfaces([path],c.buildClipPolygon(48,'square'),()=>0,false);
+ assert.equal(decks.length,1);assert.equal(decks[0].members.length,1);assert.equal(decks[0].z,4);
 });

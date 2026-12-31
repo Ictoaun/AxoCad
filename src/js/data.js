@@ -108,7 +108,7 @@
     const pathTest = /^(footway|path|cycleway|steps|bridleway|corridor|pedestrian|track|via_ferrata|trail|hiking|footpath|bridalway|boardwalk|ladder|walkway|sidewalk|crossing|trail_link|bridle_path|cycle_path|footpath_link)$/i;
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
-      const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
+      const isAreaHighway = t.man_made==="bridge" || !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
       // A parking designation is direct evidence of use, not necessarily
       // of asphalt. Never project an underground lot or a line onto the land.
@@ -126,7 +126,10 @@
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
       const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
-      const isPlaza = !isParking && atGrade &&
+      // An area tagged as a pedestrian bridge is a deck, even if its
+      // paving material would otherwise qualify as plaza evidence.
+      const deck=t.man_made==="bridge"||t.location==="elevated"||!!(t.bridge&&t.bridge!=="no");
+      const isPlaza = !isParking && atGrade && !deck &&
         !/^(grass|grassland|lawn|turf|sand|earth|dirt|mud|unpaved)$/.test(t.surface)&&
         ((highwayClass === "pedestrian" && (isAreaHighway || t.place === "square")) ||
         (area && (!t.barrier || t.area==="yes" || t.place==="square" || /^(industrial|commercial|retail|depot|yard)$/.test(t.landuse)) && matchesCover(t,"plazas")));
