@@ -1,8 +1,14 @@
-# AxoCad v1.5.3.1
+# AxoCad v1.5.3.4
 
-**Mapping accuracy and geometry stability · merged development build.** Open the [standalone app](dist/AxoCAD.html) locally. Try **52.642022, −1.143522**, square with a **500 m radius**, then zoom into the canal crossing just southeast of centre. Recovery runs automatically. In Great Britain the OS check can transfer up to 96 MB per grid square with Buildings selected. Network services are required to load new geography. The sample, saved geometry and built-in exports work offline.
+**Mapping, rendering and presentation refinement · development build under review.** Download [the standalone HTML](dist/AxoCAD.html) and open it locally. Start with the built-in sample, enable terrain and draping, then orbit at a low pitch. Try the Leicester access roads at **52.668003, −1.113288** with a 500 m radius and a square boundary. For the London Eye use **51.50332, −0.11957**, a 200 m radius and an oblique view from the east or west. Live sites require network access. Saved drawings and the sample work offline.
 
-In **Layers → Style → Rail symbols**, spacing follows track distance in metres. Weight and tick length stay in drawing pixels. The same numeric spacing from older projects now sets metres. The nine editable categories, ordering, callouts and saved colours are retained. See [measured changes and limits](docs/MAPPING_1_5_3_1.md) and the [surface, railway and printing guide](docs/FABRICATION_1_5_2.md).
+Use **Layers → Style → Drawing & edges** to choose white, transparent or custom paper. A solid terrain perimeter is on by default. Its optional fine line has a separate colour and weight. **Layers → Labels → Keep labels in place** holds the label column through camera and assembly changes. Drag the column or Shift-drag a single row in group mode. **Realign Callouts** clears manual displacements and recalculates the layout.
+
+Try **52.641709, −1.145496**, 500 m square, for the Repton Street riverside case. [What was mapped and what remains unknown](docs/PRESENTATION_1_5_3_4.md).
+
+The default order from top to bottom is **Buildings, Rails, Paths, Roads, Hardscape, Green Space, Beach, Water**. Pedestrian crossings take visual precedence at grade. Mapped bridge levels and both metric route profiles remain separate. Hardscape retains source classifications. Legacy projects keep their offsets, receive a combined Hardscape style and move adjacent Paths above Roads on import. Individual tree symbols can be hidden independently of the ground.
+
+In **Layers → Style → Rail symbols**, spacing follows track distance in metres. Weight and tick length stay in drawing pixels. In Great Britain the automatic OS comparison can transfer up to 96 MB of compressed members per grid square. See [test evidence and limits](docs/PRESENTATION_1_5_3_4.md) and the [fabrication guide](docs/FABRICATION_1_5_2.md).
 
 Generate architectural site maps, analyse the landscape and export editable 1:1 CAD plans, assembled models and scaled fabrication profiles. This development build retains the [v1.3.3 mapping improvements](docs/MAPPING_1_3_3.md) and [immutable AxoCad 1.0 baseline](baseline/AxoCad_1.0.html). Start with the [v1.4.1 fabrication guide](docs/FABRICATION_1_4_1.md) for examples, measurements and manual checks. See the [v1.4.0 CAD notes](docs/CAD_1_4_0.md) for the underlying drawing conventions.
 
@@ -30,7 +36,7 @@ New models use **1000 mm wide × 700 mm high** landscape stock. Open a project t
 - For site analysis or presentation, continue using the existing map, layer, camera, callout and sheet workflows.
 
 ## Use
-Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. The nine layers are Buildings, Rails, Roads, Paths, Car parks, Plaza, Green Space, Beach and Water. Unclassified surfaces remain neutral rather than fabricated.
+Open [dist/AxoCAD.html](dist/AxoCAD.html) in a browser. The standalone build has no npm runtime dependency. A live site fetch needs internet access; saved projects and the sample site work offline. Unknown surfaces stay neutral.
 
 Canvas is the default. To try the optional WebGL 2 terrain pass, open **Analysis → 3D Topography → GPU terrain** with a terrain surface visible. The label beside the checkbox shows the active renderer. See [performance results, fallback behaviour and limits](docs/PERFORMANCE.md).
 
@@ -44,7 +50,7 @@ npm run test:browser
 # or, after browser installation:
 npm run test:all
 ```
-`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.3.1.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
+`npm run build` creates the canonical HTML and a byte-identical versioned download, currently `dist/AxoCad_v1.5.3.4.html`. Build dependencies are locked in package-lock.json. They share classic-script scope and initialization order intentionally. Original bytes in `baseline/` must never be edited. `CHECK_BASELINE=1 npm test` applies only to the initial reconstruction revision.
 
 CI verifies the built artifact and baseline checksum, exercises actual Chromium, offline fixtures, visual comparisons, geometry, analysis and exports, and uploads test evidence and standalone HTML. Test and release procedures: [quality gates](docs/QUALITY_GATES.md). Review [data sources and licensing](docs/DATA_SOURCES.md) before distribution, especially commercial use. [Geographic fixtures](tests/fixtures/README.md) and [roadmap](ROADMAP.md) document coverage and limitations. No project-wide code licence has been selected.
 

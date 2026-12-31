@@ -41,10 +41,14 @@
       return Math.abs(sx) <= limit && Math.abs(sy) <= limit;
     }
 
+    let contourDEM=null,contourInterval;
     function invalidateTerrainCaches() {
       terrainFrame=null;drapedTextureCache=null;
       if(terrainGPU)terrainGPU.source=null;
-      cachedContours = [];
+      // Visibility, shadows and presentation styles leave contour paths
+      // intact. Clearing them here used to silently drop them from CAD.
+      if(contourDEM!==state.terrain.heightsM||contourInterval!==state.terrain.contourIntervalM)
+        recomputeContours();
       cachedSlopeData = null;
       cachedHydro = null;
       cachedFloodGrid = null;
@@ -154,7 +158,6 @@
       document.getElementById("val-flood-lvl").textContent = `+${Number(state.floodLevelM).toFixed(2)}m`;
 
       invalidateTerrainCaches();
-      recomputeContours();
       recomputeSlopeAspect();
       recomputeHydrology();
       recomputeFloodRisk();
@@ -458,6 +461,7 @@
     function recomputeContours() {
       cachedContours = [];
       const t = state.terrain;
+      contourDEM=t.heightsM;contourInterval=t.contourIntervalM;
       if (!t.heightsM || !t.heightsM.length) return;
       const N = t.gridSize, iv = Math.max(0.5, Number(t.contourIntervalM) || 2), rel = t.maxM - t.minM;
       if (rel < iv * 0.25) return;

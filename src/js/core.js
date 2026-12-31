@@ -8,7 +8,7 @@
         plateFill: "rgba(255,255,255,0.72)", plateStroke: "#94a3b8",
         contourMajor: "rgba(51,65,85,0.52)", contourMinor: "rgba(100,116,139,0.26)",
         guideColor: "rgba(100,116,139,0.40)", shadowColor: "#0f172a",
-        defaultGreen: "#9fd4ab", defaultPlaza: "#dfe4ec", defaultWater: "#7bc6ec", defaultBeach: "#e7d3a4",
+        defaultGreen: "#9fd4ab", defaultPlaza: "#e6d7b9", defaultWater: "#7bc6ec", defaultBeach: "#e7d3a4",
         railSurface: "#776282", roadSurface: "#d7dee7", roadEdge: "#718096",
         footpathSurface: "#c5b59d", footpathEdge: "#a0aab6",
         compass: "#1e293b", leader: "#475569", calloutBg: "#ffffff",
@@ -60,7 +60,16 @@
       }
     };
 
+    const paperDefaults = {
+      backgroundMode:"white", backgroundColor:"#ffffff", solidRim:true,
+      rimOutline:false, rimColor:"#64748b", rimWeight:0.65, preserveCallouts:true
+    };
+    function drawingPaper(){
+      return state.backgroundMode==="transparent" ? null :
+        state.backgroundMode==="custom" && /^#[0-9a-f]{6}$/i.test(state.backgroundColor) ? state.backgroundColor : "#ffffff";
+    }
     const state = {
+      ...paperDefaults, labelLayout:null,
       layers: [],
       docName: "SAMPLE_SITE_PLAN.DXF",
       diagramTitle: "SAMPLE SITE PLAN",
@@ -92,7 +101,7 @@
       calloutScale: 100,
       calloutArrange: "auto", calloutOffsets: {}, calloutGroupOffset: {x:0,y:0},
       calloutPositions: {},
-      calloutSort: "anchor",
+      calloutSort: "layer",
       calloutLeaderStyle: "elbow",
       calloutAlign: "center",
       calloutGap: 10,

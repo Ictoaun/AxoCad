@@ -34,3 +34,12 @@ The file `leicester-terraces-os.json` contains twelve generalised building polyg
 `leicester-canal.json` retains eleven OpenStreetMap ways including road bridge 4805529, path bridge 1282186702 and the underlying water. Selected from the 27 December 2026 extract for regression at 52.642022, −1.143522, 500 m square radius. © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). This is a focused crossing fixture. The original Leicester and terrace fixtures remain separate.
 
 The selected Leicester west ways in `leicester-west.json` are a 500 m square-radius regression case from an Overpass capture via Dresel, © OpenStreetMap contributors, ODbL 1.0. It includes mapped parking, parking aisles, cycleways and the brownfield parcel. It is a partial extract, unsuitable for total coverage counts.
+
+## v1.5.3.3 partial regressions
+
+- `open-structure.json` contains two observation wheel and support envelopes with twelve representative parts. © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright), via Dresel Overpass. The selection tests overlap handling and worker parity. It cannot reproduce the complete wheel.
+- `local-access.json` contains four OS OpenMap Local SK lines from Road.shp in British National Grid and the verified class from Road.dbf. Contains OS data © Crown copyright and database right 2026. [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). The edition key records both CRC values. Use for clipping and duplicate rejection, never a survey control.
+
+## Repton Street, Leicester
+
+`leicester-repton.json` contains ten selected OSM ways at 52.641709, −1.145496, 500 m square. The capture records the 29 December 2026 OSM base timestamp. Includes a disused industrial parcel, mapped parking, nested cycle stands and two ground-level building intersections. © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright). The fixture checks import decisions and topology. It does not establish a current survey of the site.

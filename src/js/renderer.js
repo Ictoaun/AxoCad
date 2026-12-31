@@ -318,14 +318,17 @@
       }
 
       const theme = THEMES[state.theme] || THEMES.vellum;
+      const paper=drawingPaper();
       if (isSvg) {
         svgCollector.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`);
         svgCollector.push(`<title>${escapeXml((state.diagramTitle || state.docName || "AxoCAD Site Drawing").trim())}</title>`);
         svgCollector.push(`<desc>${escapeXml((state.diagramSub || "Axonometric site analysis drawing").trim())}</desc>`);
-        svgCollector.push(`<rect width="${W}" height="${H}" fill="${theme.bg}"/>`);
-      } else {
-        targetCtx.fillStyle = theme.bg;
+        if(paper)svgCollector.push(`<rect width="${W}" height="${H}" fill="${paper}"/>`);
+      } else if(paper) {
+        targetCtx.fillStyle = paper;
         targetCtx.fillRect(0, 0, W, H);
+      } else {
+        targetCtx.clearRect(0,0,W,H);
       }
 
       const visibleLayers = presentationLayers().filter(l => l.visible).map(displaySurface);
@@ -556,7 +559,11 @@
           }
         }
       };
-      const PLATE = 50, corners = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      // Use the actual clip polygon for plate fills, guides and leaders.
+      // Four cardinal guides are enough for round drawings.
+      const corners=cadSitePlate();
+      const edgeInk=/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:paperDefaults.rimColor;
+      const edgeWidth=clamp(state.rimWeight,.15,2);
       const lw = state.lineweight, layerAnchors = [];
 
       // Prepare analysis data lazily when needed
@@ -565,8 +572,12 @@
       const windGrid = state.analysisOverlay === "wind" ? getWindShelterGrid() : null;
       if (state.analysisOverlay === "flood" || state.showFlowPaths) recomputeFloodRisk();
 
-      // 1. Render Terrain Plinth & Heatmap Surface
       const analysisVisible = state.analysisOverlay!=="none" || (state.showShadows && state.shadowMode!=="instant");
+      const raised=!!(state.terrain.enabled && state.terrain.showMesh && state.terrain.heightsM);
+      const flatPlate=!state.explosion && visibleLayers.length && state.showPlates && state.plateOpacity>0 && !analysisVisible && !draped && !raised;
+      const rim=(raised||flatPlate)&&(state.solidRim||state.rimOutline)?projectRim(raised,toScreen):[];
+      if(raised && state.solidRim && rim.length)drawPolyPath(cadSitePlate().map(q=>toScreen(...q,-2.4)),theme.skirtColor,null,0);
+      // 1. Render Terrain Plinth & Heatmap Surface
       if(!exporting&&!analysisVisible&&(!state.terrain.enabled||!state.terrain.showMesh||!state.terrain.heightsM))setTerrainBackend("Canvas");
       if ((state.terrain.enabled && state.terrain.heightsM) || analysisVisible) {
         const t = state.terrain, N = t.gridSize, cell = 100 / (N - 1);
@@ -582,21 +593,6 @@
             targetCtx.save();targetCtx.beginPath();
             boundary.forEach(({x,y},i)=>i?targetCtx.lineTo(x,y):targetCtx.moveTo(x,y));
             targetCtx.closePath();targetCtx.clip();
-          }
-        }
-
-        const skirts=[];
-        if (t.enabled && t.showMesh) {
-          for(const rim of terrainLayout(N).edges){
-            const pts=[toScreen(...rim.at(-1),-2.4),toScreen(...rim[0],-2.4)];
-            for(const [x,y] of rim)pts.push(toScreen(x,y,sampleTerrainSlabZ(x,y)));
-            // Back walls must not be visible through a fold. Front walls
-            // close the plate after painting the terrain and ground overlays.
-            if(!frontTerrainFace(pts[0],pts[1],pts[2]))skirts.push(pts);
-          }
-          if(skirts.length){
-            const base=cadSitePlate().map(q=>toScreen(...q,-2.4));
-            drawPolyPath(base,theme.skirtColor,null,0);
           }
         }
 
@@ -700,13 +696,12 @@
           });
         }
         if(analysisVisible){if(isSvg)svgCollector.push("</g>");else targetCtx.restore();}
-        for(const rim of skirts)drawPolyPath(rim,theme.skirtColor,theme.skirtColor,.45*lw);
+
       }
 
       // Use a neutral paper base for unclassified ground. This belongs to the
       // presentation only and adds no area to exports of GIS or analysis data.
-      if(!state.explosion && visibleLayers.length && state.showPlates && state.plateOpacity>0 &&
-          !analysisVisible && !draped && !(state.terrain.enabled && state.terrain.showMesh && state.terrain.heightsM)){
+      if(flatPlate){
         const outline=buildClipPolygon(48,state.siteClipShape).map(([x,y])=>toScreen(x,y,0));
         drawPolyPath(outline,hexToRgba(theme.terrainBase,Math.min(1,state.plateOpacity/22)),null,0);
       }
@@ -714,7 +709,7 @@
       // 2. Corner Explode Guides
       if (!draped && state.showGuides && state.explosion > 0 && visibleLayers.length > 1) {
         const zMax = stackBase+(visibleLayers.length - 1) * state.explosion * 0.8;
-        corners.forEach(([x, y]) => drawLine(toScreen(x, y, stackBase), toScreen(x, y, zMax), theme.guideColor, 0.8, [3, 3]));
+        corners.filter((_,i)=>i%(corners.length/4)===0).forEach(([x, y]) => drawLine(toScreen(x, y, stackBase), toScreen(x, y, zMax), theme.guideColor, 0.8, [3, 3]));
       }
 
       // Helper for Instant Cast Shadows
@@ -801,19 +796,19 @@
               svgCollector.push(`</g>`);
             }
             // Keep the plate edge legible while its fill stays translucent.
-            drawPolyPath(platePts, null, theme.plateStroke, 0.75 * lw);
+            drawPolyPath(platePts, null, state.rimOutline?edgeInk:theme.plateStroke,state.rimOutline?edgeWidth:.75*lw);
           } else {
             if (plateAlpha > 0) {
               targetCtx.save(); targetCtx.globalAlpha *= plateAlpha;
               drawPolyPath(platePts, theme.plateFill, null, 0);
               targetCtx.restore();
             }
-            drawPolyPath(platePts, null, theme.plateStroke, 0.75 * lw);
+            drawPolyPath(platePts, null, state.rimOutline?edgeInk:theme.plateStroke,state.rimOutline?edgeWidth:.75*lw);
           }
         }
 
         if (state.explosion > 0 || state.calloutSide !== "none") {
-          // Bind each leader to one of the four corners of this exact layer plate.
+          // Bind to a real plate corner or the projected rim of a round site.
           // This avoids feature-centroid anchors and arbitrary points along an edge.
           layerAnchors.push({
             layer, idx: state.layers.indexOf(sourceLayer.get(layer)||layer)+1,
@@ -957,6 +952,15 @@
         if (!isSvg) targetCtx.restore(); else svgCollector.push("</g>");
       });
 
+      // Draw after *all* physical passes (including foundation strokes,
+      // rail symbols and shadows), before annotations. Never outline the
+      // internal wall divisions or let far edges show through a ridge.
+      for(const {top,bottom} of rim){
+        const face=top.concat(bottom.reverse());
+        if(state.solidRim)drawPolyPath(face,theme.skirtColor,null,0);
+        if(state.rimOutline)drawPolyPath(face,null,edgeInk,edgeWidth);
+      }
+      if(state.rimOutline && raised && state.pitch===90 && state.projection!=="persp")drawPolyPath(cadSitePlate().map(q=>toScreen(...q,0)),null,edgeInk,edgeWidth);
       // 4. Interactive Section Line A–A' Overlay on 3D Scene
       if (state.showSection) {
         const angRad = (state.sectionAngle * Math.PI) / 180;
@@ -1095,6 +1099,15 @@
       // Export renders must not alter live pointer hit areas.
       if (!isSvg && !exportOpts) { lastCalloutLayout = null; lastCalloutHitAreas = []; }
       if (state.calloutSide !== "none" && layerAnchors.length) {
+        // Store the unshifted paper layout, never projected corner positions.
+        // Camera and assembly changes move the ends of leaders only.
+        const locked=state.preserveCallouts;
+        const signature=JSON.stringify([state.layers.map(getCalloutPositionKey),state.calloutSide,state.calloutArrange,
+          state.calloutX,state.calloutY,state.calloutAlign,state.calloutScale,state.calloutGap,state.calloutInset,
+          state.fontFamily,state.showCalloutSub]);
+        const layout=locked && state.labelLayout?.signature===signature &&
+          layerAnchors.every(a=>Number.isFinite(state.labelLayout.rows?.[a.key]?.x)&&Number.isFinite(state.labelLayout.rows[a.key].y))
+          ?state.labelLayout:null;
         const count = layerAnchors.length;
         const calloutScale = clamp(Number(state.calloutScale ?? 100), 75, 130) / 100;
         const titleSize = 10.5 * calloutScale, subSize = 9.5 * calloutScale;
@@ -1105,7 +1118,7 @@
         let boxH = Math.min(baseBoxH, Math.max(22, Math.floor((availH - (count - 1) * gap) / count)));
         const follow = state.calloutArrange==="auto" && state.explosion>0 && !draped;
         const pitchPx = Math.abs(project3D(0,0,state.explosion*0.8).y*unitScale);
-        if(follow && count>1)boxH=Math.min(boxH,Math.max(20, pitchPx-Math.max(2,gap)));
+        if(!locked && follow && count>1)boxH=Math.min(boxH,Math.max(20, pitchPx-Math.max(2,gap)));
         boxH=Math.min(boxH,Math.max(12,(availH-gap*(count-1))/count));
         const showSubLine = state.showCalloutSub && boxH >= 32*calloutScale;
         const edgeInset = Math.max(frameInset+12,clamp(Number(state.calloutInset ?? 18), 6, 42));
@@ -1130,7 +1143,7 @@
           ...item,
           sortEdge: chooseEdgePoint(item, sortSideRight)
         }));
-        const orderedCallouts = !follow && state.calloutSort === "layer"
+        const orderedCallouts = state.preserveCallouts || !follow && state.calloutSort === "layer"
           ? [...sortable].sort((a,b)=>b.idx-a.idx)
           : [...sortable].sort((a, b) => a.sortEdge.y - b.sortEdge.y || b.idx - a.idx);
         const rows = orderedCallouts.map(item => {
@@ -1145,12 +1158,14 @@
         });
 
         const maxBoxW = Math.max(118, Math.min(252, Math.floor(W * 0.31)));
-        const boxW = clamp(Math.ceil(maxTextW) + 28 * calloutScale, Math.min(Math.round(122 * calloutScale), maxBoxW), maxBoxW);
+        const boxW = clamp(Number.isFinite(layout?.width)?layout.width:Math.ceil(maxTextW) + 28 * calloutScale, Math.min(Math.round(122 * calloutScale), maxBoxW), maxBoxW);
         const totalH = count * boxH + (count - 1) * gap;
         let marginX, topStart;
         if (state.calloutSide === "right") marginX = clamp(Math.max(...rows.map(r=>r.sortEdge.x))+edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         else if (state.calloutSide === "left") marginX = clamp(Math.min(...rows.map(r=>r.sortEdge.x))-boxW-edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         else marginX = clamp(edgeInset + (W - boxW - 2 * edgeInset) * (clamp(Number(state.calloutX ?? 80), 0, 100) / 100), edgeInset, Math.max(edgeInset, W - boxW - edgeInset));
+        if(locked && state.calloutSide==="right")marginX=Math.max(marginX,Math.min(W-boxW-edgeInset,W-calloutReserve+6));
+        if(locked && state.calloutSide==="left")marginX=Math.min(marginX,Math.max(edgeInset,calloutReserve-boxW-6));
         if (state.calloutSide === "float") topStart = clamp(56 + (H - totalH - 112) * (clamp(Number(state.calloutY ?? 45), 0, 100) / 100), 56, Math.max(56, H - totalH - 56));
         else if (state.calloutAlign === "top") topStart = Math.max(56, edgeInset + 40);
         else if (state.calloutAlign === "bottom") topStart = Math.max(56, H - totalH - edgeInset - 40);
@@ -1167,12 +1182,15 @@
           const start=clamp(avg-step*(count-1)/2,low,Math.max(low,high-step*(count-1)));
           for(let i=0;i<count;i++)centers[i]=start+i*step;
         }
+        const initial={signature,width:boxW,rows:{}};
         const placedRows = rows.map((row, i) => {
           const saved = individualMode ? positionMap[row.key] : null;
-          let bx = marginX, by = topStart + i * (boxH + gap);
+          let bx = marginX, by = follow ? centers[i]-boxH/2 : topStart + i * (boxH + gap);
+          const slot=layout?.rows[row.key];
+          if(slot){bx=slot.x*W;by=slot.y*H;}
+          initial.rows[row.key]={x:bx/W,y:by/H};
           if(!individualMode){
             const offset=state.calloutOffsets?.[row.key];
-            if(follow)by=centers[i]-boxH/2;
             bx+=(Number(offset?.x)||0)*W;
             by+=(Number(offset?.y)||0)*H;
           }
@@ -1183,6 +1201,7 @@
           return { ...row, bx: clamp(bx, edgeInset, Math.max(edgeInset, W - boxW - edgeInset)), by: clamp(by, 56, Math.max(56, H - boxH - 56)), boxW, boxH };
         });
 
+        if(!exporting && locked && !layout)state.labelLayout=initial;
         const minX=Math.min(...placedRows.map(r=>r.bx)),maxX=Math.max(...placedRows.map(r=>r.bx+r.boxW));
         const minY=Math.min(...placedRows.map(r=>r.by)),maxY=Math.max(...placedRows.map(r=>r.by+r.boxH));
         const gx=clamp((Number(state.calloutGroupOffset?.x)||0)*W,Math.min(0,edgeInset-minX),Math.max(0,W-edgeInset-maxX));

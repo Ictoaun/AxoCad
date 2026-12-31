@@ -422,6 +422,22 @@
             </div>
           </div>
 
+          <div class="card">
+            <div class="card-title">Drawing &amp; edges</div>
+            <div class="grid-2">
+              <div class="col"><label for="paper-mode">Background</label>
+                <select id="paper-mode" data-paper="backgroundMode"><option value="white">White</option><option value="transparent">Transparent</option><option value="custom">Custom</option></select>
+              </div>
+              <label id="paper-custom" class="col">Paper colour<input type="color" data-paper="backgroundColor" /></label>
+            </div>
+            <label class="chk-row"><input type="checkbox" data-paper="solidRim" checked /><span>Solid perimeter</span></label>
+            <label class="chk-row"><input type="checkbox" data-paper="rimOutline" /><span>Outline perimeter</span></label>
+            <div class="grid-2" id="paper-edge">
+              <label class="col">Line colour<input type="color" data-paper="rimColor" /></label>
+              <label class="col">Weight (px)<input type="number" data-paper="rimWeight" min="0.15" max="2" step="0.05" /></label>
+            </div>
+            <button type="button" id="reset-paper" class="btn-sm ghost">Reset drawing &amp; edges</button>
+          </div>
           </div>
           <div class="pane" id="layers-3" hidden>
           <div class="card">
@@ -459,6 +475,7 @@
                 </div>
               </div>
             </div>
+            <label class="chk-row"><input type="checkbox" data-paper="preserveCallouts" checked /><span>Keep labels in place</span></label>
             <button type="button" id="btn-callout-reset" class="btn-sm">Realign Callouts</button>
             <div class="col">
               <label><span>Callout Size</span><span id="val-callout-scale" class="val-readout">100%</span></label>
@@ -468,7 +485,7 @@
               <label class="chk-row"><input id="chk-callout-sub" type="checkbox" checked /><span>Callout Notes</span></label>
             <details class="style-details">
               <summary>Callout & Leader Styling</summary>
-              <div class="col">
+              <div class="col" id="callout-order">
                 <label><span>Callout Order</span></label>
                 <select id="sel-callout-sort">
                   <option value="anchor" selected>Top to Bottom</option>

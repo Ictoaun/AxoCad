@@ -1,14 +1,13 @@
 # AxoCad roadmap
 
-Current main: **v1.5.3.1 — Mapping Accuracy & Geometry Stability**. Historical changes belong in [CHANGELOG.md](CHANGELOG.md); technical evidence remains in [docs](docs/).
+Main includes #24 and #25. The v1.5.3.4 presentation and mapping changes are on a review branch. See [validation and residual risks](docs/PRESENTATION_1_5_3_4.md).
 
-## v1.5.3.2 — Hardscape & Geographical Completeness (next)
+## v1.5.3.4 — Check before merging
 
-- Merge Car parks and Plaza into Hardscape: parking, paved courtyards, forecourts, plazas and other mapped hardstanding. Retain source classifications internally and migrate saved projects safely.
-- Eight visible layers: Buildings, Roads, Paths, Hardscape, Green Space, Beach, Water and Rails.
-- Recover missing service/access roads, paths, alleys, cycleways, rural trails, buildings, gardens and vegetation. Audit retrieval, filters, clipping and source reconciliation; evaluate independent worldwide and regional open data, including Overture and OS where applicable.
-- Test Leicester 52.642647, -1.141376 and 52.642022, -1.143522 (500 m square), plus international, rural, coastal, mountainous and rail fixtures. Measure coverage against available independent evidence; preserve unknowns, never invent geography.
-- Preserve stable transport geometry, bridge approaches, underlying water, fixed railway symbols, true-scale exports and existing fabrication workflows. No stage-two fabrication additions.
+- Inspect the front rim on native desktop and mobile GPUs at grazing angles and at high zoom. Compare print output with the live view and profile dense sites on real hardware.
+- Verify current use of the west Leicester parcel and individual house outlines using appropriately licensed independent evidence. Keep unresolved boundaries neutral.
+- Validate unusual structures, paths over roads and legacy Hardscape migrations on saved projects. Check automatic provider access under normal browser policies.
+- Require a green final commit and manual approval before merging. Keep v1.5.4 on hold.
 
 ## v1.5.4 — Fabrication precision & printing reliability
 

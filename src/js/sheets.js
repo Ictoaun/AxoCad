@@ -19,14 +19,14 @@
     function paintSheet(spec){
       const {width,height,layout}=spec,canvas=document.createElement("canvas");
       canvas.width=width;canvas.height=height;
-      const pen=canvas.getContext("2d",{alpha:false});
+      const pen=canvas.getContext("2d");
       if(!pen)throw Error("Cannot allocate sheet. Select a lower dpi.");
       const fields=["zoom","panX","panY","pitch","yaw","projection","explosion","calloutSide","showTitleBlock","exportFrame"];
       const saved=Object.fromEntries(fields.map(k=>[k,state[k]]));
       const panel=(x,y,w,h,second=false)=>{
         const dest=w===width&&h===height?canvas:document.createElement("canvas");
         if(dest!==canvas){dest.width=w;dest.height=h;}
-        const ctx=dest.getContext("2d",{alpha:false});
+        const ctx=dest.getContext("2d");
         if(!ctx)throw Error("Cannot allocate panel");
         const scale=Math.min(w,h)/760;
         fitFrame(w/scale,h/scale);
@@ -39,7 +39,7 @@
         if(layout==="pair"){
           const wide=width>height,gap=Math.round(Math.min(width,height)*.017);
           const a=Math.floor(((wide?width:height)-gap)/2);
-          pen.fillStyle="#fff";pen.fillRect(0,0,width,height);
+          if(drawingPaper()){pen.fillStyle=drawingPaper();pen.fillRect(0,0,width,height);}
           explode();
           panel(0,0,wide?a:width,wide?height:a);
           plan();state.showTitleBlock=false;
@@ -109,6 +109,11 @@
     async function encodeSheet(spec){
       const canvas=paintSheet(spec),png=spec.format==="png",type=png?"image/png":"image/jpeg";
       try{
+        // JPEG and the JPEG-backed PDF writer require an opaque matte.
+        if(!png && !drawingPaper()){
+          const pen=canvas.getContext("2d");pen.globalCompositeOperation="destination-over";
+          pen.fillStyle="#fff";pen.fillRect(0,0,canvas.width,canvas.height);
+        }
         const image=await new Promise(resolve=>canvas.toBlob(resolve,type,.99));
         if(!image||image.type!==type)throw Error("Encoder unavailable at this size. Reduce dpi.");
         const bytes=new Uint8Array(await image.arrayBuffer());

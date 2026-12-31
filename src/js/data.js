@@ -94,22 +94,31 @@
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|parking_spaces|motorcycle_parking|car_parking",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square|hard_surface|hard_stand|pedestrian_zone|paved_yard|paved_courtyard",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
-        surface:"asphalt|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs|concrete_paving_stones|paving_stones:concrete|paving_stones:stone|granite|concrete_tiles|paving_blocks|asphalt:lanes|stone_paving|paving_stones:lanes|concrete_slabs|concrete_blocks|interlocking_pavers|bitumen",
+      parking:{amenity:"parking|parking_space|parking_spaces|motorcycle_parking|car_parking|bicycle_parking|truck_parking|bus_parking|parking_area|loading_bay",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|car_park|parking_area|surface_parking_lot|loading_bay|truck_parking|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",industrial:"hardstanding|hard_standing|paved_yard|loading_bay",man_made:"hardstanding|paved_area|paved_yard",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square|hard_surface|hard_stand|pedestrian_zone|paved_yard|paved_courtyard|paved_plaza|service_yard|loading_bay|loading_area|bus_apron|concrete|asphalt",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+        surface:"asphalt|asphalt:concrete|concrete:paving_stones|concrete:tiles|stone_pavers|granite_setts|paving_stones:bricks|clinker|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs|concrete_paving_stones|paving_stones:concrete|paving_stones:stone|granite|concrete_tiles|paving_blocks|asphalt:lanes|stone_paving|paving_stones:lanes|concrete_slabs|concrete_blocks|interlocking_pavers|bitumen",
         "surface:material":"concrete|asphalt|paving_stones|paved|brick|cobblestone|stone","area:highway":"pedestrian|parking_space"}
     };
     const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
       [k,Object.entries(rules).map(([key,values])=>[key,new RegExp("^("+values+")$","i")])]));
-    const matchesCover = (t,k) => coverTests[k].some(([key,re])=> t[key] && re.test(t[key]));
+    const matchesCover = (t,k) => coverTests[k].some(([key,re])=> t[key] && (re.test(t[key]) ||
+      key.startsWith("surface") && String(t[key]).includes(";") && String(t[key]).split(";").every(v=>re.test(v.trim()))));
     const channels = "river|canal|stream|ditch|drain|brook|tidal_channel|flowline|creek|mill_leat|leat|watercourse|side_channel";
     const channelTest = new RegExp("^("+channels+")$","i");
     const pathTest = /^(footway|path|cycleway|steps|bridleway|corridor|pedestrian|track|via_ferrata|trail|hiking|footpath|bridalway|boardwalk|ladder|walkway|sidewalk|crossing|trail_link|bridle_path|cycle_path|footpath_link)$/i;
     function classifySite(t) {
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
-      const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
+      const isAreaHighway = t.man_made==="bridge" || !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
-      const isParking = !/^(underground|rooftop|indoor)$/.test(t.location||"")&&t.indoor!=="yes"&& !isFootpath && (!highwayClass || /^(parking|parking_space)$/.test(highwayClass) || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && (matchesCover(t,"parking")||/^(parking|parking_space)$/.test(highwayClass)&&isAreaHighway) && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
+      // A parking designation is direct evidence of use, not necessarily
+      // of asphalt. Never project an underground lot or a line onto the land.
+      const atGrade=!/^(underground|rooftop|indoor|roof|underwater)$/.test(t.location||"") &&
+        !/^(underground|multi-storey|rooftop|underground_garage|garage|indoor)$/.test(t.parking||"") &&
+        t.indoor!=="yes" && t.tunnel!=="yes" && t.area!=="no";
+      const facility=(!highwayClass||highwayClass==="service"&&isAreaHighway)&&matchesCover(t,"parking");
+      const parkingArea=/^(parking|parking_space|parking_bay|parking_lane|loading_bay)$/.test(highwayClass)&&isAreaHighway;
+      const isParking=atGrade && !isFootpath && !t.route && !t.railway && (parkingArea||
+        facility&&(!highwayClass||highwayClass==="service"&&isAreaHighway&&t.service!=="parking_aisle"));
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
       const isBeach = !highwayClass && !isParking && matchesCover(t,"beaches");
@@ -117,10 +126,13 @@
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
       const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
-      const isPlaza = !isParking && !/^(underground|rooftop|indoor)$/.test(t.location||"")&&t.indoor!=="yes"&&
+      // An area tagged as a pedestrian bridge is a deck, even if its
+      // paving material would otherwise qualify as plaza evidence.
+      const deck=t.man_made==="bridge"||t.location==="elevated"||!!(t.bridge&&t.bridge!=="no");
+      const isPlaza = !isParking && atGrade && !deck &&
         !/^(grass|grassland|lawn|turf|sand|earth|dirt|mud|unpaved)$/.test(t.surface)&&
         ((highwayClass === "pedestrian" && (isAreaHighway || t.place === "square")) ||
-        (area && (!t.barrier || t.area==="yes" || t.place==="square") && matchesCover(t,"plazas")));
+        (area && (!t.barrier || t.area==="yes" || t.place==="square" || /^(industrial|commercial|retail|depot|yard)$/.test(t.landuse)) && matchesCover(t,"plazas")));
       const isGreen = area && !isPlaza && (matchesCover(t,"green") || (t.barrier==="hedge" && t.area==="yes") || (t.crop && t.crop!=="no" && t.landuse!=="farmyard")) && !/^(artificial_turf|rubber|plastic|synthetic|sand|gravel)$/.test(t.surface);
       return {highwayClass,isParking,isCoastline,isWaterL,isBeach,isWaterA,isFootpath,isRoad,isPlaza,isGreen,
         isRoadArea:isRoad && isAreaHighway && !isParking && !isPlaza, isFootpathArea:isFootpath && isAreaHighway && !isPlaza && !isParking};
@@ -143,7 +155,12 @@
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
       }
-      if(filters.parking)add('["area:highway"~"^(parking|parking_space)$"]');
+      if(filters.parking)add('["area:highway"~"^(parking|parking_space|parking_bay|parking_lane|loading_bay)$"]');
+      if(filters.plazas||filters.parking){
+        // Collect context for the evidence report only. Zoning isn't a material.
+        add('["landuse"~"^(brownfield|industrial|commercial|retail|depot|yard)$"]',local,["way"]);
+        add('["surface"]["area"="yes"][!"building"]');
+      }
       if(filters.plazas||filters.footpaths)add('["railway"="platform"]');
       if(filters.roads||filters.footpaths||filters.plazas){
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
@@ -173,10 +190,10 @@
       for(const [key,values] of grouped){
         const material=key.startsWith("surface");
         if(light&&material){
-          if(key==="surface")add('["surface"~"^(asphalt|concrete|paved|paving_stones|grass|grassland)$"][!"highway"][!"building"][!"barrier"]',local);
+          add('["'+key+'"][!"highway"][!"building"][!"barrier"]',local);
           continue;
         }
-        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:light?context:["natural","landcover","landuse","water"].includes(key)?wide:context);
+        add('["'+key+'"~"^('+values.join("|")+')'+(material?'(;.*)?':'')+'$",i]' +(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:light?context:["natural","landcover","landuse","water"].includes(key)?wide:context);
       }
       return '[out:json][timeout:'+(light?55:40)+'];\n(\n'+(clauses.join("\n")||'node(0);')+'\n);\nout geom;';
     }
@@ -184,8 +201,8 @@
       const dy=(radius+120)/111320,dx=dy/Math.max(.0001,Math.cos(lat*Math.PI/180));
       const selectors=['way["highway"]','way["railway"]','way["waterway"]',
         'way[~"^(footway|cycleway|trail_visibility|sac_scale)$"~"."]',
-        'way[~"^(area:highway|building|building:part|natural|landuse|landcover|leisure|parking|surface|garden|water)$"~"."]',
-        'way["amenity"~"parking|marketplace"]','way["place"="square"]',
+        'way[~"^(area:highway|building|building:part|natural|landuse|landcover|leisure|parking|surface|surface:material|industrial|man_made|garden|water)$"~"."]',
+        'way["amenity"~"parking|marketplace|loading_bay"]','way["place"="square"]',
         'relation["type"="multipolygon"]','node["natural"~"^(tree|shrub)$"]'];
       return '[out:json][timeout:25];('+longitudeIntervals(lon-dx,lon+dx).map(([w,e])=>{
         const box=[Math.max(-90,lat-dy),w,Math.min(90,lat+dy),e].map(v=>v.toFixed(6)).join(",");
@@ -375,6 +392,17 @@
             }
           }
         }
+        // OS and tile buildings arrive after the detailed parser. Flag
+        // estimates rather than claiming the adjusted edge is surveyed.
+        if(detailedHasFeatures && result.counts.hardscapeAudit?.clippedCandidates){
+          const late=result.layers.filter(l=>l.kind==="building"||l.kind==="water")
+            .flatMap(l=>l.primitives.filter(p=>p.generalized&&!(p.minH>0)));
+          if(late.length){
+            const surfaces=result.layers.filter(l=>["parking","plaza"].includes(l.kind)).map(l=>l.primitives);
+            reconcileGround(surfaces,late,reqR,result.counts.hardscapeAudit,"supplement");
+            updateFusedCounts(result);
+          }
+        }
         if(vector&&detailedHasFeatures){
           try{
             const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
@@ -430,6 +458,7 @@
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
+            hardscape:detailedHasFeatures&&(filters.parking||filters.plazas)?counts.hardscapeAudit:null,
             receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,
             schematicWheels:counts.schematicWheels||0,incompleteStructures:counts.unresolvedStructures||0,
             rasterFallback:!!counts.rasterFallback,
@@ -457,7 +486,12 @@
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
           supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,boundaryTrims:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
-        if(l.kind==="hardscape")r.surfaceTypes=Object.create(null);
+        if(l.kind==="hardscape"){
+          r.surfaceTypes=Object.create(null);
+          r.surfaceEvidence={material:0,useOnly:0,conflict:0,generalised:0,unspecified:0};
+          r.reconciliation=scope?.hardscape||null;
+          r.supplement=scope?.buildingRecovery?.vector?.surfaces||null;
+        }
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
@@ -470,11 +504,13 @@
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
           if(r.surfaceTypes){
+            const basis=p.generalized?"generalised":p.surfaceConflict?"conflict":p.surfaceMaterial?"material":p.surfaceType?"useOnly":"unspecified";
+            r.surfaceEvidence[basis]++;
             const key=p.surfaceType||p.surfaceClass||"unspecified";
             r.surfaceTypes[key]=(r.surfaceTypes[key]||0)+1;
           }
           if(p.generalized||p.estimatedCover)r.supplementary++;
-          if(p.boundaryTrimM2||p.tileTrimM2)r.boundaryTrims++;
+          if(p.boundaryTrimM2||p.tileTrimM2||p.groundTrim)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
@@ -482,7 +518,7 @@
           if(p.estimatedRoof)r.estimatedRoofs++;
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
-          if(p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
+          if(p.surfaceConflict||p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
           else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof||p.schematicWheel)r.estimated++;
           else if(p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;
@@ -493,7 +529,10 @@
       const osRows=scope?.buildingRecovery?.osOpenMapLocal;
       const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0)+(Number(o?.ImportantBuilding?.accepted)||0)+(Number(o?.Glasshouse?.accepted)||0),0):0;
       const partial=scope?.vectorCoverage?.failed?.length||0;
-      const summary=(osAdded?osAdded+" supplementary OS outlines. ":"")+
+      const hard=scope?.hardscape;
+      const summary=(hard?.unverifiedParcels?hard.unverifiedParcels+" parcels with no mapped surface material. ":"")+
+        (hard?.unresolved?hard.unresolved+" surface conflicts retained for review. ":"")+
+        (osAdded?osAdded+" supplementary OS outlines. ":"")+
         (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
         (scope?.satellite?scope.satellite.conflict+" conflicting satellite cells. ":"")+
         coverageNote(layers,state.siteRadiusM,state.siteClipShape);

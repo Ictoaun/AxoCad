@@ -58,6 +58,9 @@
         const shape=cadTransport([{...layer,primitives:items}],plate,widthScale)[layer.kind];
         for(const poly of shape){
           const members=items.filter(p=>{
+            // A deck polygon's edge midpoints can all lie on its union
+            // boundary. Require positive area, avoiding an adjacent span.
+            if(p.type==="poly")return polygonEngine.intersection([poly],[[p.points,...(p.holes||[])]]).length>0;
             const points=p.points||[[p.x1,p.y1],[p.x2,p.y2]];
             for(let i=1;i<points.length;i++){
               const a=points[i-1],b=points[i];

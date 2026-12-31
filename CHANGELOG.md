@@ -1,3 +1,25 @@
+# AxoCad v1.5.3.4 — Mapping, rendering and presentation refinement
+
+- Draw a joined foreground wall after buildings, foundations, shadows and route graphics. Share the real clipped plate boundary across guides, labels and the terrain. Cache perimeter samples and avoid empty depth masks.
+- Separate the paper colour from the interface. Added white, transparent and custom paper, optional fine edge lines, fixed paper positions, explicit label realignment and the historic parking fill for Hardscape. Keep saved custom colours and previous non-default theme backgrounds.
+- Keep DEM contours across presentation changes and verify equal CAD output on project restoration.
+- Expand supported paved surface tags and secondary parking types in direct and fallback queries. Reconcile overlapping ground footprints and contained parking polygons, report uncertain trims and keep unsupported zoning neutral. Paved pedestrian bridges keep their mapped grade.
+- Added live-source replay and analytical tests. See [measurements and limits](docs/PRESENTATION_1_5_3_4.md). This is a development build pending manual approval.
+
+## v1.5.3.3 — Geometry, surface and mapping refinement
+
+Merged after v1.5.3.2.
+
+- Closed foreground terrain rims after ground overlays. Used front-facing triangles, bounded depth sampling and a cached view mask for live folds. Kept analytical clipping for output.
+- Constrained estimated still-water heights to supported lake and pond interiors. Kept original grid observations, exclusions and conflicts.
+- Moved Paths above Roads, preserved complete master outlines and clipped observed green coverage against vector obstacles in a cancellable worker. Tree symbols no longer punch holes in estimated grass.
+- Resolved mapped open structures from parts and preserved courtyard walls and irregular perimeters. Added guarded schematic wheel fallback, independent road classification checks, verified OS glasshouse footprints and quality information.
+- Added failing-before regressions, UK extracts and [validation results](docs/PRESENTATION_1_5_3_4.md).
+
+## v1.5.3.2 — Hardscape and terrain reliability
+
+PR #24 combined the two paved-area categories into Hardscape, migrated style settings, improved transport network recovery, split surfaces on DEM faces and introduced ridge occlusion and graded abutments. The sidewall regression above covers a separate failure case.
+
 # AxoCad v1.5.3.1 — Mapping accuracy and geometry stability
 
 - Closed missing outer turns at mapped junctions, joined unambiguous vector tile splits, matched deck widths to styled approaches and removed the artificial bridge lift on unconstrained flat drawings. Preserved water beneath decks and added shared-end abutment faces for raised surfaces.

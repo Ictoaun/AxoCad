@@ -1,7 +1,21 @@
     // =========================================================================
     // 8. SCENE MANAGEMENT, SAMPLE SITE & LAYER STACK UI
     // =========================================================================
+    function syncPaper(){
+      for(const field of document.querySelectorAll("[data-paper]")){
+        const value=state[field.dataset.paper];
+        if(field.type==="checkbox")field.checked=value;
+        else field.value=value;
+      }
+      canvas.style.backgroundImage=state.backgroundMode==="transparent"?"conic-gradient(#edf0f3 25%,white 0 50%,#edf0f3 0 75%,white 0)":"none";
+      canvas.style.backgroundSize="18px 18px";
+      const toggle=(id,on)=>document.getElementById(id).style.display=on?"":"none";
+      toggle("paper-custom",state.backgroundMode==="custom");
+      toggle("paper-edge",state.rimOutline);
+      toggle("callout-order",!state.preserveCallouts);
+    }
     function syncControlsFromState() {
+      syncPaper();
       const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
       const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
       const setChk = (id, b) => { const el = document.getElementById(id); if (el) el.checked = Boolean(b); };
@@ -148,7 +162,7 @@
           surfaceClass:p.surfaceClass||l.kind,surfaceType:p.surfaceType||l.kind})));
         const merged={...chosen,name:"Hardscape",kind:"hardscape",primitives,desc:primitives.length+" Paved areas",
           visible:paved.some(l=>l.visible!==false),solidOnly:true,extrude:false};
-        if(!merged.customColor)Object.assign(merged,{color:"#8a96a5",fill:"#dfe4ec"});
+
         if(restore){
           merged.legacyStyles=paved.map(({primitives,...style})=>style);
           for(const map of [state.calloutOffsets,state.calloutPositions])if(map){
@@ -160,6 +174,8 @@
           if(layers[i]===paved[0])layers[i]=merged;else layers.splice(i,1);
         }
       }
+      for(const l of layers)if(l.kind==="hardscape"&&!l.customColor)
+        Object.assign(l,{color:"#a68d64",fill:"#e6d7b9"});
       // Normalise the old default order once. Custom stacks retain their
       // positions and a saved offset stays with its named layer.
       const path=layers.findIndex(l=>l.kind==="footpath"),road=layers.findIndex(l=>l.kind==="road");
@@ -179,6 +195,7 @@
       }
       if(activeFetchCtrl)cancelActiveFetch(true);
       if(meta.resetTerrain&&state.printSettings)state.printSettings.parts={};
+      if(!meta.restore)state.labelLayout=null;
       state.siteEvidence=meta.siteEvidence||null;
       state.layers = Array.isArray(newLayers) ? newLayers : [];
       state.docName = docName || "UNTITLED"; state.panX = Number.isFinite(meta.panX)?meta.panX:0; state.panY = Number.isFinite(meta.panY)?meta.panY:10;
@@ -236,7 +253,7 @@
       [...state.layers].reverse().forEach((layer, revIdx) => {
         const realIdx = state.layers.length - 1 - revIdx;
         const isArea = ["green", "hardscape", "plaza", "water", "parking", "beach"].includes(layer.kind);
-        const colorVal = (layer.color && /^#[0-9a-f]{6}$/i.test(layer.color)) ? layer.color : "#334155";
+        const colorVal = layer.kind==="hardscape"&&!layer.customColor?(THEMES[state.theme]||THEMES.vellum).defaultPlaza:(layer.color && /^#[0-9a-f]{6}$/i.test(layer.color)) ? layer.color : "#334155";
         const item = document.createElement("div"); item.className = "layer-item";
         item.innerHTML = `
           <div class="layer-head">
