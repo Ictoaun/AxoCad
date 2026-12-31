@@ -155,7 +155,7 @@ test('explicit surface evidence broadens paving and vegetation without zoning or
  assert.equal(b.totalH,12);assert.equal(b.roofShape,'gabled');assert.equal(b.estimatedHeight,false);
 });
 
-test('Repton Street • hold brownfield, remove duplicate bay and trim buildings only where mapped',()=>{
+test('Repton Street • hold brownfield, remove duplicate bay and keep mapped support beneath buildings',()=>{
  const c=app(),f=JSON.parse(readFileSync('tests/fixtures/leicester-repton.json','utf8'));
  const {layers,counts:{hardscapeAudit:a}}=c.parseOSMElements(f.elements,f.lat,f.lon,f.radius);
  const p=layers[4].primitives;
@@ -164,7 +164,7 @@ test('Repton Street • hold brownfield, remove duplicate bay and trim buildings
  assert.equal(brown.landuse,'brownfield');assert.ok(Math.abs(brown.parcelM2-41513)<5);
  assert.equal(a.overlapped,1);assert.equal(a.absorbed[0].ref,'way:389740168');
  assert.equal(a.unresolved,0);
- assert.ok(p.find(q=>q.sourceRef==='way:660989386').groundTrim);
+ assert.ok(!p.find(q=>q.sourceRef==='way:660989386').groundTrim);
  for(const q of p)assert.ok(!['way:155059768','way:155059769'].includes(q.sourceRef));
 });
 
@@ -191,7 +191,10 @@ test('courtyards, planted islands, water and raised upper floors have distinct g
   way(6,{leisure:'park'},-22,-22,44,44),way(7,{highway:'service',service:'parking_aisle'},-8,1,1,1)];
  const s=c.parseOSMElements(list,0,0,48),yard=s.layers[3].primitives[0];
  const area=p=>Math.abs(c.signedPolyArea(p.points))-(p.holes||[]).reduce((a,r)=>a+Math.abs(c.signedPolyArea(r)),0);
- assert.equal(yard.holes.length,3);assert.ok(Math.abs(area(yard)-1519)<.001);
+ assert.equal(yard.holes.length,2);assert.ok(Math.abs(area(yard)-1559)<.001);
+ const calc=c.hardscapeAreas([{kind:"hardscape",primitives:[yard]},s.layers[8]],1);
+ assert.ok(Math.abs(calc.exposedM2-1519)<.001);
+ assert.ok(Math.abs(calc.underBuildingsM2-40)<.001);
  assert.equal(s.counts.roads,1);
  assert.equal(s.counts.hardscapeAudit.parkTrims,1);
  assert.equal(s.counts.hardscapeAudit.unresolved,0);
@@ -210,4 +213,46 @@ test('paved pedestrian decks retain their mapped level over water',()=>{
  c.state.siteRadiusM=48;
  const decks=c.deckSurfaces([path],c.buildClipPolygon(48,'square'),()=>0,false);
  assert.equal(decks.length,1);assert.equal(decks[0].members.length,1);assert.equal(decks[0].z,4);
+});
+
+test('only a bounded area with both parking and interior aisle evidence qualifies',()=>{
+ const c=app(),node={type:'node',id:8,tags:{amenity:'parking',access:'private'},lat:0,lon:0};
+ const aisle=way(2,{highway:'service',service:'parking_aisle'},-4,-3,8,1);
+ aisle.geometry.length=2;
+ const area=way(1,{area:'yes',access:'private'},-8,-5,16,10);
+ const parse=(...es)=>c.parseOSMElements(es,0,0,48).counts.hardscapeAudit;
+ assert.equal(parse(node,aisle).unmatchedPoints,1);
+ assert.equal(parse(area,node).inferredFromPoints,0);
+ assert.equal(parse(area,node,aisle).inferredFromPoints,1);
+ assert.equal(parse(area,node,aisle,way(3,{area:'yes'},-20,-15,40,30)).inferredFromPoints,0);
+ assert.equal(parse({...area,tags:{area:'yes',landuse:'brownfield'}},node,aisle).inferredFromPoints,0);
+ assert.equal(parse(area,{...node,tags:{amenity:'parking',parking:'underground'}},aisle).inferredFromPoints,0);
+});
+
+test('independent paving rejects historical, invalid, elevated and repeated observations and respects openings',()=>{
+ const c=app();
+ assert.equal(c.pavingRequests(52.641709,-1.145496,500).length,0);
+ assert.equal(c.pavingRequests(52.009,4.346,300).length,3);
+ assert.equal(c.pavingRequests(40.7495,-73.927,390)[0].id,'nyc');
+ const ring=(...a)=>way(1,{},...a).geometry.map(p=>[p.lon,p.lat]);
+ const outer=ring(-10,-10,20,20),hole=ring(0,0,2,2);
+ const row=(extra={},coordinates=[outer,hole])=>({geometry:{type:'Polygon',coordinates},properties:{
+   status:'bestaand',relatieve_hoogteligging:0,lokaal_id:'1',functie:'parkeervlak',fysiek_voorkomen:'open verharding',...extra}});
+ const r=c.recoverPaving({lat:0,lon:0,radius:48,shape:'square',blockers:[
+ {type:'poly',points:[[-12,-10],[-8,-10],[-8,10],[-12,10]]}],
+ bundles:[{stats:{id:'bgt',collection:'parking'},features:[row(),row(),row({eind_registratie:'2021'}),
+  row({relatieve_hoogteligging:1}),row({lokaal_id:'2'},[outer.slice(1)])]}]});
+ const a=r.counts.reports[0];
+ assert.deepEqual([a.addedM2,a.accepted,a.duplicate,a.inactive,a.invalid,a.unsupported],[356,1,1,1,1,1]);
+ const p=r.layers[0].primitives[0];
+ assert.ok(p.estimatedBoundary);assert.equal(p.holes.length,1);assert.equal(p.sourceBoundary.length,2);
+});
+
+test('failed, partial and malformed supplemental responses stay distinguishable',async()=>{
+ const c=app();c.performance={now:()=>0};
+ let i=0;c.boundedPayload=async()=>{if(++i===1)throw Error('HTTP 503');
+ return i===2?{type:'FeatureCollection',features:[],links:[{rel:'next'}]}:{}};
+ const requests=await c.readPaving(52.009,4.346,300);
+ assert.match(requests[0].stats.error,/503/);assert.equal(requests[1].stats.partial,true);
+ assert.match(requests[2].stats.error,/Invalid/);
 });

@@ -597,6 +597,8 @@
 
     // Data adapters. Each request is bounded, abortable and never modifies the current scene.
     const SOURCE_CATALOG={
+      bgt:{name:"Kadaster · BGT via PDOK",license:"CC0 1.0",url:"https://api.pdok.nl/kadaster/bgt/ogc/v1",credit:"BGT · PDOK · CC0 1.0"},
+      nyc:{name:"NYC OTI Planimetric Parking Lot",license:"NYC Open Data terms",url:"https://data.cityofnewyork.us/d/7cgt-uhhz",credit:"NYC OTI · NYC Open Data · Parking Lot"},
       osgb:{name:"OS OpenMap Local",license:"Open Government Licence v3.0",url:"https://www.ordnancesurvey.co.uk/products/os-open-map-local",credit:"Contains OS data © Crown copyright and database right 2026"},
       ea:{name:"EA LiDAR DTM 2022",license:"Open Government Licence",url:"https://environment.data.gov.uk/dataset/13787b9a-26a4-4775-8523-806d13af58fc",credit:"© Environment Agency copyright and/or database right 2022. All rights reserved."},
       usgs:{name:"USGS 3DEP",license:"Public domain",url:"https://www.usgs.gov/3d-elevation-program",credit:"Elevation derived from USGS 3DEP, The National Map"},
@@ -1046,7 +1048,7 @@
       for(const l of result.layers){
         const key=FILTER_FOR_KIND[l.kind];if(!key)continue;
         result.counts[key]=l.primitives.length;l.visible=l.primitives.length>0;
-        const supplement=l.primitives.filter(p=>p.estimatedCover||p.generalized).length;
+        const supplement=l.primitives.filter(p=>p.estimatedCover||p.generalized||p.regionalSurface).length;
         l.desc=l.primitives.length+" "+({rail:"Railway tracks",building:"Buildings",road:"Road Network",footpath:"Paths / Cycleways",parking:"Car Parks",plaza:"Paved Areas",green:"Green Spaces",beach:"Beach / Sand Areas",water:"Water Features"}[l.kind])+(supplement?" · "+supplement+" supplementary":"");
       }
     }

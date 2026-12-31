@@ -350,6 +350,11 @@
       if(o.printDecks)for(const {poly} of bridgeProfiles(master.bridgeLayers,master.plate))obstacles.push({shape:[poly]});
       if(sockets.length)obstacles.push({shape:sockets});
       const split=fabBoundary([...terrain,...obstacles]);
+      // Intersect the source strokes with exposed stock, without engraving a
+      // new building-shaped ring around every concealed patch of pavement.
+      const housing=buildings.filter(p=>!(p.minH>0)&&!p.schematicWheel);
+      const pavedSplit=o.buildings!=="omit"&&housing.length&&["engrave","score"].includes(o.actions.hardscape)
+        ?fabBoundary([...terrain,...obstacles,...housing.map(p=>({shape:[cadFace(p)]}))]):split;
       const seats=parts.length||o.printedSeats?fabBoundary([...terrain,...obstacles.filter(p=>p.role!=="Building")]):split;
       const unique=uniqueStrokes();
       const floorOwner=fabBoundary([...stack,...inserts,...parts.filter(s=>!s.local)]);
@@ -382,7 +387,7 @@
           for(const r of rings){
             const ring=p.type==="poly"?repairSiteRing(r):r;
             for(let j=0;j<ring.length-(p.type==="poly"?0:1);j++){
-              unique(ring[j],ring[(j+1)%ring.length],(a,b)=>(seat?seats:split)(a,b,(s,u,v)=>
+              unique(ring[j],ring[(j+1)%ring.length],(a,b)=>(seat?seats:l.kind==="hardscape"?pavedSplit:split)(a,b,(s,u,v)=>
                 addMark(s,u,v,(building?o.buildings:isWater?o.treatment:op)==="score"?"Score":"Engrave",l.kind,seat?"seat":"surface")));
             }
           }

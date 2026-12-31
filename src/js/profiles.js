@@ -170,6 +170,29 @@
       return done;
     }
 
+    // Plan and CAD retain mapped support under a structure. Area accounting
+    // operates on unions so shared walls and overlapping parts count once.
+    function hardscapeAreas(layers,mps){
+      const faces=kind=>layers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>
+        p.type==="poly"&&!p.bridge&&!(p.minH>0)&&!p.schematicWheel&&!p.referenceOnly).map(cadFace));
+      const area=polys=>polys.reduce((s,poly)=>s+poly.reduce((a,r,i)=>a+(i?-1:1)*Math.abs(signedPolyArea(r)),0),0)*mps*mps;
+      const paving=layers.filter(l=>l.kind==="hardscape").flatMap(l=>l.primitives.filter(p=>p.type==="poly"&&!p.bridge));
+      const obstacles=k=>faces(k).map(([points,...holes])=>({type:"poly",points,holes}));
+      const trace={};
+      // Only nearby pairs enter a boolean. Arbitrary imported drawings
+      // can have overlapping parcels, unlike the partitioned regional feed.
+      const plain=paving.filter(p=>!p.regionalSurface);
+      reconcileGround([plain],[],48*mps,trace,"paving");
+      const open=plain.concat(paving.filter(p=>p.regionalSurface));
+      const measure=()=>area(open.map(cadFace));
+      const mappedM2=measure();
+      reconcileGround([open],obstacles("building"),48*mps,trace,"analysis");
+      const underBuildingsM2=Math.max(0,mappedM2-measure());
+      reconcileGround([open],["water","rail","footpath","road"].flatMap(obstacles),48*mps,trace,"analysis");
+      if(trace.unresolved)throw Error("Unresolved intersections in area calculation");
+      return {mappedM2,underBuildingsM2,exposedM2:measure()};
+    }
+
     function surfacePartition(master){
       const priority=['water','rail','footpath','road','hardscape','beach','green'];
       let available=[[master.plate]];

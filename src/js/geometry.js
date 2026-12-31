@@ -109,7 +109,7 @@
             const subject=polygon(p),diff=polygonEngine.difference([subject],nearby.map(b=>polygon(b.face)));
             // Only discard difference slivers below the importer's existing
             // 0.05 square metre floor, never a whole valid source polygon.
-            const remaining=diff.filter(q=>net(q)*m2>.05),parts=polygonParts(remaining);
+            const remaining=diff.filter(q=>net(q)*m2>(mode==="analysis"?0:.05)),parts=polygonParts(remaining);
             if(parts.length!==remaining.length)throw Error("Invalid surface difference");
             const loss=(net(subject)-remaining.reduce((v,q)=>v+net(q),0))*m2;
             if(loss< -1e-5)throw Error("Surface area grew");
@@ -127,7 +127,8 @@
             inc(mode==="paving"?"trimmed":mode==="park"?"parkTrims":"supplementTrims");
             const meta=mode==="supplement"?{surfaceConflict:true,estimatedBoundary:true,
               sourceIds:[...new Set([...(p.sourceIds||[]),...nearby.flatMap(b=>b.face.sourceIds||[])])]}:{};
-            for(const part of parts)next.push({...p,...part,...meta,groundTrim:true});
+            for(const part of parts)next.push({...p,...part,...meta,groundTrim:true,
+              ...(mode==="paving"?{sourceBoundary:p.sourceBoundary||subject}:{})});
           }catch{
             inc("unresolved");next.push({...p,surfaceConflict:true});
           }
