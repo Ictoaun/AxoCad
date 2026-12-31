@@ -71,3 +71,68 @@
       }
       return results;
     }
+
+    // Intersect only nearby ground polygons in slab coordinates. Retain
+    // original vertices when the extent is unchanged, including shared walls.
+    function reconcileGround(groups,masks,radius,audit,mode){
+      const polygon=p=>[p.points,...(p.holes||[])];
+      const net=rings=>rings.reduce((v,r,i)=>v+(i?-1:1)*Math.abs(signedPolyArea(r)),0);
+      const m2=(radius/48)**2;
+      const use=p=>p.type==="poly"&&!p.bridge&&!p.canopy&&!p.treeCrown;
+      function entry(face,rank=-1){
+        let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+        for(const [x,y] of face.points){
+          minX=Math.min(x,minX);minY=Math.min(y,minY);maxX=Math.max(x,maxX);maxY=Math.max(y,maxY);
+        }
+        return {minX,minY,maxX,maxY,rank,face};
+      }
+      const blockers=masks.filter(use).map(p=>entry(p)),prior=new Map();
+      if(mode==="paving"){
+        // Prefer a specific parking polygon to a parent yard, then the
+        // outer lot to contained spaces. Never bridge disjoint components.
+        for(const group of groups)for(const p of group.slice().sort((a,b)=>net(polygon(b))-net(polygon(a)))){
+          if(use(p)){prior.set(p,blockers.length);blockers.push(entry(p,blockers.length));}
+        }
+      }
+      if(!blockers.length)return;
+      const index=makeSiteIndex(blockers);
+      const inc=k=>audit[k]=(audit[k]||0)+1;
+      for(const group of groups){
+        const next=[];
+        for(const p of group){
+          if(!use(p)){next.push(p);continue;}
+          const rank=prior.get(p)??Infinity,{minX,minY,maxX,maxY}=blockers[rank]||entry(p);
+          const nearby=(index?.query(minX,minY,maxX,maxY)??blockers)
+            .filter(b=>b.rank<rank&&b.minX<maxX&&b.minY<maxY&&b.maxX>minX&&b.maxY>minY);
+          if(!nearby.length){next.push(p);continue;}
+          try{
+            const subject=polygon(p),diff=polygonEngine.difference([subject],nearby.map(b=>polygon(b.face)));
+            // Only discard difference slivers below the importer's existing
+            // 0.05 square metre floor, never a whole valid source polygon.
+            const remaining=diff.filter(q=>net(q)*m2>.05),parts=polygonParts(remaining);
+            if(parts.length!==remaining.length)throw Error("Invalid surface difference");
+            const loss=(net(subject)-remaining.reduce((v,q)=>v+net(q),0))*m2;
+            if(loss< -1e-5)throw Error("Surface area grew");
+            if(loss<1e-7){next.push(p);continue;}
+            // A coarse building is insufficient evidence to discard a
+            // complete detailed parcel. Preserve and flag such conflicts.
+            if(!parts.length&&mode==="supplement")throw Error("Conflicting footprint");
+            if(!parts.length){
+              if(mode==="paving"&&p.sourceRef){
+                audit.absorbed??=[];
+                if(audit.absorbed.length<300)audit.absorbed.push({ref:p.sourceRef,type:p.surfaceType});
+              }
+              inc(mode==="paving"?"overlapped":"coveredGreen");continue;
+            }
+            inc(mode==="paving"?"trimmed":mode==="park"?"parkTrims":"supplementTrims");
+            const meta=mode==="supplement"?{surfaceConflict:true,estimatedBoundary:true,
+              sourceIds:[...new Set([...(p.sourceIds||[]),...nearby.flatMap(b=>b.face.sourceIds||[])])]}:{};
+            for(const part of parts)next.push({...p,...part,...meta,groundTrim:true});
+          }catch{
+            inc("unresolved");next.push({...p,surfaceConflict:true});
+          }
+        }
+        group.length=0;
+        for(const p of next)group.push(p);
+      }
+    }

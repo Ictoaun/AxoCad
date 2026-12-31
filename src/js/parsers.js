@@ -470,6 +470,21 @@
       const clipPoly = buildClipPolygon(radiusM, shape);
       const vegetationLines=[], crowns=[], bankFragments=[],rails=[],trackKeys=new Map();
       let excludedRails=0;
+      const hardscapeAudit={unverifiedParcels:0,examples:[],openBoundaries:0,invalid:0,
+        clippedCandidates:0,trimmed:0,overlapped:0,unresolved:0,excludedLevels:0};
+      const groundGreen=new Set();
+      function recordUnverified(t,ring){
+        if(!/^(brownfield|industrial|commercial|retail|depot|yard)$/.test(t.landuse)||t.surface||t["surface:material"])return;
+        const area=clipPolygonToConvex(ring.map(q=>toMeters(...q)),clipPoly);
+        if(area.length<3||!isSimpleRing(area))return;
+        const parcelM2=Math.round(Math.abs(signedPolyArea(area)));
+        if(!parcelM2)return;
+        hardscapeAudit.unverifiedParcels++;
+        // Gross land-use area only. Nested features can still have evidence.
+        hardscapeAudit.examples.push({sourceRef,landuse:t.landuse,parcelM2});
+        hardscapeAudit.examples.sort((a,b)=>b.parcelM2-a.parcelM2);
+        hardscapeAudit.examples.length=Math.min(10,hardscapeAudit.examples.length);
+      }
       // OSM layer is an ordering hint, never a height. Gauge is the distance
       // between running rails, not the envelope occupied by a track.
       function transportInfo(t){
@@ -534,7 +549,10 @@
         if(llPts.length<3)return;
         const clean=raw=>{const ring=repairSiteRing(raw);if(ring.length>=3&&ring.length<raw.length)repairedAreas++;return ring;};
         const outer=ensureCCW(clean(llPts.map(p=>toMeters(p[0],p[1]))));
-        if(!isSimpleRing(outer)){rejectedAreas++;return;}
+        if(!isSimpleRing(outer)){
+          if(tgt===parking||tgt===plazas)hardscapeAudit.invalid++;
+          rejectedAreas++;return;
+        }
         const sourceHoles=(innerRingsLL||[]).map(r=>clean(r.map(p=>toMeters(p[0],p[1])))).filter(r=>isSimpleRing(r)&&pointInPoly(...r[0],outer));
         const clipped=clipPolygonToConvex(outer,clipPoly);
         if(clipped.length<3)return;
@@ -642,6 +660,9 @@
           recordTrack();
           if(!t.highway||track.railStatus==="active"&&track.railway!=="tram")return;
         }
+        if((t.amenity||t.parking||t.landuse)&&matchesCover(t,"parking")&&
+           (/^(underground|rooftop|indoor)$/.test(t.location)||t.indoor==="yes"||/^(multi-storey|underground|rooftop)$/.test(t.parking)))
+          hardscapeAudit.excludedLevels++;
         // Underground pedestrian routes are not surface cutouts either.
         if((t.highway||t["area:highway"]||t.footway||t.cycleway)&&!t.building&&!t["building:part"]&&
           ((t.tunnel&&t.tunnel!=="no")||t.location==="underground"||t.indoor==="yes")){
@@ -663,13 +684,21 @@
         const isBldg = Boolean(t.building||specialType(t)) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
-        const hardSurface={surfaceType:t.amenity||t.place||t.landuse||t.landcover||t.highway||t["area:highway"]||t.surface,
-          surfaceMaterial:t.surface||t["surface:material"]};
+        const hardSurface={surfaceType:t.amenity||t.place||t.industrial||t.man_made||t.landuse||t.landcover||t["area:highway"]||t.highway||t.parking||t.surface,
+          surfaceMaterial:t.surface||t["surface:material"]||(/^(asphalt|paved|paving_stones|concrete)$/.test(t.landcover)?t.landcover:undefined),
+          ...(isParking&&/^(grass|grassland|sand|earth|dirt|mud|unpaved)$/.test(t.surface)?{surfaceConflict:true}:{}),
+          ...(t.access?{access:t.access}:{}),...(t.bridge&&t.bridge!=="no"?{bridge:true}:{})};
+        if(isGreen&&sourceRef&&(/^(grass|meadow|forest)$/.test(t.landuse)||t.landcover||t.natural||t.surface==="grass"))
+          groundGreen.add(sourceRef);
         if (el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2) {
           if(el.geometry.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat)||Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
           const pts = el.geometry.map(g => [g.lon, g.lat]);
           const closed = pts.length >= 4 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-6 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-6;
           const ring = closed ? pts.slice(0, -1) : pts;
+          if((f.parking||f.plazas)&&!isBldg&&!isPart&&!highwayClass){
+            if(closed&&!isPlaza&&!isParking&&!isGreen&&!isWaterA)recordUnverified(t,ring);
+            if(!closed&&(isPlaza||isParking))hardscapeAudit.openBoundaries++;
+          }
           const row=t.natural==="tree_row" || t.barrier==="hedge" || t.natural==="hedge" || t.landcover==="tree_row" || t.landcover==="hedgerow";
           if(f.green && row && !highwayClass && !isBldg && !isPart && !isParking && !(closed && (isGreen || isPlaza) && (t.area==="yes"||!t.barrier&&t.landcover!=="hedgerow"))){
             addPolyline(pts,vegetationLines,canopyDiameter(t));return;
@@ -843,6 +872,18 @@
       });
       buildingPartsRaw.forEach(pushB);
 
+      // Resolve only physical ground conflicts. Broad park envelopes,
+      // overhanging storeys and tree crowns are not ground exclusion masks.
+      hardscapeAudit.clippedCandidates=parking.length+plazas.length;
+      if(hardscapeAudit.clippedCandidates){
+        const masks=buildings.filter(p=>!(p.minH>0)&&!p.schematicWheel)
+          .concat(water,beaches,roadAreas,footpathAreas,green.filter(p=>groundGreen.has(p.sourceRef)&&!p.canopy));
+        reconcileGround([parking,plazas],masks,radiusM,hardscapeAudit,"paving");
+        // Park boundaries include parking and footways. Keep the park's
+        // actual outer extent but don't classify its mapped car park as grass.
+        reconcileGround([green],parking.concat(plazas),radiusM,hardscapeAudit,"park");
+      }
+
       const makeCategory = (name, kind, desc, color, fill, primitives, extra = {}) => ({
         name, kind, desc: `${primitives.length} ${desc}`, color, fill,
         visible: primitives.length > 0, opacity: 1, extrude: kind === "building", solidOnly: !["building", "rail", "road", "footpath"].includes(kind),
@@ -864,7 +905,7 @@
         makeCategory("Buildings", "building", "Buildings", "#0f172a", "#ffffff", buildings)
       ];
       for(const l of layers)for(const p of l.primitives){p.sourceIds=["osm"];if(!p.source)p.source="OpenStreetMap";}
-      return { layers, counts: { retrieved:elements.length,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
+      return { layers, counts: { retrieved:elements.length,hardscapeAudit,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
     }
 
     function parseDXF(text, filename) {

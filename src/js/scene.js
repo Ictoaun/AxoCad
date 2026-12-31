@@ -7,6 +7,8 @@
         if(field.type==="checkbox")field.checked=value;
         else field.value=value;
       }
+      canvas.style.backgroundImage=state.backgroundMode==="transparent"?"conic-gradient(#edf0f3 25%,white 0 50%,#edf0f3 0 75%,white 0)":"none";
+      canvas.style.backgroundSize="18px 18px";
       const toggle=(id,on)=>document.getElementById(id).style.display=on?"":"none";
       toggle("paper-custom",state.backgroundMode==="custom");
       toggle("paper-edge",state.rimOutline);

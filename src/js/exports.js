@@ -827,7 +827,7 @@
     }
     function vectorFeatureTags(layer,feature){
       const p=feature.properties||{},c=String(p.class||"").toLowerCase(),sub=String(p.subclass||"").toLowerCase();
-      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||p.location==="underground")return null;
+      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||/^(underground|indoor|rooftop)$/.test(p.location)||p.indoor==="yes")return null;
       if(layer==="building"&&feature.type===3){
         // The footprint is generalized by the vector service. Height may also be a renderer estimate.
         return {building:"yes",...(Number(p.render_height)>0?{height:String(p.render_height)}:{}),...(Number(p.render_min_height)>0?{min_height:String(p.render_min_height)}:{})};
@@ -836,11 +836,11 @@
       if(layer==="waterway"&&feature.type===2&&!p.intermittent&&channelTest.test(c))return {waterway:c};
       if(feature.type===3&&["landcover","landuse","transportation","park"].includes(layer)){
         const matches=re=>re.test(c)||re.test(sub);
-        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)){
+        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking|parking_bay|bicycle_parking|motorcycle_parking|parking_area|loading_bay)$/)){
           if([p.parking,p.location,sub].some(s=>/^(underground|multi-storey|rooftop|indoor)$/.test(s)))return null;
           return {amenity:"parking",area:"yes"};
         }
-        if(matches(/^(square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape|hard_standing|pedestrian_area|public_square|pavement|concrete:plates|cobblestone)$/)||
+        if(matches(/^(paved_yard|paved_courtyard|paved_plaza|service_yard|loading_area|square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape|hard_standing|pedestrian_area|public_square|pavement|concrete:plates|cobblestone)$/)||
           (layer!=="transportation"&&/^(asphalt|paved|concrete|paving_stones|sett|cobblestone)$/.test(p.surface)))
           return {landuse:"plaza",area:"yes"};
         if(layer==="transportation"&&sub==="platform")return {railway:"platform",area:"yes"};

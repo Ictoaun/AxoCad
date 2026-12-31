@@ -3,7 +3,7 @@
     // as structured messages, including downloaded tags and coordinates.
     function siteWorkerCode(){
       const shared=[
-        polygonParts,clipFaces,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
+        polygonParts,clipFaces,reconcileGround,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
         classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
         getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
         clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,

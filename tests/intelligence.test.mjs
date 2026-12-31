@@ -153,3 +153,45 @@ test('explicit surface evidence broadens paving and vegetation without zoning or
  const b=c.getBuildingMetrics({'building:height':'12','building:roof:shape':'gable','roof:height':'3'},8);
  assert.equal(b.totalH,12);assert.equal(b.roofShape,'gabled');assert.equal(b.estimatedHeight,false);
 });
+
+test('Repton Street • hold brownfield, remove duplicate bay and trim buildings only where mapped',()=>{
+ const c=app(),f=JSON.parse(readFileSync('tests/fixtures/leicester-repton.json','utf8'));
+ const {layers,counts:{hardscapeAudit:a}}=c.parseOSMElements(f.elements,f.lat,f.lon,f.radius);
+ const p=layers[4].primitives;
+ assert.equal(p.length,4);
+ const brown=a.examples.find(q=>q.sourceRef==='way:155059768');
+ assert.equal(brown.landuse,'brownfield');assert.ok(Math.abs(brown.parcelM2-41513)<5);
+ assert.equal(a.overlapped,1);assert.equal(a.absorbed[0].ref,'way:389740168');
+ assert.equal(a.unresolved,0);
+ assert.ok(p.find(q=>q.sourceRef==='way:660989386').groundTrim);
+ for(const q of p)assert.ok(!['way:155059768','way:155059769'].includes(q.sourceRef));
+});
+
+test('hardscape • retrieval and secondary vocabulary agree without guessing from zoning or line surfaces',()=>{
+ const c=app(),f={parking:true,plazas:true};
+ for(const q of [c.buildOverpassQuery(1,2,500,f),c.buildOverpassQuery(1,2,500,f,true),c.compactSiteQuery(1,2,500)])
+   for(const token of ['surface:material','industrial','parking','man_made'])assert.ok(q.includes(token),token);
+ for(const t of [{landuse:'service_yard'},{industrial:'hardstanding'},{man_made:'paved_yard'},
+   {landuse:'industrial',surface:'concrete;asphalt'},{barrier:'fence',landuse:'commercial',surface:'paved'}])
+   assert.equal(c.classifySite(t).isPlaza,true);
+ for(const tags of [{amenity:'bicycle_parking'},{'area:highway':'parking_bay'},{highway:'service',area:'yes',parking:'surface'}])
+   assert.equal(c.classifySite(tags).isParking,true);
+ for(const t of [{landuse:'industrial'},{landuse:'brownfield'},{landuse:'commercial'},
+   {surface:'asphalt;grass'},{highway:'service',service:'parking_aisle',parking:'surface'},
+   {location:'underground',amenity:'parking'},{highway:'footway',surface:'concrete'}]){
+   const v=c.classifySite(t);assert.ok(!v.isParking&&!v.isPlaza);
+ }
+});
+test('courtyards, planted islands, water and raised upper floors have distinct ground ownership',()=>{
+ const c=app();
+ const list=[way(1,{landuse:'paved_yard'},-20,-20,40,40),way(2,{building:'house'},-10,-10,5,8),
+  way(3,{landuse:'grass'},2,3,4,4),way(4,{natural:'water'},10,-10,5,5),
+  way(5,{building:'yes',min_height:'4',height:'8'},-9,7,3,3),
+  way(6,{leisure:'park'},-22,-22,44,44),way(7,{highway:'service',service:'parking_aisle'},-8,1,1,1)];
+ const s=c.parseOSMElements(list,0,0,48),yard=s.layers[3].primitives[0];
+ const area=p=>Math.abs(c.signedPolyArea(p.points))-(p.holes||[]).reduce((a,r)=>a+Math.abs(c.signedPolyArea(r)),0);
+ assert.equal(yard.holes.length,3);assert.ok(Math.abs(area(yard)-1519)<.001);
+ assert.equal(s.counts.roads,1);
+ assert.equal(s.counts.hardscapeAudit.parkTrims,1);
+ assert.equal(s.counts.hardscapeAudit.unresolved,0);
+});

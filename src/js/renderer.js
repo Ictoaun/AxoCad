@@ -559,7 +559,11 @@
           }
         }
       };
-      const PLATE = 50, corners = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      // Use the actual clip polygon for plate fills, guides and leaders.
+      // Four cardinal guides are enough for round drawings.
+      const corners=cadSitePlate();
+      const edgeInk=/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:paperDefaults.rimColor;
+      const edgeWidth=clamp(state.rimWeight,.15,2);
       const lw = state.lineweight, layerAnchors = [];
 
       // Prepare analysis data lazily when needed
@@ -705,7 +709,7 @@
       // 2. Corner Explode Guides
       if (!draped && state.showGuides && state.explosion > 0 && visibleLayers.length > 1) {
         const zMax = stackBase+(visibleLayers.length - 1) * state.explosion * 0.8;
-        corners.forEach(([x, y]) => drawLine(toScreen(x, y, stackBase), toScreen(x, y, zMax), theme.guideColor, 0.8, [3, 3]));
+        corners.filter((_,i)=>i%(corners.length/4)===0).forEach(([x, y]) => drawLine(toScreen(x, y, stackBase), toScreen(x, y, zMax), theme.guideColor, 0.8, [3, 3]));
       }
 
       // Helper for Instant Cast Shadows
@@ -792,19 +796,19 @@
               svgCollector.push(`</g>`);
             }
             // Keep the plate edge legible while its fill stays translucent.
-            drawPolyPath(platePts, null, state.rimOutline&&/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:theme.plateStroke, state.rimOutline?clamp(state.rimWeight,.15,2):0.75 * lw);
+            drawPolyPath(platePts, null, state.rimOutline?edgeInk:theme.plateStroke,state.rimOutline?edgeWidth:.75*lw);
           } else {
             if (plateAlpha > 0) {
               targetCtx.save(); targetCtx.globalAlpha *= plateAlpha;
               drawPolyPath(platePts, theme.plateFill, null, 0);
               targetCtx.restore();
             }
-            drawPolyPath(platePts, null, state.rimOutline&&/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:theme.plateStroke, state.rimOutline?clamp(state.rimWeight,.15,2):0.75 * lw);
+            drawPolyPath(platePts, null, state.rimOutline?edgeInk:theme.plateStroke,state.rimOutline?edgeWidth:.75*lw);
           }
         }
 
         if (state.explosion > 0 || state.calloutSide !== "none") {
-          // Bind each leader to one of the four corners of this exact layer plate.
+          // Bind to a real plate corner or the projected rim of a round site.
           // This avoids feature-centroid anchors and arbitrary points along an edge.
           layerAnchors.push({
             layer, idx: state.layers.indexOf(sourceLayer.get(layer)||layer)+1,
@@ -951,14 +955,12 @@
       // Draw after *all* physical passes (including foundation strokes,
       // rail symbols and shadows), before annotations. Never outline the
       // internal wall divisions or let far edges show through a ridge.
-      const edgeInk=/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:paperDefaults.rimColor;
-      const edgeWidth=clamp(state.rimWeight,.15,2);
       for(const {top,bottom} of rim){
         const face=top.concat(bottom.reverse());
         if(state.solidRim)drawPolyPath(face,theme.skirtColor,null,0);
         if(state.rimOutline)drawPolyPath(face,null,edgeInk,edgeWidth);
       }
-      if(state.rimOutline && (flatPlate||raised&&state.pitch===90&&state.projection!=="persp"))drawPolyPath(cadSitePlate().map(q=>toScreen(...q,0)),null,edgeInk,edgeWidth);
+      if(state.rimOutline && raised && state.pitch===90 && state.projection!=="persp")drawPolyPath(cadSitePlate().map(q=>toScreen(...q,0)),null,edgeInk,edgeWidth);
       // 4. Interactive Section Line A–A' Overlay on 3D Scene
       if (state.showSection) {
         const angRad = (state.sectionAngle * Math.PI) / 180;
@@ -1162,6 +1164,8 @@
         if (state.calloutSide === "right") marginX = clamp(Math.max(...rows.map(r=>r.sortEdge.x))+edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         else if (state.calloutSide === "left") marginX = clamp(Math.min(...rows.map(r=>r.sortEdge.x))-boxW-edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         else marginX = clamp(edgeInset + (W - boxW - 2 * edgeInset) * (clamp(Number(state.calloutX ?? 80), 0, 100) / 100), edgeInset, Math.max(edgeInset, W - boxW - edgeInset));
+        if(locked && state.calloutSide==="right")marginX=Math.max(marginX,Math.min(W-boxW-edgeInset,W-calloutReserve+6));
+        if(locked && state.calloutSide==="left")marginX=Math.min(marginX,Math.max(edgeInset,calloutReserve-boxW-6));
         if (state.calloutSide === "float") topStart = clamp(56 + (H - totalH - 112) * (clamp(Number(state.calloutY ?? 45), 0, 100) / 100), 56, Math.max(56, H - totalH - 56));
         else if (state.calloutAlign === "top") topStart = Math.max(56, edgeInset + 40);
         else if (state.calloutAlign === "bottom") topStart = Math.max(56, H - totalH - edgeInset - 40);

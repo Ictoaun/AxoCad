@@ -1190,9 +1190,9 @@
           <div class="card">
             <div class="card-title">Drawing &amp; edges</div>
             <div class="grid-2">
-              <label class="col">Background
-                <select data-paper="backgroundMode"><option value="white">White</option><option value="transparent">Transparent</option><option value="custom">Custom</option></select>
-              </label>
+              <div class="col"><label for="paper-mode">Background</label>
+                <select id="paper-mode" data-paper="backgroundMode"><option value="white">White</option><option value="transparent">Transparent</option><option value="custom">Custom</option></select>
+              </div>
               <label id="paper-custom" class="col">Paper colour<input type="color" data-paper="backgroundColor" /></label>
             </div>
             <label class="chk-row"><input type="checkbox" data-paper="solidRim" checked /><span>Solid perimeter</span></label>
@@ -2816,6 +2816,71 @@ const earTriangles=earTrianglesFactory();
         }catch{/* Leave original mapped geometry intact on ambiguous input. */}
       }
       return results;
+    }
+
+    // Intersect only nearby ground polygons in slab coordinates. Retain
+    // original vertices when the extent is unchanged, including shared walls.
+    function reconcileGround(groups,masks,radius,audit,mode){
+      const polygon=p=>[p.points,...(p.holes||[])];
+      const net=rings=>rings.reduce((v,r,i)=>v+(i?-1:1)*Math.abs(signedPolyArea(r)),0);
+      const m2=(radius/48)**2;
+      const use=p=>p.type==="poly"&&!p.bridge&&!p.canopy&&!p.treeCrown;
+      function entry(face,rank=-1){
+        let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+        for(const [x,y] of face.points){
+          minX=Math.min(x,minX);minY=Math.min(y,minY);maxX=Math.max(x,maxX);maxY=Math.max(y,maxY);
+        }
+        return {minX,minY,maxX,maxY,rank,face};
+      }
+      const blockers=masks.filter(use).map(p=>entry(p)),prior=new Map();
+      if(mode==="paving"){
+        // Prefer a specific parking polygon to a parent yard, then the
+        // outer lot to contained spaces. Never bridge disjoint components.
+        for(const group of groups)for(const p of group.slice().sort((a,b)=>net(polygon(b))-net(polygon(a)))){
+          if(use(p)){prior.set(p,blockers.length);blockers.push(entry(p,blockers.length));}
+        }
+      }
+      if(!blockers.length)return;
+      const index=makeSiteIndex(blockers);
+      const inc=k=>audit[k]=(audit[k]||0)+1;
+      for(const group of groups){
+        const next=[];
+        for(const p of group){
+          if(!use(p)){next.push(p);continue;}
+          const rank=prior.get(p)??Infinity,{minX,minY,maxX,maxY}=blockers[rank]||entry(p);
+          const nearby=(index?.query(minX,minY,maxX,maxY)??blockers)
+            .filter(b=>b.rank<rank&&b.minX<maxX&&b.minY<maxY&&b.maxX>minX&&b.maxY>minY);
+          if(!nearby.length){next.push(p);continue;}
+          try{
+            const subject=polygon(p),diff=polygonEngine.difference([subject],nearby.map(b=>polygon(b.face)));
+            // Only discard difference slivers below the importer's existing
+            // 0.05 square metre floor, never a whole valid source polygon.
+            const remaining=diff.filter(q=>net(q)*m2>.05),parts=polygonParts(remaining);
+            if(parts.length!==remaining.length)throw Error("Invalid surface difference");
+            const loss=(net(subject)-remaining.reduce((v,q)=>v+net(q),0))*m2;
+            if(loss< -1e-5)throw Error("Surface area grew");
+            if(loss<1e-7){next.push(p);continue;}
+            // A coarse building is insufficient evidence to discard a
+            // complete detailed parcel. Preserve and flag such conflicts.
+            if(!parts.length&&mode==="supplement")throw Error("Conflicting footprint");
+            if(!parts.length){
+              if(mode==="paving"&&p.sourceRef){
+                audit.absorbed??=[];
+                if(audit.absorbed.length<300)audit.absorbed.push({ref:p.sourceRef,type:p.surfaceType});
+              }
+              inc(mode==="paving"?"overlapped":"coveredGreen");continue;
+            }
+            inc(mode==="paving"?"trimmed":mode==="park"?"parkTrims":"supplementTrims");
+            const meta=mode==="supplement"?{surfaceConflict:true,estimatedBoundary:true,
+              sourceIds:[...new Set([...(p.sourceIds||[]),...nearby.flatMap(b=>b.face.sourceIds||[])])]}:{};
+            for(const part of parts)next.push({...p,...part,...meta,groundTrim:true});
+          }catch{
+            inc("unresolved");next.push({...p,surfaceConflict:true});
+          }
+        }
+        group.length=0;
+        for(const p of next)group.push(p);
+      }
     }
     // =========================================================================
     // 2. NOAA SOLAR GEOMETRY & CLEAR-SKY IRRADIANCE
@@ -5466,21 +5531,25 @@ const earTriangles=earTrianglesFactory();
         const l=Math.floor((x-2)*dpr),r=Math.ceil((u+2)*dpr);
         const start=Math.floor((y-2)*dpr),stop=Math.ceil((v+2)*dpr);
         if(r<=a||l>=a+w||stop<=b||start>=b+h)return null;
-        const spans=new Path2D();
-        let any=false;
+        let spans=null,covered=0;
         for(let j=Math.max(start,b);j<Math.min(stop,b+h);j++){
           const ordinate=(j+.5)/dpr;
           let from=-1;
-          const run=end=>spans.rect(from/dpr,j/dpr,(end-from)/dpr,1/dpr);
+          const run=end=>{
+            spans??=new Path2D();
+            covered+=end-from;
+            spans.rect(from/dpr,j/dpr,(end-from)/dpr,1/dpr);
+          };
           for(let k=Math.max(l,a);k<Math.min(r,a+w);k++){
             const z=table[(j-b)*w+k-a];
             if(z!==-Infinity&&z>surface({x:(k+.5)/dpr,y:ordinate})+1e-8){
-              any=true;if(from<0)from=k;
+              if(from<0)from=k;
             }else if(from>=0){run(k);from=-1;}
           }
           if(from>=0)run(Math.min(r,a+w));
         }
-        if(!any)return null;
+        if(!spans)return null;
+        if(covered===(r-l)*(stop-start))return [];
         spans.rect(l/dpr,start/dpr,(r-l)/dpr,(stop-start)/dpr);
         return spans;
       };
@@ -6127,7 +6196,11 @@ const earTriangles=earTrianglesFactory();
           }
         }
       };
-      const PLATE = 50, corners = [[-PLATE, -PLATE], [PLATE, -PLATE], [PLATE, PLATE], [-PLATE, PLATE]];
+      // Use the actual clip polygon for plate fills, guides and leaders.
+      // Four cardinal guides are enough for round drawings.
+      const corners=cadSitePlate();
+      const edgeInk=/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:paperDefaults.rimColor;
+      const edgeWidth=clamp(state.rimWeight,.15,2);
       const lw = state.lineweight, layerAnchors = [];
 
       // Prepare analysis data lazily when needed
@@ -6273,7 +6346,7 @@ const earTriangles=earTrianglesFactory();
       // 2. Corner Explode Guides
       if (!draped && state.showGuides && state.explosion > 0 && visibleLayers.length > 1) {
         const zMax = stackBase+(visibleLayers.length - 1) * state.explosion * 0.8;
-        corners.forEach(([x, y]) => drawLine(toScreen(x, y, stackBase), toScreen(x, y, zMax), theme.guideColor, 0.8, [3, 3]));
+        corners.filter((_,i)=>i%(corners.length/4)===0).forEach(([x, y]) => drawLine(toScreen(x, y, stackBase), toScreen(x, y, zMax), theme.guideColor, 0.8, [3, 3]));
       }
 
       // Helper for Instant Cast Shadows
@@ -6360,19 +6433,19 @@ const earTriangles=earTrianglesFactory();
               svgCollector.push(`</g>`);
             }
             // Keep the plate edge legible while its fill stays translucent.
-            drawPolyPath(platePts, null, state.rimOutline&&/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:theme.plateStroke, state.rimOutline?clamp(state.rimWeight,.15,2):0.75 * lw);
+            drawPolyPath(platePts, null, state.rimOutline?edgeInk:theme.plateStroke,state.rimOutline?edgeWidth:.75*lw);
           } else {
             if (plateAlpha > 0) {
               targetCtx.save(); targetCtx.globalAlpha *= plateAlpha;
               drawPolyPath(platePts, theme.plateFill, null, 0);
               targetCtx.restore();
             }
-            drawPolyPath(platePts, null, state.rimOutline&&/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:theme.plateStroke, state.rimOutline?clamp(state.rimWeight,.15,2):0.75 * lw);
+            drawPolyPath(platePts, null, state.rimOutline?edgeInk:theme.plateStroke,state.rimOutline?edgeWidth:.75*lw);
           }
         }
 
         if (state.explosion > 0 || state.calloutSide !== "none") {
-          // Bind each leader to one of the four corners of this exact layer plate.
+          // Bind to a real plate corner or the projected rim of a round site.
           // This avoids feature-centroid anchors and arbitrary points along an edge.
           layerAnchors.push({
             layer, idx: state.layers.indexOf(sourceLayer.get(layer)||layer)+1,
@@ -6519,14 +6592,12 @@ const earTriangles=earTrianglesFactory();
       // Draw after *all* physical passes (including foundation strokes,
       // rail symbols and shadows), before annotations. Never outline the
       // internal wall divisions or let far edges show through a ridge.
-      const edgeInk=/^#[0-9a-f]{6}$/i.test(state.rimColor)?state.rimColor:paperDefaults.rimColor;
-      const edgeWidth=clamp(state.rimWeight,.15,2);
       for(const {top,bottom} of rim){
         const face=top.concat(bottom.reverse());
         if(state.solidRim)drawPolyPath(face,theme.skirtColor,null,0);
         if(state.rimOutline)drawPolyPath(face,null,edgeInk,edgeWidth);
       }
-      if(state.rimOutline && (flatPlate||raised&&state.pitch===90&&state.projection!=="persp"))drawPolyPath(cadSitePlate().map(q=>toScreen(...q,0)),null,edgeInk,edgeWidth);
+      if(state.rimOutline && raised && state.pitch===90 && state.projection!=="persp")drawPolyPath(cadSitePlate().map(q=>toScreen(...q,0)),null,edgeInk,edgeWidth);
       // 4. Interactive Section Line A–A' Overlay on 3D Scene
       if (state.showSection) {
         const angRad = (state.sectionAngle * Math.PI) / 180;
@@ -6730,6 +6801,8 @@ const earTriangles=earTrianglesFactory();
         if (state.calloutSide === "right") marginX = clamp(Math.max(...rows.map(r=>r.sortEdge.x))+edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         else if (state.calloutSide === "left") marginX = clamp(Math.min(...rows.map(r=>r.sortEdge.x))-boxW-edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         else marginX = clamp(edgeInset + (W - boxW - 2 * edgeInset) * (clamp(Number(state.calloutX ?? 80), 0, 100) / 100), edgeInset, Math.max(edgeInset, W - boxW - edgeInset));
+        if(locked && state.calloutSide==="right")marginX=Math.max(marginX,Math.min(W-boxW-edgeInset,W-calloutReserve+6));
+        if(locked && state.calloutSide==="left")marginX=Math.min(marginX,Math.max(edgeInset,calloutReserve-boxW-6));
         if (state.calloutSide === "float") topStart = clamp(56 + (H - totalH - 112) * (clamp(Number(state.calloutY ?? 45), 0, 100) / 100), 56, Math.max(56, H - totalH - 56));
         else if (state.calloutAlign === "top") topStart = Math.max(56, edgeInset + 40);
         else if (state.calloutAlign === "bottom") topStart = Math.max(56, H - totalH - edgeInset - 40);
@@ -11836,7 +11909,7 @@ const earTriangles=earTrianglesFactory();
     }
     function vectorFeatureTags(layer,feature){
       const p=feature.properties||{},c=String(p.class||"").toLowerCase(),sub=String(p.subclass||"").toLowerCase();
-      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||p.location==="underground")return null;
+      if(p.brunnel==="tunnel"||p.indoor===1||p.tunnel==="yes"||p.tunnel===1||/^(underground|indoor|rooftop)$/.test(p.location)||p.indoor==="yes")return null;
       if(layer==="building"&&feature.type===3){
         // The footprint is generalized by the vector service. Height may also be a renderer estimate.
         return {building:"yes",...(Number(p.render_height)>0?{height:String(p.render_height)}:{}),...(Number(p.render_min_height)>0?{min_height:String(p.render_min_height)}:{})};
@@ -11845,11 +11918,11 @@ const earTriangles=earTrianglesFactory();
       if(layer==="waterway"&&feature.type===2&&!p.intermittent&&channelTest.test(c))return {waterway:c};
       if(feature.type===3&&["landcover","landuse","transportation","park"].includes(layer)){
         const matches=re=>re.test(c)||re.test(sub);
-        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking)$/)){
+        if(matches(/^(parking|parking_space|parking_lot|car_park|surface_parking|parking_bay|bicycle_parking|motorcycle_parking|parking_area|loading_bay)$/)){
           if([p.parking,p.location,sub].some(s=>/^(underground|multi-storey|rooftop|indoor)$/.test(s)))return null;
           return {amenity:"parking",area:"yes"};
         }
-        if(matches(/^(square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape|hard_standing|pedestrian_area|public_square|pavement|concrete:plates|cobblestone)$/)||
+        if(matches(/^(paved_yard|paved_courtyard|paved_plaza|service_yard|loading_area|square|plaza|hardstanding|paved|forecourt|courtyard|paving_stones|paved_area|asphalt|concrete|hardscape|hard_standing|pedestrian_area|public_square|pavement|concrete:plates|cobblestone)$/)||
           (layer!=="transportation"&&/^(asphalt|paved|concrete|paving_stones|sett|cobblestone)$/.test(p.surface)))
           return {landuse:"plaza",area:"yes"};
         if(layer==="transportation"&&sub==="platform")return {railway:"platform",area:"yes"};
@@ -12592,6 +12665,8 @@ const earTriangles=earTrianglesFactory();
         if(field.type==="checkbox")field.checked=value;
         else field.value=value;
       }
+      canvas.style.backgroundImage=state.backgroundMode==="transparent"?"conic-gradient(#edf0f3 25%,white 0 50%,#edf0f3 0 75%,white 0)":"none";
+      canvas.style.backgroundSize="18px 18px";
       const toggle=(id,on)=>document.getElementById(id).style.display=on?"":"none";
       toggle("paper-custom",state.backgroundMode==="custom");
       toggle("paper-edge",state.rimOutline);
@@ -13465,6 +13540,21 @@ const earTriangles=earTrianglesFactory();
       const clipPoly = buildClipPolygon(radiusM, shape);
       const vegetationLines=[], crowns=[], bankFragments=[],rails=[],trackKeys=new Map();
       let excludedRails=0;
+      const hardscapeAudit={unverifiedParcels:0,examples:[],openBoundaries:0,invalid:0,
+        clippedCandidates:0,trimmed:0,overlapped:0,unresolved:0,excludedLevels:0};
+      const groundGreen=new Set();
+      function recordUnverified(t,ring){
+        if(!/^(brownfield|industrial|commercial|retail|depot|yard)$/.test(t.landuse)||t.surface||t["surface:material"])return;
+        const area=clipPolygonToConvex(ring.map(q=>toMeters(...q)),clipPoly);
+        if(area.length<3||!isSimpleRing(area))return;
+        const parcelM2=Math.round(Math.abs(signedPolyArea(area)));
+        if(!parcelM2)return;
+        hardscapeAudit.unverifiedParcels++;
+        // Gross land-use area only. Nested features can still have evidence.
+        hardscapeAudit.examples.push({sourceRef,landuse:t.landuse,parcelM2});
+        hardscapeAudit.examples.sort((a,b)=>b.parcelM2-a.parcelM2);
+        hardscapeAudit.examples.length=Math.min(10,hardscapeAudit.examples.length);
+      }
       // OSM layer is an ordering hint, never a height. Gauge is the distance
       // between running rails, not the envelope occupied by a track.
       function transportInfo(t){
@@ -13529,7 +13619,10 @@ const earTriangles=earTrianglesFactory();
         if(llPts.length<3)return;
         const clean=raw=>{const ring=repairSiteRing(raw);if(ring.length>=3&&ring.length<raw.length)repairedAreas++;return ring;};
         const outer=ensureCCW(clean(llPts.map(p=>toMeters(p[0],p[1]))));
-        if(!isSimpleRing(outer)){rejectedAreas++;return;}
+        if(!isSimpleRing(outer)){
+          if(tgt===parking||tgt===plazas)hardscapeAudit.invalid++;
+          rejectedAreas++;return;
+        }
         const sourceHoles=(innerRingsLL||[]).map(r=>clean(r.map(p=>toMeters(p[0],p[1])))).filter(r=>isSimpleRing(r)&&pointInPoly(...r[0],outer));
         const clipped=clipPolygonToConvex(outer,clipPoly);
         if(clipped.length<3)return;
@@ -13637,6 +13730,9 @@ const earTriangles=earTrianglesFactory();
           recordTrack();
           if(!t.highway||track.railStatus==="active"&&track.railway!=="tram")return;
         }
+        if((t.amenity||t.parking||t.landuse)&&matchesCover(t,"parking")&&
+           (/^(underground|rooftop|indoor)$/.test(t.location)||t.indoor==="yes"||/^(multi-storey|underground|rooftop)$/.test(t.parking)))
+          hardscapeAudit.excludedLevels++;
         // Underground pedestrian routes are not surface cutouts either.
         if((t.highway||t["area:highway"]||t.footway||t.cycleway)&&!t.building&&!t["building:part"]&&
           ((t.tunnel&&t.tunnel!=="no")||t.location==="underground"||t.indoor==="yes")){
@@ -13658,13 +13754,21 @@ const earTriangles=earTrianglesFactory();
         const isBldg = Boolean(t.building||specialType(t)) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
-        const hardSurface={surfaceType:t.amenity||t.place||t.landuse||t.landcover||t.highway||t["area:highway"]||t.surface,
-          surfaceMaterial:t.surface||t["surface:material"]};
+        const hardSurface={surfaceType:t.amenity||t.place||t.industrial||t.man_made||t.landuse||t.landcover||t["area:highway"]||t.highway||t.parking||t.surface,
+          surfaceMaterial:t.surface||t["surface:material"]||(/^(asphalt|paved|paving_stones|concrete)$/.test(t.landcover)?t.landcover:undefined),
+          ...(isParking&&/^(grass|grassland|sand|earth|dirt|mud|unpaved)$/.test(t.surface)?{surfaceConflict:true}:{}),
+          ...(t.access?{access:t.access}:{}),...(t.bridge&&t.bridge!=="no"?{bridge:true}:{})};
+        if(isGreen&&sourceRef&&(/^(grass|meadow|forest)$/.test(t.landuse)||t.landcover||t.natural||t.surface==="grass"))
+          groundGreen.add(sourceRef);
         if (el.type === "way" && Array.isArray(el.geometry) && el.geometry.length >= 2) {
           if(el.geometry.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat)||Math.abs(g.lat)>90||Math.abs(g.lon)>180)){rejectedAreas++;return;}
           const pts = el.geometry.map(g => [g.lon, g.lat]);
           const closed = pts.length >= 4 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-6 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-6;
           const ring = closed ? pts.slice(0, -1) : pts;
+          if((f.parking||f.plazas)&&!isBldg&&!isPart&&!highwayClass){
+            if(closed&&!isPlaza&&!isParking&&!isGreen&&!isWaterA)recordUnverified(t,ring);
+            if(!closed&&(isPlaza||isParking))hardscapeAudit.openBoundaries++;
+          }
           const row=t.natural==="tree_row" || t.barrier==="hedge" || t.natural==="hedge" || t.landcover==="tree_row" || t.landcover==="hedgerow";
           if(f.green && row && !highwayClass && !isBldg && !isPart && !isParking && !(closed && (isGreen || isPlaza) && (t.area==="yes"||!t.barrier&&t.landcover!=="hedgerow"))){
             addPolyline(pts,vegetationLines,canopyDiameter(t));return;
@@ -13838,6 +13942,18 @@ const earTriangles=earTrianglesFactory();
       });
       buildingPartsRaw.forEach(pushB);
 
+      // Resolve only physical ground conflicts. Broad park envelopes,
+      // overhanging storeys and tree crowns are not ground exclusion masks.
+      hardscapeAudit.clippedCandidates=parking.length+plazas.length;
+      if(hardscapeAudit.clippedCandidates){
+        const masks=buildings.filter(p=>!(p.minH>0)&&!p.schematicWheel)
+          .concat(water,beaches,roadAreas,footpathAreas,green.filter(p=>groundGreen.has(p.sourceRef)&&!p.canopy));
+        reconcileGround([parking,plazas],masks,radiusM,hardscapeAudit,"paving");
+        // Park boundaries include parking and footways. Keep the park's
+        // actual outer extent but don't classify its mapped car park as grass.
+        reconcileGround([green],parking.concat(plazas),radiusM,hardscapeAudit,"park");
+      }
+
       const makeCategory = (name, kind, desc, color, fill, primitives, extra = {}) => ({
         name, kind, desc: `${primitives.length} ${desc}`, color, fill,
         visible: primitives.length > 0, opacity: 1, extrude: kind === "building", solidOnly: !["building", "rail", "road", "footpath"].includes(kind),
@@ -13859,7 +13975,7 @@ const earTriangles=earTrianglesFactory();
         makeCategory("Buildings", "building", "Buildings", "#0f172a", "#ffffff", buildings)
       ];
       for(const l of layers)for(const p of l.primitives){p.sourceIds=["osm"];if(!p.source)p.source="OpenStreetMap";}
-      return { layers, counts: { retrieved:elements.length,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
+      return { layers, counts: { retrieved:elements.length,hardscapeAudit,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
     }
 
     function parseDXF(text, filename) {
@@ -14497,14 +14613,15 @@ const earTriangles=earTrianglesFactory();
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|parking_spaces|motorcycle_parking|car_parking",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
-      plazas:{place:"square",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square|hard_surface|hard_stand|pedestrian_zone|paved_yard|paved_courtyard",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
-        surface:"asphalt|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs|concrete_paving_stones|paving_stones:concrete|paving_stones:stone|granite|concrete_tiles|paving_blocks|asphalt:lanes|stone_paving|paving_stones:lanes|concrete_slabs|concrete_blocks|interlocking_pavers|bitumen",
+      parking:{amenity:"parking|parking_space|parking_spaces|motorcycle_parking|car_parking|bicycle_parking|truck_parking|bus_parking|parking_area|loading_bay",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|car_park|parking_area|surface_parking_lot|loading_bay|truck_parking|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",industrial:"hardstanding|hard_standing|paved_yard|loading_bay",man_made:"hardstanding|paved_area|paved_yard",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square|hard_surface|hard_stand|pedestrian_zone|paved_yard|paved_courtyard|paved_plaza|service_yard|loading_bay|loading_area|bus_apron|concrete|asphalt",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+        surface:"asphalt|asphalt:concrete|concrete:paving_stones|concrete:tiles|stone_pavers|granite_setts|paving_stones:bricks|clinker|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs|concrete_paving_stones|paving_stones:concrete|paving_stones:stone|granite|concrete_tiles|paving_blocks|asphalt:lanes|stone_paving|paving_stones:lanes|concrete_slabs|concrete_blocks|interlocking_pavers|bitumen",
         "surface:material":"concrete|asphalt|paving_stones|paved|brick|cobblestone|stone","area:highway":"pedestrian|parking_space"}
     };
     const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
       [k,Object.entries(rules).map(([key,values])=>[key,new RegExp("^("+values+")$","i")])]));
-    const matchesCover = (t,k) => coverTests[k].some(([key,re])=> t[key] && re.test(t[key]));
+    const matchesCover = (t,k) => coverTests[k].some(([key,re])=> t[key] && (re.test(t[key]) ||
+      key.startsWith("surface") && String(t[key]).includes(";") && String(t[key]).split(";").every(v=>re.test(v.trim()))));
     const channels = "river|canal|stream|ditch|drain|brook|tidal_channel|flowline|creek|mill_leat|leat|watercourse|side_channel";
     const channelTest = new RegExp("^("+channels+")$","i");
     const pathTest = /^(footway|path|cycleway|steps|bridleway|corridor|pedestrian|track|via_ferrata|trail|hiking|footpath|bridalway|boardwalk|ladder|walkway|sidewalk|crossing|trail_link|bridle_path|cycle_path|footpath_link)$/i;
@@ -14512,7 +14629,15 @@ const earTriangles=earTrianglesFactory();
       const highwayClass = String(t["area:highway"] || t.highway || "").toLowerCase();
       const isAreaHighway = !!t["area:highway"] || t.area === "yes" || t.type === "multipolygon";
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
-      const isParking = !/^(underground|rooftop|indoor)$/.test(t.location||"")&&t.indoor!=="yes"&& !isFootpath && (!highwayClass || /^(parking|parking_space)$/.test(highwayClass) || (highwayClass==="service"&&isAreaHighway&&t.amenity==="parking")) && !t.route && !t.railway && t.area!=="no" && (matchesCover(t,"parking")||/^(parking|parking_space)$/.test(highwayClass)&&isAreaHighway) && !/^(underground|multi-storey|rooftop)$/.test(t.parking||"");
+      // A parking designation is direct evidence of use, not necessarily
+      // of asphalt. Never project an underground lot or a line onto the land.
+      const atGrade=!/^(underground|rooftop|indoor|roof|underwater)$/.test(t.location||"") &&
+        !/^(underground|multi-storey|rooftop|underground_garage|garage|indoor)$/.test(t.parking||"") &&
+        t.indoor!=="yes" && t.tunnel!=="yes" && t.area!=="no";
+      const facility=(!highwayClass||highwayClass==="service"&&isAreaHighway)&&matchesCover(t,"parking");
+      const parkingArea=/^(parking|parking_space|parking_bay|parking_lane|loading_bay)$/.test(highwayClass)&&isAreaHighway;
+      const isParking=atGrade && !isFootpath && !t.route && !t.railway && (parkingArea||
+        facility&&(!highwayClass||highwayClass==="service"&&isAreaHighway&&t.service!=="parking_aisle"));
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
       const isBeach = !highwayClass && !isParking && matchesCover(t,"beaches");
@@ -14520,10 +14645,10 @@ const earTriangles=earTrianglesFactory();
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
       const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
-      const isPlaza = !isParking && !/^(underground|rooftop|indoor)$/.test(t.location||"")&&t.indoor!=="yes"&&
+      const isPlaza = !isParking && atGrade &&
         !/^(grass|grassland|lawn|turf|sand|earth|dirt|mud|unpaved)$/.test(t.surface)&&
         ((highwayClass === "pedestrian" && (isAreaHighway || t.place === "square")) ||
-        (area && (!t.barrier || t.area==="yes" || t.place==="square") && matchesCover(t,"plazas")));
+        (area && (!t.barrier || t.area==="yes" || t.place==="square" || /^(industrial|commercial|retail|depot|yard)$/.test(t.landuse)) && matchesCover(t,"plazas")));
       const isGreen = area && !isPlaza && (matchesCover(t,"green") || (t.barrier==="hedge" && t.area==="yes") || (t.crop && t.crop!=="no" && t.landuse!=="farmyard")) && !/^(artificial_turf|rubber|plastic|synthetic|sand|gravel)$/.test(t.surface);
       return {highwayClass,isParking,isCoastline,isWaterL,isBeach,isWaterA,isFootpath,isRoad,isPlaza,isGreen,
         isRoadArea:isRoad && isAreaHighway && !isParking && !isPlaza, isFootpathArea:isFootpath && isAreaHighway && !isPlaza && !isParking};
@@ -14546,7 +14671,12 @@ const earTriangles=earTrianglesFactory();
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
       }
-      if(filters.parking)add('["area:highway"~"^(parking|parking_space)$"]');
+      if(filters.parking)add('["area:highway"~"^(parking|parking_space|parking_bay|parking_lane|loading_bay)$"]');
+      if(filters.plazas||filters.parking){
+        // Collect context for the evidence report only. Zoning isn't a material.
+        add('["landuse"~"^(brownfield|industrial|commercial|retail|depot|yard)$"]',local,["way"]);
+        add('["surface"]["area"="yes"][!"building"]');
+      }
       if(filters.plazas||filters.footpaths)add('["railway"="platform"]');
       if(filters.roads||filters.footpaths||filters.plazas){
         add('["highway"]',local,["way"]); add('["area:highway"]'); add('["highway"]["type"="multipolygon"]',local,["relation"]);
@@ -14576,10 +14706,10 @@ const earTriangles=earTrianglesFactory();
       for(const [key,values] of grouped){
         const material=key.startsWith("surface");
         if(light&&material){
-          if(key==="surface")add('["surface"~"^(asphalt|concrete|paved|paving_stones|grass|grassland)$"][!"highway"][!"building"][!"barrier"]',local);
+          add('["'+key+'"][!"highway"][!"building"][!"barrier"]',local);
           continue;
         }
-        add('["'+key+'"~"^('+values.join("|")+')$",i]'+(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:light?context:["natural","landcover","landuse","water"].includes(key)?wide:context);
+        add('["'+key+'"~"^('+values.join("|")+')'+(material?'(;.*)?':'')+'$",i]' +(material?'[!"highway"][!"building"][!"barrier"]':""),material?local:light?context:["natural","landcover","landuse","water"].includes(key)?wide:context);
       }
       return '[out:json][timeout:'+(light?55:40)+'];\n(\n'+(clauses.join("\n")||'node(0);')+'\n);\nout geom;';
     }
@@ -14587,8 +14717,8 @@ const earTriangles=earTrianglesFactory();
       const dy=(radius+120)/111320,dx=dy/Math.max(.0001,Math.cos(lat*Math.PI/180));
       const selectors=['way["highway"]','way["railway"]','way["waterway"]',
         'way[~"^(footway|cycleway|trail_visibility|sac_scale)$"~"."]',
-        'way[~"^(area:highway|building|building:part|natural|landuse|landcover|leisure|parking|surface|garden|water)$"~"."]',
-        'way["amenity"~"parking|marketplace"]','way["place"="square"]',
+        'way[~"^(area:highway|building|building:part|natural|landuse|landcover|leisure|parking|surface|surface:material|industrial|man_made|garden|water)$"~"."]',
+        'way["amenity"~"parking|marketplace|loading_bay"]','way["place"="square"]',
         'relation["type"="multipolygon"]','node["natural"~"^(tree|shrub)$"]'];
       return '[out:json][timeout:25];('+longitudeIntervals(lon-dx,lon+dx).map(([w,e])=>{
         const box=[Math.max(-90,lat-dy),w,Math.min(90,lat+dy),e].map(v=>v.toFixed(6)).join(",");
@@ -14778,6 +14908,17 @@ const earTriangles=earTrianglesFactory();
             }
           }
         }
+        // OS and tile buildings arrive after the detailed parser. Flag
+        // estimates rather than claiming the adjusted edge is surveyed.
+        if(detailedHasFeatures && result.counts.hardscapeAudit?.clippedCandidates){
+          const late=result.layers.filter(l=>l.kind==="building"||l.kind==="water")
+            .flatMap(l=>l.primitives.filter(p=>p.generalized&&!(p.minH>0)));
+          if(late.length){
+            const surfaces=result.layers.filter(l=>["parking","plaza"].includes(l.kind)).map(l=>l.primitives);
+            reconcileGround(surfaces,late,reqR,result.counts.hardscapeAudit,"supplement");
+            updateFusedCounts(result);
+          }
+        }
         if(vector&&detailedHasFeatures){
           try{
             const n=supplementVectorAreas(result,vector,reqR,shape,queryFilters,vectorAudit);
@@ -14833,6 +14974,7 @@ const earTriangles=earTrianglesFactory();
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
+            hardscape:detailedHasFeatures&&(filters.parking||filters.plazas)?counts.hardscapeAudit:null,
             receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,
             schematicWheels:counts.schematicWheels||0,incompleteStructures:counts.unresolvedStructures||0,
             rasterFallback:!!counts.rasterFallback,
@@ -14860,7 +15002,12 @@ const earTriangles=earTrianglesFactory();
       const categories=layers.map(l=>{
         const r={layer:l.name,visible:l.visible,total:l.primitives.length,mapped:0,estimated:0,conflicting:0,unknown:0,
           supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,boundaryTrims:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
-        if(l.kind==="hardscape")r.surfaceTypes=Object.create(null);
+        if(l.kind==="hardscape"){
+          r.surfaceTypes=Object.create(null);
+          r.surfaceEvidence={material:0,useOnly:0,conflict:0,generalised:0,unspecified:0};
+          r.reconciliation=scope?.hardscape||null;
+          r.supplement=scope?.buildingRecovery?.vector?.surfaces||null;
+        }
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
         const sources=new Set(),refs=new Set();
         for(const p of l.primitives){
@@ -14873,11 +15020,13 @@ const earTriangles=earTrianglesFactory();
             r.statuses[key]=(r.statuses[key]||0)+1;
           }
           if(r.surfaceTypes){
+            const basis=p.generalized?"generalised":p.surfaceConflict?"conflict":p.surfaceMaterial?"material":p.surfaceType?"useOnly":"unspecified";
+            r.surfaceEvidence[basis]++;
             const key=p.surfaceType||p.surfaceClass||"unspecified";
             r.surfaceTypes[key]=(r.surfaceTypes[key]||0)+1;
           }
           if(p.generalized||p.estimatedCover)r.supplementary++;
-          if(p.boundaryTrimM2||p.tileTrimM2)r.boundaryTrims++;
+          if(p.boundaryTrimM2||p.tileTrimM2||p.groundTrim)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
@@ -14885,7 +15034,7 @@ const earTriangles=earTrianglesFactory();
           if(p.estimatedRoof)r.estimatedRoofs++;
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
-          if(p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
+          if(p.surfaceConflict||p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
           else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof||p.schematicWheel)r.estimated++;
           else if(p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;
@@ -14896,7 +15045,10 @@ const earTriangles=earTrianglesFactory();
       const osRows=scope?.buildingRecovery?.osOpenMapLocal;
       const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0)+(Number(o?.ImportantBuilding?.accepted)||0)+(Number(o?.Glasshouse?.accepted)||0),0):0;
       const partial=scope?.vectorCoverage?.failed?.length||0;
-      const summary=(osAdded?osAdded+" supplementary OS outlines. ":"")+
+      const hard=scope?.hardscape;
+      const summary=(hard?.unverifiedParcels?hard.unverifiedParcels+" parcels with no mapped surface material. ":"")+
+        (hard?.unresolved?hard.unresolved+" surface conflicts retained for review. ":"")+
+        (osAdded?osAdded+" supplementary OS outlines. ":"")+
         (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
         (scope?.satellite?scope.satellite.conflict+" conflicting satellite cells. ":"")+
         coverageNote(layers,state.siteRadiusM,state.siteClipShape);
@@ -14913,7 +15065,7 @@ const earTriangles=earTrianglesFactory();
     // as structured messages, including downloaded tags and coordinates.
     function siteWorkerCode(){
       const shared=[
-        polygonParts,clipFaces,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
+        polygonParts,clipFaces,reconcileGround,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
         classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
         getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
         clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,

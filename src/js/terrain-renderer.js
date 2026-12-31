@@ -274,21 +274,25 @@
         const l=Math.floor((x-2)*dpr),r=Math.ceil((u+2)*dpr);
         const start=Math.floor((y-2)*dpr),stop=Math.ceil((v+2)*dpr);
         if(r<=a||l>=a+w||stop<=b||start>=b+h)return null;
-        const spans=new Path2D();
-        let any=false;
+        let spans=null,covered=0;
         for(let j=Math.max(start,b);j<Math.min(stop,b+h);j++){
           const ordinate=(j+.5)/dpr;
           let from=-1;
-          const run=end=>spans.rect(from/dpr,j/dpr,(end-from)/dpr,1/dpr);
+          const run=end=>{
+            spans??=new Path2D();
+            covered+=end-from;
+            spans.rect(from/dpr,j/dpr,(end-from)/dpr,1/dpr);
+          };
           for(let k=Math.max(l,a);k<Math.min(r,a+w);k++){
             const z=table[(j-b)*w+k-a];
             if(z!==-Infinity&&z>surface({x:(k+.5)/dpr,y:ordinate})+1e-8){
-              any=true;if(from<0)from=k;
+              if(from<0)from=k;
             }else if(from>=0){run(k);from=-1;}
           }
           if(from>=0)run(Math.min(r,a+w));
         }
-        if(!any)return null;
+        if(!spans)return null;
+        if(covered===(r-l)*(stop-start))return [];
         spans.rect(l/dpr,start/dpr,(r-l)/dpr,(stop-start)/dpr);
         return spans;
       };

@@ -425,9 +425,9 @@
           <div class="card">
             <div class="card-title">Drawing &amp; edges</div>
             <div class="grid-2">
-              <label class="col">Background
-                <select data-paper="backgroundMode"><option value="white">White</option><option value="transparent">Transparent</option><option value="custom">Custom</option></select>
-              </label>
+              <div class="col"><label for="paper-mode">Background</label>
+                <select id="paper-mode" data-paper="backgroundMode"><option value="white">White</option><option value="transparent">Transparent</option><option value="custom">Custom</option></select>
+              </div>
               <label id="paper-custom" class="col">Paper colour<input type="color" data-paper="backgroundColor" /></label>
             </div>
             <label class="chk-row"><input type="checkbox" data-paper="solidRim" checked /><span>Solid perimeter</span></label>
