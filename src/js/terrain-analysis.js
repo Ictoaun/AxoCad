@@ -62,6 +62,49 @@
       groundBucketCache=null;drapedTextureCache=null;
     }
 
+    // A DEM is not bathymetry. Use one robust surface estimate only for
+    // nodes whose entire triangle fan is inside a mapped still-water body.
+    // Keep the original observations, all shore/island nodes and conflicts.
+    function stillWaterLevels(grid,n,layers){
+      const step=100/(n-1),limit2=2*step*step,original=[],estimates=[];
+      const assigned=new Set();
+      for(const l of layers)if(l.kind==="water")for(const p of l.primitives){
+        if(p.type!=="poly"||!p.sourceIds?.includes("osm")||p.estimatedCover||p.generalized||
+           !/^(lake|pond|fishpond|reservoir|retention_pond|artificial_lake|quarry_lake|boating_lake)$/.test(p.waterType))continue;
+        const rings=[p.points,...(p.holes||[])];
+        let x0=50,x1=-50,y0=50,y1=-50;
+        for(const [x,y] of p.points){x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);}
+        if(Math.min(x1-x0,y1-y0)<3*step)continue;
+        const farFromEdge=(x,y)=>rings.every(r=>r.every(([u,v],i)=>{
+          const q=r[(i+1)%r.length],dx=q[0]-u,dy=q[1]-v;
+          const t=clamp(((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy||1),0,1);
+          return (x-u-t*dx)**2+(y-v-t*dy)**2>limit2;
+        }));
+        const nodes=[];
+        for(let j=1;j<n-1;j++){
+          const y=j*step-50;if(y<=y0+step||y>=y1-step)continue;
+          for(let i=1;i<n-1;i++){
+            const x=i*step-50;if(x<=x0+step||x>=x1-step)continue;
+            if(pointInPoly(x,y,p.points)&&!(p.holes||[]).some(h=>pointInPoly(x,y,h))&&farFromEdge(x,y))nodes.push(j*n+i);
+          }
+        }
+        if(nodes.length<5||nodes.some(k=>assigned.has(k)))continue;
+        const zs=nodes.map(k=>grid[k]).sort((a,b)=>a-b);
+        const level=zs[Math.floor(zs.length/2)];
+        // Large internal relief may be a misclassification or a vertical
+        // datum problem. Do not level conflicting evidence.
+        if(zs.at(-1)-zs[0]>2){
+          estimates.push({source:p.sourceRef,status:"conflicting",nodes:nodes.length});continue;
+        }
+        for(const k of nodes){
+          assigned.add(k);
+          if(grid[k]!==level){original.push([k,grid[k]]);grid[k]=level;}
+        }
+        estimates.push({source:p.sourceRef,status:"estimated",levelM:level,nodes:nodes.length});
+      }
+      return {original,estimates};
+    }
+
     function finalizeTerrainGrid(heightsM, N, sourceLabel, mode = "custom") {
       if (!Number.isInteger(N) || N < 3 || !heightsM || heightsM.length !== N * N) throw new Error("Terrain grid dimensions are invalid.");
       let validCount = 0, minM = Infinity, maxM = -Infinity;
@@ -92,13 +135,17 @@
       document.getElementById("sel-topo-res").value=String(N);
       state.terrain.heightsM = Array.from(heightsM, v => Math.round(v * 100) / 100);
       document.getElementById("chk-topo-enable").checked = state.terrain.enabled;
-      minM=Math.round(minM*100)/100;maxM=Math.round(maxM*100)/100;
+      state.terrain.stillWater=mode==="real"?stillWaterLevels(state.terrain.heightsM,N,state.layers):null;
+      minM=Infinity;maxM=-Infinity;
+      for(const h of state.terrain.heightsM){minM=Math.min(minM,h);maxM=Math.max(maxM,h);}
       state.terrain.minM = minM;
       state.terrain.maxM = maxM;
       state.terrain.sourceLabel = sourceLabel;
       state.terrain.mode = mode;
 
       document.getElementById("analysis-quality-note").textContent=mode==="real"?"Site elevation loaded. Screening estimates only.":"Synthetic elevation for presentation tests.";
+      if(state.terrain.stillWater?.original.length)
+        document.getElementById("analysis-quality-note").textContent+=" Still-water interior levels are DEM estimates.";
       const relief = Math.max(5, maxM - minM);
       const slFlood = document.getElementById("sl-flood-lvl");
       slFlood.max = Math.max(10, Math.ceil(relief * 1.15));

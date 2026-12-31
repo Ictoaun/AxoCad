@@ -75,6 +75,9 @@
       return terrainGeometry.mesh={step,n,xyz,...layout};
     }
 
+    function frontTerrainFace(a,b,c){
+      return (b.x-a.x)*(c.y-a.y)>(b.y-a.y)*(c.x-a.x);
+    }
     function paintCanvasTerrain(pen,mesh,texture,project){
       const {n,xyz,indices}=mesh,count=indices.length/3;
       const key=terrainPaintOrder(n),depth=new Float64Array(count),order=new Uint32Array(count);
@@ -90,8 +93,64 @@
       order.sort((a,b)=>depth[a]-depth[b]);
       for(const i of order){
         const a=indices[i*3],b=indices[i*3+1],c=indices[i*3+2];
+        if(!frontTerrainFace(points[a],points[b],points[c])&&state.terrain.showMesh)continue;
         drawTexturedTri(pen,texture.tex,texture.size,points[a],points[b],points[c],uv[a],uv[b],uv[c]);
       }
+    }
+
+    // Canvas image filters operate on each triangle separately. At grazing
+    // angles many triangles are under a pixel high and leave unpainted strips.
+    // Resolve the closest front face at each sample before compositing the
+    // terrain. Work only in the projected bounds of the folded mesh.
+    let foldTexels;
+    function paintFoldedTerrain(pen,mesh,texture,project,width,height,dpr){
+      const {size,tex}=texture;
+      if(size>2048||!state.terrain.showMesh||state.projection==="persp")return false;
+      const key=texture.key+"|"+cachedTerrainTexKey;
+      if(foldTexels?.tex!==tex||foldTexels.key!==key){
+        const context=tex.getContext("2d");
+        if(!context)return false;
+        foldTexels={tex,key,data:context.getImageData(0,0,size,size).data};
+      }
+      let y0=height,y1=0,x0=width,x1=0;
+      const v=mesh.xy.map(([x,y],i)=>{
+        const q=project(x,y,mesh.xyz[i*3+2]);
+        q.x*=dpr;q.y*=dpr;
+        x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);
+        y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);
+        q.u=(x+50)*(size-1)/100;q.v=(y+50)*(size-1)/100;
+        return q;
+      });
+      x0=Math.max(0,Math.floor(x0));x1=Math.min(width,Math.ceil(x1));
+      y0=Math.max(0,Math.floor(y0));y1=Math.min(height,Math.ceil(y1));
+      if(x0>=x1||y0>=y1)return true;
+      const w=x1-x0,h=y1-y0;
+      const frame=pen.createImageData(w,h),rgba=frame.data,src=foldTexels.data;
+      const z=new Float32Array(w*h).fill(-Infinity);
+      for(const {id:[i,j,k]} of mesh.triangles){
+        const a=v[i],b=v[j],c=v[k],dx=b.x-a.x,dy=b.y-a.y,ex=c.x-a.x,ey=c.y-a.y;
+        const area=dx*ey-dy*ex;if(area<=1e-10)continue;
+        const l=Math.max(x0,Math.floor(Math.min(a.x,b.x,c.x))),r=Math.min(x1,Math.ceil(Math.max(a.x,b.x,c.x)));
+        const top=Math.max(y0,Math.floor(Math.min(a.y,b.y,c.y))),end=Math.min(y1,Math.ceil(Math.max(a.y,b.y,c.y)));
+        for(let y=top;y<end;y++)for(let x=l;x<r;x++){
+          const px=x+.5-a.x,py=y+.5-a.y;
+          const B=(px*ey-py*ex)/area,C=(dx*py-dy*px)/area,A=1-B-C;
+          if(Math.min(A,B,C)<-1e-8)continue;
+          const d=A*a.depth+B*b.depth+C*c.depth,t=(y-y0)*w+x-x0;
+          if(z[t]>=d)continue;
+          z[t]=d;
+          const u=A*a.u+B*b.u+C*c.u,vv=A*a.v+B*b.v+C*c.v;
+          const col=Math.floor(u),row=Math.floor(vv),fx=u-col,fy=vv-row;
+          let offset=(row*size+col)*4;
+          for(let ch=0;ch<3;ch++,offset++){
+            const next=offset+size*4;
+            rgba[4*t+ch]=(1-fy)*((1-fx)*src[offset]+fx*src[offset+4])+fy*((1-fx)*src[next]+fx*src[next+4]);
+          }
+          rgba[4*t+3]=255;
+        }
+      }
+      pen.putImageData(frame,x0,y0);
+      return true;
     }
 
     function paintTerrainPreview(target,texture,project,view){
@@ -117,7 +176,8 @@
         const pen=surface.getContext("2d");
         if(!pen){paintCanvasTerrain(target,mesh,texture,project);return;}
         pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,W,H);
-        paintCanvasTerrain(pen,mesh,texture,project);
+        if(!view.folded||!paintFoldedTerrain(pen,mesh,texture,project,width,height,dpr))
+          paintCanvasTerrain(pen,mesh,texture,project);
         terrainFrame={mesh,key,source:texture.tex,surface};
       }
       target.save();target.setTransform(1,0,0,1,0,0);
@@ -140,7 +200,74 @@
     // another hill where its sightline enters a back-facing triangle. Index
     // these folds alone. Test depth per point instead of hiding whole features
     // by centroid. Works on the Canvas overlay above WebGL and in vector SVG.
-    function terrainOcclusion(project,W,H){
+    let terrainVisibility;
+    function viewOcclusion(project,W,H,cx,cy,unitScale,dpr){
+      const t=state.terrain;
+      const key=[W,H,cx,cy,unitScale,dpr,state.yaw,state.pitch,state.projection,state.perspFov,
+        state.siteClipShape,state.siteRadiusM,t.gridSize,t.reliefScale,t.minM].join("|");
+      if(terrainVisibility?.key===key&&terrainVisibility.dem===t.heightsM)return terrainVisibility.mask;
+      const mask=terrainOcclusion(project,W,H,dpr);
+      terrainVisibility={key,dem:t.heightsM,mask};
+      return mask;
+    }
+
+    // Build the nearest fold once per live view, in device pixels. A wall or
+    // shadow then needs just a plane comparison over its own pixel rectangle.
+    // SVG and exports keep analytic clipping and never reuse viewport pixels.
+    function foldRaster(folds,W,H,dpr){
+      if(!dpr||W*H*dpr*dpr>8388608)return null;
+      let left=W,top=H,right=0,bottom=0;
+      for(const f of folds){
+        left=Math.min(left,f.minX);right=Math.max(right,f.maxX);
+        top=Math.min(top,f.minY);bottom=Math.max(bottom,f.maxY);
+      }
+      const a=Math.max(0,Math.floor(left*dpr)),b=Math.max(0,Math.floor(top*dpr));
+      const w=Math.ceil(Math.min(W,right)*dpr)-a,h=Math.ceil(Math.min(H,bottom)*dpr)-b;
+      if(w<=0||h<=0)return null;
+      const table=new Float64Array(w*h).fill(-Infinity);
+      for(const {ring,at,minY,maxY} of folds){
+        const stop=Math.min(h,Math.ceil(maxY*dpr-b-.5));
+        for(let j=Math.max(0,Math.ceil(minY*dpr-b-.5));j<stop;j++){
+          const y=(b+j+.5)/dpr;
+          let x0=Infinity,x1=-Infinity;
+          for(let i=0;i<3;i++){
+            const p=ring[i],q=ring[(i+1)%3];
+            if((p.y>y)===(q.y>y))continue;
+            const x=p.x+(y-p.y)*(q.x-p.x)/(q.y-p.y);
+            x0=Math.min(x0,x);x1=Math.max(x1,x);
+          }
+          const end=Math.min(w,Math.ceil(x1*dpr-a-.5));
+          for(let k=Math.max(0,Math.ceil(x0*dpr-a-.5));k<end;k++){
+            const idx=j*w+k;
+            table[idx]=Math.max(table[idx],at({x:(a+k+.5)/dpr,y}));
+          }
+        }
+      }
+      return (x,y,u,v,surface)=>{
+        const l=Math.floor((x-2)*dpr),r=Math.ceil((u+2)*dpr);
+        const start=Math.floor((y-2)*dpr),stop=Math.ceil((v+2)*dpr);
+        if(r<=a||l>=a+w||stop<=b||start>=b+h)return null;
+        const spans=new Path2D();
+        let any=false;
+        for(let j=Math.max(start,b);j<Math.min(stop,b+h);j++){
+          const ordinate=(j+.5)/dpr;
+          let from=-1;
+          const run=end=>spans.rect(from/dpr,j/dpr,(end-from)/dpr,1/dpr);
+          for(let k=Math.max(l,a);k<Math.min(r,a+w);k++){
+            const z=table[(j-b)*w+k-a];
+            if(z!==-Infinity&&z>surface({x:(k+.5)/dpr,y:ordinate})+1e-8){
+              any=true;if(from<0)from=k;
+            }else if(from>=0){run(k);from=-1;}
+          }
+          if(from>=0)run(Math.min(r,a+w));
+        }
+        if(!any)return null;
+        spans.rect(l/dpr,start/dpr,(r-l)/dpr,(stop-start)/dpr);
+        return spans;
+      };
+    }
+
+    function terrainOcclusion(project,W,H,dpr=0){
       const {gridSize:n}=state.terrain,folds=[];
       const cross=(a,b,p)=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
       const f=state.projection==="persp"?250/clamp(state.perspFov||1,.35,2.2):0;
@@ -161,6 +288,7 @@
       const layout=terrainLayout(n),points=layout.xy.map(([x,y])=>project(x,y,sampleTerrainSlabZ(x,y)));
       for(const {id:[a,b,c]} of layout.triangles)add(points[a],points[b],points[c]);
       if(!folds.length)return null;
+      const raster=foldRaster(folds,W,H,dpr);
       const index=makeSiteIndex(folds,Math.max(W,H));
       const query=(x,y,u,v)=>index?index.query(x,y,u,v):folds;
       const mix=(a,b,t)=>({x:a.x+t*(b.x-a.x),y:a.y+t*(b.y-a.y)});
@@ -201,6 +329,7 @@
         }
         if(Math.abs(area)<1e-9)return [];
         const surface=plane(a,b,c,area);
+        if(raster)return raster(x,y,u,v,surface);
         for(const face of query(x,y,u,v)){
           if(face.maxX<x||face.minX>u||face.maxY<y||face.minY>v)continue;
           const poly=[];

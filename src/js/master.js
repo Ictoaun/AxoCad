@@ -1,6 +1,6 @@
     // Export coordinates remain in the original 96-unit site frame until
     // serialization. One physical transform, north up, for all drawing formats.
-    const cadKinds={rail:"Rails",building:"Buildings",road:"C-ROAD",footpath:"C-PATH",hardscape:"Hardscape",green:"Green Space",beach:"Beach",water:"Water"};
+    const cadKinds={building:"Buildings",rail:"Rails",footpath:"C-PATH",road:"C-ROAD",hardscape:"Hardscape",green:"Green Space",beach:"Beach",water:"Water"};
     const cadRound=x=>+x.toFixed(7);
     const cadKey=q=>q.map(cadRound).join(",");
     const cadEdge=(a,b)=>[cadKey(a),cadKey(b)].sort().join("/");
@@ -118,6 +118,7 @@
           "UK elevation © Environment Agency copyright and/or database right 2015. All rights reserved.",
           "Global SRTM and GMTED2010 courtesy USGS. ETOPO1 courtesy NOAA.");
       const features=layers.flatMap(l=>l.primitives);
+      if(features.some(p=>p.schematicWheel))notes.push("Wheel rim is schematic. Plan shows mapped envelope. Omitted from manufacturing.");
       return {layers:mapped,plate,notes,credits,
         bridgeLayers,ground,approaches:layers.filter(l=>["road","footpath","rail"].includes(l.kind)),
         span:96*getMetersPerSlab(),

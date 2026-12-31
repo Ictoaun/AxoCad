@@ -497,8 +497,11 @@
       }
       let repairedAreas=0,rejectedAreas=0,duplicates=0,partRepairs=0,conflicts=0,sourceRef;
       let incompleteRings=0,invalidWays=0,subthreshold=0,hiddenTransport=0;
+      let nonSolidEnvelopes=0,schematicWheels=0,unresolvedStructures=0;
       const buildingOutlines = [], buildingPartsRaw = [], roads = [], roadAreas = [], footpaths = [], footpathAreas = [], green = [], water = [], waterLines = [], coastlines = [], plazas = [], parking = [], beaches = [], seenIds = new Set();
 
+      const specialType=t=>/^(big_wheel|ferris_wheel)$/.test(t.attraction)?"observation_wheel":
+        /^(tower|water_tower|chimney|cooling_tower)$/.test(t.man_made)?t.man_made:null;
       const buildCandidate = (llPts, innerRingsLL, tags, isPart) => {
         if (!f.buildings || llPts.length < 3 || (isPart && !f.bldgParts)) return null;
         const rawMeters = repairSiteRing(llPts.map(p => toMeters(p[0], p[1])));
@@ -522,7 +525,9 @@
           if(Math.abs(signedPolyArea(mPts))<0.05){subthreshold++;continue;}
           let sx=0,sy=0,minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
           for(const [x,y] of mPts){sx+=x;sy+=y;minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
-          (isPart?buildingPartsRaw:buildingOutlines).push({mPts,sourceRef,holesSlab:holes.map(h=>h.map(toSlab)),cx:sx/mPts.length,cy:sy/mPts.length,minX,maxX,minY,maxY,metrics,isPart});
+          (isPart?buildingPartsRaw:buildingOutlines).push({mPts,sourceRef,holesSlab:holes.map(h=>h.map(toSlab)),cx:sx/mPts.length,cy:sy/mPts.length,minX,maxX,minY,maxY,metrics,isPart,
+            envelope:tags["building:part"]==="no",structure:specialType(tags),
+            complete:faces.length===1&&Math.abs(Math.abs(signedPolyArea(rawMeters))-Math.abs(signedPolyArea(mPts)))<.001});
         }
       };
       const addArea = (llPts, innerRingsLL, tgt, opts = {}) => {
@@ -582,7 +587,7 @@
       // on a relation member still belongs in the drawing.
       function memberRole(t){
         if(t["building:part"]&&t["building:part"]!=="no"&&f.bldgParts)return "part";
-        if(t.building&&t.building!=="no"&&f.buildings)return "building";
+        if((t.building||specialType(t))&&t.building!=="no"&&f.buildings)return "building";
         const c=classifySite(t);
         return f.water&&c.isWaterA?"water":f.beaches&&c.isBeach?"beach":f.green&&c.isGreen?"green":
           f.parking&&c.isParking?"parking":f.plazas&&c.isPlaza?"plaza":f.roads&&c.isRoadArea?"road":f.footpaths&&c.isFootpathArea?"path":null;
@@ -655,7 +660,7 @@
           return;
         }
         const isPart = Boolean(t["building:part"] && t["building:part"] !== "no");
-        const isBldg = Boolean(t.building) && t.building !== "no" && !isPart;
+        const isBldg = Boolean(t.building||specialType(t)) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
         const hardSurface={surfaceType:t.amenity||t.place||t.landuse||t.landcover||t.highway||t["area:highway"]||t.surface,
@@ -674,7 +679,7 @@
           else if (isBldg && closed) buildCandidate(ring, null, t, false);
           else if(t.railway==="platform"&&closed&&f.plazas)addArea(ring,null,plazas,{surfaceType:"platform"});
           else if(t.railway==="platform"&&!closed&&f.footpaths)addPolyline(pts,footpaths,{surfaceType:"platform",widthM:mappedRoadWidth(t)||1.8,estimatedWidth:!mappedRoadWidth(t)});
-          else if (isWaterA && closed && f.water) addArea(ring, null, water, { waterType: waterValue || t.waterway || t.natural || "water" });
+          else if (isWaterA && closed && f.water) addArea(ring, null, water, { waterType: waterValue || t.waterway || (t.landuse==="reservoir"?"reservoir":t.natural) || "water" });
           else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
           else if (isWaterL && f.water) addPolyline(pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
           else if (isBeach && f.beaches && closed) addArea(ring, null, beaches, { surfaceType: t.natural || t.landuse || "beach" });
@@ -700,7 +705,7 @@
             if (isPart && closed) buildCandidate(pts, myInners, t, true);
             else if (isBldg && closed) buildCandidate(pts, myInners, t, false);
             else if(t.railway==="platform"&&closed&&f.plazas)addArea(pts,myInners,plazas,{surfaceType:"platform"});
-            else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || t.natural || "water" });
+            else if (isWaterA && f.water && closed) addArea(pts, myInners, water, { waterType: waterValue || t.waterway || (t.landuse==="reservoir"?"reservoir":t.natural) || "water" });
             else if (isCoastline && f.water) addPolyline(closed && el.type==="relation" ? [...pts,pts[0]] : pts, coastlines, { isCoastline: true, waterType: "coastline" });
             else if (isWaterL && f.water) addPolyline(closed?[...pts,pts[0]]:pts, waterLines, { waterway: t.waterway, ...channelWidth(t) });
             else if (isBeach && f.beaches && closed) addArea(pts, myInners, beaches, { surfaceType: t.natural || t.landuse || "beach" });
@@ -780,10 +785,43 @@
         const hNorm = m.totalH * scale;
         const minHNorm = clamp(m.minH * scale, 0, Math.max(0, hNorm - 0.05*scale));
         const roofHNorm = clamp(m.roofH * scale, 0, hNorm - minHNorm);
-        buildings.push({ type: "poly", closed: true, h: hNorm, sourceRef:cand.sourceRef,buildingPart:cand.isPart,heightBasis:m.heightBasis,estimatedRoof:m.estimatedRoof, estimatedHeight:m.estimatedHeight, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
+        buildings.push({ type: "poly", closed: true, h: hNorm, sourceRef:cand.sourceRef,
+          ...(cand.structure?{structure:cand.structure}:{}),...(cand.parent?{structuralParent:cand.parent,structureBase:cand.structureBase}:{}),
+          ...(cand.schematicWheel?{schematicWheel:true}:{}),buildingPart:cand.isPart,heightBasis:m.heightBasis,estimatedRoof:m.estimatedRoof, estimatedHeight:m.estimatedHeight, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
       };
       const partsIndex=makeSiteIndex(groundParts,radiusM);
+      // A mapped outline can be a container for many elevated volumes. A
+      // ground-only difference leaves a full-height slab across open structures.
+      const allIndex=buildingOutlines.some(b=>b.envelope||b.structure)?makeSiteIndex(buildingPartsRaw,radiusM):null;
       buildingOutlines.forEach(b => {
+        const wheel=b.structure==="observation_wheel";
+        if(b.envelope||wheel){
+          const nearby=allIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??buildingPartsRaw;
+          const members=nearby.filter(p=>pointInPoly(p.cx,p.cy,b.mPts)&&
+            !b.holesSlab.some(r=>pointInPoly(...toSlab([p.cx,p.cy]),r)));
+          const levels=new Set(members.filter(p=>!p.metrics.estimatedHeight).map(p=>p.metrics.minH));
+          if(members.length>=3&&levels.size>=2){
+            nonSolidEnvelopes++;
+            const structureBase={type:"poly",points:b.mPts.map(toSlab),holes:b.holesSlab};
+            for(const p of members)if(!p.parent||wheel){
+              p.parent=b.sourceRef;p.structureBase=structureBase;
+              if(wheel)p.structure=b.structure;
+            }
+            return;
+          }
+          if(wheel){
+            // A vertical symbol requires a complete narrow, near-rectangular
+            // footprint and compatible tagged heights. Never use a clipped span.
+            const edges=b.mPts.map(([x,y],i)=>Math.hypot(x-b.mPts[(i+1)%b.mPts.length][0],y-b.mPts[(i+1)%b.mPts.length][1])).sort((a,b)=>b-a);
+            const [span,,width]=edges,ratio=(b.metrics.totalH-b.metrics.minH)/span;
+            if(!members.length&&b.complete&&!b.holesSlab.length&&edges.length===4&&
+               b.metrics.heightBasis==="tag"&&ratio>.87&&ratio<1.13&&width<span*.25&&
+               Math.abs(signedPolyArea(b.mPts))>span*width*.99){
+              b.schematicWheel=true;schematicWheels++;pushB(b);
+            }else unresolvedStructures++;
+            return;
+          }
+        }
         const parts=partsIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??groundParts;
         // Remove only the occupied portion of a mapped parent. Subtract
         // in the same projected frame, including courtyards and part holes.
@@ -826,7 +864,7 @@
         makeCategory("Buildings", "building", "Buildings", "#0f172a", "#ffffff", buildings)
       ];
       for(const l of layers)for(const p of l.primitives){p.sourceIds=["osm"];if(!p.source)p.source="OpenStreetMap";}
-      return { layers, counts: { rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
+      return { layers, counts: { retrieved:elements.length,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
     }
 
     function parseDXF(text, filename) {
@@ -898,6 +936,7 @@
         if (!["anchor", "layer"].includes(state.calloutSort)) state.calloutSort = "anchor";
         if (typeof state.showCalloutLeaders !== "boolean") state.showCalloutLeaders = true;
         if (!["right", "left", "float", "none"].includes(state.calloutSide)) state.calloutSide = "right";
+        state.terrain.stillWater=null;
         if (savedTerrain && typeof savedTerrain === "object") {
           for(const key of Object.keys(projectDefaults.terrain))if(Object.hasOwn(savedTerrain,key))state.terrain[key]=savedTerrain[key];
         }

@@ -123,19 +123,52 @@
       return { ...box, cx, cy, obbArea: box.lenU * box.lenV, uv: (u, v) => [cx + u * box.ux + v * box.vx, cy + u * box.uy + v * box.vy] };
     }
 
+    // A schematic rim only, in the plane of the mapped long axis. The
+    // opening and axial thickness are presentation conventions, not a survey.
+    function wheelMesh(p,base,scale){
+      const q=p.points,edges=q.map(([x,y],i)=>[q[(i+1)%4][0]-x,q[(i+1)%4][1]-y]);
+      const length=v=>Math.hypot(...v);
+      edges.sort((a,b)=>length(b)-length(a));
+      const r=length(edges[0])/2,d=Math.abs(signedPolyArea(q))/(4*r);
+      const [u,v]=edges[0].map(n=>n/(2*r));
+      const cx=q.reduce((a,b)=>a+b[0],0)/4,cy=q.reduce((a,b)=>a+b[1],0)/4;
+      const rz=(p.h-p.minH)*scale/2,cz=base+p.minH*scale+rz;
+      const ring=Array.from({length:64},(_,i)=>{
+        const a=i*Math.PI/32;
+        const at=(k,z)=>[cx+u*k*r*Math.cos(a)-v*z,cy+v*k*r*Math.cos(a)+u*z,cz+rz*k*Math.sin(a)];
+        return [at(1,-d),at(1,d),at(.94,d),at(.94,-d)];
+      });
+      const walls=[];
+      ring.forEach((section,i)=>{
+        const next=ring[(i+1)%ring.length];
+        for(let j=0;j<4;j++){
+          const k=(j+1)%4,pts3=[section[j],section[k],next[k],next[j]];
+          walls.push({pts3,n:computeFaceNormal(pts3),subtle:true});
+        }
+      });
+      return {walls,roofs:[]};
+    }
+
     function buildExtrudedFaces(p, zLayer, hScale, useRoofs, zSkirtBottom = null) {
+      if(p.schematicWheel&&p.points.length===4)return wheelMesh(p,zLayer,hScale);
       const totalH = Math.max(0.03/getMetersPerSlab(), (p.h || 0) * hScale);
       const minH = Math.max(0, Math.min(totalH - 0.02/getMetersPerSlab(), (p.minH || 0) * hScale));
       const rawRoofH = (useRoofs && p.roofShape && p.roofShape !== "flat") ? Math.max(0, (p.roofH || 0) * hScale) : 0;
       const roofH = Math.min(rawRoofH, (totalH - minH) * 0.78);
-      const z0 = (zSkirtBottom !== null && minH <= 0.05) ? zSkirtBottom : (zLayer + minH);
+      const z0 = (zSkirtBottom !== null && minH <= 1e-8) ? zSkirtBottom : (zLayer + minH);
       const zPeak = zLayer + totalH, zEave = zPeak - roofH;
       const shape = (useRoofs && roofH > 0.10/getMetersPerSlab() && p.roofShape) ? p.roofShape : "flat";
       const ccw = ensureCCW(p.points);
       let cx = 0, cy = 0; ccw.forEach(pt => { cx += pt[0]; cy += pt[1]; }); cx /= ccw.length; cy /= ccw.length;
 
       const obb = getOrientedBox(ccw, p.roofOrient || "along", p.roofDir ?? null);
-      const isCleanRect = ccw.length >= 4 && ccw.length <= 6 && (!p.holes || !p.holes.length) && (obb.obbArea > 1e-4 ? Math.abs(signedPolyArea(ccw)) / obb.obbArea : 0) > 0.985;
+      const isCleanRect = ccw.length >= 4 && ccw.length <= 6 && (!p.holes || !p.holes.length) && (obb.obbArea > 1e-4 ? Math.abs(signedPolyArea(ccw)) / obb.obbArea : 0) > .999999;
+      // Roof fans must see every edge. A centroid may lie in a courtyard
+      // or outside a concave footprint. Keep the original perimeter there.
+      const canFan=!p.holes?.length&&ccw.every(([x,y],i)=>{
+        const [a,b]=ccw[(i+1)%ccw.length];
+        return (a-x)*(cy-y)-(b-y)*(cx-x)>1e-10;
+      });
       const walls = [], roofs = [];
       const pushWall = (pts3, nx, ny, subtle = false) => walls.push({ pts3, n: [nx, ny, 0], subtle });
       const pushRoof = (pts3, subtle = false) => { let n = computeFaceNormal(pts3); if (n[2] < 0) n = [-n[0], -n[1], -n[2]]; roofs.push({ pts3, n, subtle }); };
@@ -175,10 +208,10 @@
         pushWall([[c1[0], c1[1], z0], [c2[0], c2[1], z0], [c2[0], c2[1], zEave], [c1[0], c1[1], zPeak]], obb.ux, obb.uy);
         pushWall([[c3[0], c3[1], z0], [c0[0], c0[1], z0], [c0[0], c0[1], zPeak], [c3[0], c3[1], zEave]], -obb.ux, -obb.uy);
         pushRoof([[c0[0], c0[1], zPeak], [c1[0], c1[1], zPeak], [c2[0], c2[1], zEave], [c3[0], c3[1], zEave]]);
-      } else if (shape === "pyramidal" && (!p.holes || !p.holes.length)) {
+      } else if (shape === "pyramidal" && canFan) {
         addStandardWalls(ccw, zEave);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [cx, cy, zPeak]]); }
-      } else if (shape === "dome" || shape === "onion") {
+      } else if (canFan && (shape === "dome" || shape === "onion")) {
         addStandardWalls(ccw, zEave);
         let prev = ccw.map(pt => [pt[0], pt[1], zEave]);
         for (let r = 1; r <= 3; r++) {
@@ -190,7 +223,7 @@
           prev = next;
         }
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([prev[i], prev[j], [cx, cy, zPeak]], true); }
-      } else if (shape === "mansard" && (!p.holes || !p.holes.length)) {
+      } else if (shape === "mansard" && canFan) {
         addStandardWalls(ccw, zEave);
         const inset = ccw.map(pt => [cx + (pt[0] - cx) * 0.72, cy + (pt[1] - cy) * 0.72]);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [inset[j][0], inset[j][1], zPeak], [inset[i][0], inset[i][1], zPeak]]); }
@@ -295,10 +328,10 @@
         targetCtx.fillRect(0, 0, W, H);
       }
 
-      const visibleLayers = presentationLayers().filter(l => l.visible);
+      const visibleLayers = presentationLayers().filter(l => l.visible).map(displaySurface);
       // Assemble land cover below water while preserving the editable exploded stack.
       if (!state.explosion || isTerrainDraped()) {
-        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,footpath:5,road:6,rail:7,building:8};
+        const priority={green:0,beach:1,water:2,hardscape:3,plaza:3,parking:4,road:5,footpath:6,rail:7,building:8};
         const cover = visibleLayers.filter(l=>Object.hasOwn(priority,l.kind));
         cover.sort((a,b)=>priority[a.kind]-priority[b.kind]);
         let k=0;
@@ -336,11 +369,14 @@
 
       const project=cameraProjector();
       const toScreen = (x, y, z) => { const p = project(x, y, z); return { x: cx + p.x * unitScale, y: cy + p.y * unitScale, depth: p.depth }; };
-      const occlusion=draped&&state.terrain.showMesh?terrainOcclusion(toScreen,W,H):null;
+      const occlusion=draped&&state.terrain.showMesh?viewOcclusion(toScreen,W,H,cx,cy,unitScale,exporting?0:dpr):null;
       let maskId=0;
       function paintFace(points,paint,pen=targetCtx){
         const visible=occlusion?.mask(points);
         if(!visible)return paint();
+        if(!isSvg&&visible instanceof Path2D){
+          pen.save();pen.clip(visible,"evenodd");paint();pen.restore();return;
+        }
         if(!visible.length)return;
         const rings=visible.flat();
         if(isSvg){
@@ -549,15 +585,19 @@
           }
         }
 
-        if (t.enabled && t.showMesh && (t.reliefScale ?? 1.0) > 0.05) {
-          const skirts=[];
+        const skirts=[];
+        if (t.enabled && t.showMesh) {
           for(const rim of terrainLayout(N).edges){
             const pts=[toScreen(...rim.at(-1),-2.4),toScreen(...rim[0],-2.4)];
             for(const [x,y] of rim)pts.push(toScreen(x,y,sampleTerrainSlabZ(x,y)));
-            skirts.push({pts,depth:pts[0].depth+pts[1].depth});
+            // Back walls must not be visible through a fold. Front walls
+            // close the plate after painting the terrain and ground overlays.
+            if(!frontTerrainFace(pts[0],pts[1],pts[2]))skirts.push(pts);
           }
-          skirts.sort((a, b) => a.depth - b.depth);
-          skirts.forEach(f => drawPolyPath(f.pts, theme.skirtColor, theme.plateStroke, 0.35 * lw));
+          if(skirts.length){
+            const base=cadSitePlate().map(q=>toScreen(...q,-2.4));
+            drawPolyPath(base,theme.skirtColor,null,0);
+          }
         }
 
         if (showMesh || draped) {
@@ -575,7 +615,7 @@
             }
           }
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
-            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible});
+            paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible,folded:!!occlusion});
           }else{
             const layout=terrainLayout(N),order=terrainPaintOrder(N);
             if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=layout.triangles.length;renderStats.terrainStride=1;}
@@ -594,6 +634,7 @@
             const intact=vectorDrape&&drapedBuckets&&!occlusion&&!wireCol;
             const uv=texture?layout.xy.map(q=>q.map(v=>(v+50)*(texture.size-1)/100)):null;
             for(const [index,f] of faces.entries()){
+              if(showMesh&&!frontTerrainFace(...f.pts))continue;
               if(showMesh||texture){
                 if(texture){
                   drawTexturedTri(targetCtx,texture.tex,texture.size,...f.pts,...f.id.map(i=>uv[i]),overlap,padding);
@@ -635,9 +676,12 @@
 
         if (t.enabled && t.showContours && cachedContours.length) {
           cachedContours.forEach(seg => {
+            const clipped=clipSegment(seg.x1,seg.y1,seg.x2,seg.y2,48,state.siteClipShape);
+            if(!clipped)return;
+            const [x,y,u,v]=clipped;
             groundLine(
-              toScreen(seg.x1, seg.y1, sampleTerrainSlabZ(seg.x1, seg.y1)),
-              toScreen(seg.x2, seg.y2, sampleTerrainSlabZ(seg.x2, seg.y2)),
+              toScreen(x,y,sampleTerrainSlabZ(x,y)),
+              toScreen(u,v,sampleTerrainSlabZ(u,v)),
               seg.major ? theme.contourMajor : theme.contourMinor,
               (seg.major ? 0.95 : 0.45) * lw
             );
@@ -656,6 +700,7 @@
           });
         }
         if(analysisVisible){if(isSvg)svgCollector.push("</g>");else targetCtx.restore();}
+        for(const rim of skirts)drawPolyPath(rim,theme.skirtColor,theme.skirtColor,.45*lw);
       }
 
       // Use a neutral paper base for unclassified ground. This belongs to the
@@ -683,6 +728,14 @@
             while(i<data.length){
               const count=data[i++],points=new Array(count);
               for(let j=0;j<count;j++)points[j]=toScreen(data[i++],data[i++],zBase+data[i++]);
+              if(draped&&state.terrain.showMesh){
+                let area=0;
+                for(let i=1;i+1<points.length;i++){
+                  const a=points[0],b=points[i],c=points[i+1];
+                  area+=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+                }
+                if(area<=0)continue;
+              }
               paintFace(points,()=>drawPolyPath(points,theme.shadowColor,null,0,target),target||targetCtx);
             }
           }

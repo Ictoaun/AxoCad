@@ -60,7 +60,8 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      gl.enable(gl.DEPTH_TEST);
+      // Grid triangles are clockwise after the view's Y flip.
+      gl.frontFace(gl.CW);gl.enable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);
       surface.addEventListener("webglcontextlost",()=>{
         if(terrainGPU?.gl!==gl)return;
         terrainGPU=null;disableTerrainGPU();scheduleScene();

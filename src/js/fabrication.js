@@ -149,7 +149,7 @@
       const point=([x,y])=>[cadRound(x*mm),cadRound(-y*mm)];
       const materialLayers=(o.bridges||o.printDecks)&&master.ground?master.ground:master.layers;
       const faces=kind=>materialLayers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>p.type==="poly"));
-      const waterFaces=faces("water"),buildings=faces("building"),plate=[[master.plate]];
+      const waterFaces=faces("water"),buildings=faces("building").filter(p=>!p.schematicWheel&&!(p.structuralParent&&p.minH>0)),plate=[[master.plate]];
       const water=fabMeet(waterFaces.map(cadFace),plate);
       const pocket=!["engrave","score","flush"].includes(o.treatment)&&water.length>0;
       if(!water.length&&!["engrave","score","flush"].includes(o.treatment))warnings.push("No visible water polygons for the recess.");
@@ -181,7 +181,7 @@
         // One planar owner at a crossing. Unmodified roads still outrank a
         // green-space relief, and a bridge is handled as a separate deck.
         let available=fabMinus(fabMinus(plate,water),protectedLand);
-        const order=["rail","road","footpath","hardscape","beach","green"];
+        const order=["rail","footpath","road","hardscape","beach","green"];
         const last=order.findLast(k=>o.relief[k]||["cut","part"].includes(o.actions[k]));
         for(const k of order){
           const polys=faces(k).map(cadFace);

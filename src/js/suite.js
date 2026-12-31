@@ -59,7 +59,7 @@
       fields(g,{reserve:"Extra depth (mm)"},d=>d.mode==="flat");
       g=group("Surface treatments","Engrave and score only touch exposed stock. Cut removes one local ply. A recess removes whole plies until it reaches the depth. Check actual depths before cutting.");
       fields(g,{contours:"DEM contours"});
-      for(const [k,title] of Object.entries({road:"Roads",footpath:"Paths",rail:"Rails",hardscape:"Hardscape",green:"Green Space",beach:"Beach"})){
+      for(const [k,title] of Object.entries({rail:"Rails",footpath:"Paths",road:"Roads",hardscape:"Hardscape",green:"Green Space",beach:"Beach"})){
         const row=document.createElement("div");
         row.className="fab-treatment wide";
         g.append(row);
@@ -401,7 +401,7 @@
         const rows=el("depths");rows.replaceChildren();
         if(r.verticalFactors.length)add(rows,"p","Vertical factor · "+r.verticalFactors.map(v=>mm(v)+"×").join(" / "));
         for(const d of r.depths){
-          const name=({rail:"Rails",road:"Roads",footpath:"Paths",hardscape:"Hardscape",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
+          const name=({rail:"Rails",footpath:"Paths",road:"Roads",hardscape:"Hardscape",green:"Green space",beach:"Beach",water:"Water"})[d.key]||d.key;
           add(rows,"p",name+" · "+mm(d.min)+(d.max!==d.min?" to "+mm(d.max):"")+" mm"+
             (d.requested==="one ply"?" (one ply)":d.min!==d.requested||d.max!==d.requested?" (requested "+d.requested+" mm)":""));
         }

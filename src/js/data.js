@@ -135,7 +135,10 @@
       const local=box(radiusM+Math.min(100,Math.max(30,radiusM*.1))), context=box(radiusM+Math.min(450,Math.max(180,radiusM*0.35))), wide=box(radiusM+1200);
       const clauses=[];
       const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
-      if(filters.buildings){add('["building"]'); if(filters.bldgParts!==false)add('["building:part"]');}
+      if(filters.buildings){add('["building"]');
+        add('["attraction"~"^(big_wheel|ferris_wheel)$"]');
+        add('["man_made"~"^(tower|water_tower|chimney|cooling_tower)$"]');
+        if(filters.bldgParts!==false)add('["building:part"]');}
       if(filters.rails){
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
@@ -232,11 +235,11 @@
       const cached=osmCache.get(cacheKey),fresh=cached&&Date.now()-cached.time<300000;
       const diag=[],tileAudit=fresh&&cached.tiles?cached.tileAudit||{}:{},vectorAudit={},osAudit=[],failedProviders=[];
       let tileState=null,coverState=null;
-      const frame=(filters.buildings||filters.green)&&gbFrame(lat,lon,reqR);
+      const frame=(filters.buildings||filters.green||filters.roads)&&gbFrame(lat,lon,reqR);
       // Overlap the first regional request with the worldwide sources, but
       // never decompress multiple large OS members in parallel.
       const regional=async area=>{
-        try{return {data:await loadBritishArea(frame,area,signal,filters.buildings,filters.green)};}
+        try{return {data:await loadBritishArea(frame,area,signal,filters.buildings,filters.green,filters.roads)};}
         catch(error){return {error};}
       };
       const firstArea=frame&&regional(frame.areas[0]),woods=[];
@@ -347,11 +350,22 @@
               audit.skipped=data.skipped||[];
               let combined=n;
               for(const extra of data.extra||[]){
-                const kind=extra.name==="Woodland"?"green":"building";
+                const kind=extra.name==="Woodland"?"green":extra.name==="Road"?"road":"building";
                 const other=britishCandidates(frame,extra.records,area,extra.edition,reqR,shape,kind);
                 const info=audit[extra.name]={edition:extra.edition,rejected:other.rejected};
-                if(kind==="green")woods.push({other,info});
-                else combined+=supplementMissingBuildings(result,other,reqR,info);
+                if(kind==="road"){
+                  info.candidates=other.layers[0].primitives.length;
+                  info.accepted=supplementMissingTransport(result,other,reqR,{roads:true},true);
+                  info.omitted=info.candidates-info.accepted;
+                  info.contextRecords=extra.candidates||0;
+                  if(info.accepted)note.push(info.accepted+" generalised OS road links. Widths estimated.");
+                }else if(kind==="green")woods.push({other,info});
+                else{
+                  if(extra.name==="Glasshouse")for(const p of other.layers[0].primitives){
+                    p.structure="glasshouse";p.h=3*48/reqR;
+                  }
+                  combined+=supplementMissingBuildings(result,other,reqR,info);
+                }
               }
               if(combined)note.push("OS "+area+" · "+combined+" supplementary building outlines. Generalised blocks, approximate alignment.");
               if(audit.skipped.length)diag.push("OS "+area+" · "+audit.skipped.join(", "));
@@ -375,7 +389,11 @@
         }
         if(raster)diag.push("Satellite classification: "+raster.provider+" · "+raster.size+"×"+raster.size+" samples · "+raster.agree+" agreeing, "+raster.single+" single-source, "+raster.conflict+" conflicting, "+(raster.unknown+raster.ambiguous)+" unknown/ambiguous cells. Approximate, not an accuracy score.");
         else if(filters.green||filters.water)diag.push("Satellite classification unavailable.");
-        if(filters.green||filters.water)try{note.push(addEstimatedCover(result,raster,reqR,shape,filters));}
+        if(filters.green||filters.water)try{
+          const green=filters.green?await prepareGreenEvidence(raster,result.layers,reqR,shape,signal):undefined;
+          if(!current())return;
+          note.push(addEstimatedCover(result,raster,reqR,shape,filters,green));
+        }
         catch(error){diag.push("Land-cover processing failed: "+error.message);note.push("Mapped geometry retained.");}
         retainSelectedLayers(result,filters);validateLayers(result.layers);
         if(!current())return;
@@ -395,8 +413,12 @@
         if(!layers.some(l=>l.primitives.length)){
           setFetchingUI(false);activeFetchCtrl=null;return setOsmStatus("No usable site features from available sources. Existing drawing preserved. "+lastErr,"err",diag);
         }
-        if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted)?"Partial site · OS building outlines only, no transport coverage.":"Partial site · no building footprints or transport geometry were available.");
+        if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted||a.Road?.accepted||a.ImportantBuilding?.accepted||a.Glasshouse?.accepted)?"Partial site · OS OpenMap Local fallback. Check coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
+        if(counts.retrieved)diag.unshift(counts.retrieved+" OSM elements received, including context outside the boundary. "+(counts.nonSolidEnvelopes||0)+" outlines represented by mapped parts.");
+        if(counts.schematicWheels||counts.unresolvedStructures)note.push((counts.schematicWheels||0)+" schematic wheels, "+(counts.unresolvedStructures||0)+" incomplete wheel outlines omitted. No schematic fabrication parts.");
+        for(const a of osAudit)if(a.Road)diag.push("OS "+a.area+" · "+a.Road.accepted+" of "+a.Road.candidates+" local road links added. Others too close, obstructed or short.");
+        if(counts.rasterFallback)note.push("Complex cover uses the conservative raster mask.");
         if(counts.repairedAreas||counts.rejectedAreas)note.push("Geometry check: "+counts.repairedAreas+" recovered, "+counts.rejectedAreas+" rejected.");
         if(!fresh&&!reduced&&detailedHasFeatures&&usedDetailed&&elements.length<30000){
           if(osmCache.size>=4)osmCache.delete(osmCache.keys().next().value);
@@ -408,6 +430,9 @@
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
+            receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,
+            schematicWheels:counts.schematicWheels||0,incompleteStructures:counts.unresolvedStructures||0,
+            rasterFallback:!!counts.rasterFallback,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
               buildingsBelow005m2:counts.subthreshold||0,hiddenRailways:counts.excludedRails||0,hiddenTransport:counts.hiddenTransport||0},
             buildingRecovery:{automatic:true,vector:vectorAudit,osOpenMapLocal:osAudit},
@@ -448,16 +473,17 @@
             const key=p.surfaceType||p.surfaceClass||"unspecified";
             r.surfaceTypes[key]=(r.surfaceTypes[key]||0)+1;
           }
-          if(p.generalized&&!p.estimatedCover)r.supplementary++;
+          if(p.generalized||p.estimatedCover)r.supplementary++;
           if(p.boundaryTrimM2||p.tileTrimM2)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
           if(p.estimatedWidth)r.estimatedWidths++;
+          if(p.schematicWheel)r.schematicWheels=(r.schematicWheels||0)+1;
           if(p.estimatedRoof)r.estimatedRoofs++;
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
           if(p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
-          else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof)r.estimated++;
+          else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof||p.schematicWheel)r.estimated++;
           else if(p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;
         }
@@ -465,7 +491,7 @@
       });
       const total=k=>categories.reduce((n,r)=>n+r[k],0);
       const osRows=scope?.buildingRecovery?.osOpenMapLocal;
-      const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0),0):0;
+      const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0)+(Number(o?.ImportantBuilding?.accepted)||0)+(Number(o?.Glasshouse?.accepted)||0),0):0;
       const partial=scope?.vectorCoverage?.failed?.length||0;
       const summary=(osAdded?osAdded+" supplementary OS outlines. ":"")+
         (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
@@ -476,5 +502,6 @@
         completeness:"Unknown. Counts refer to clipped pieces, including parts. Sources can share the same original mapping.",
         bridgeElevation:"Terrain envelopes and relative grade separation are estimates. Elevation tags require a compatible vertical datum.",
         recoveredByLayer:categories.map(r=>[r.layer,r.supplementary]),acquisition:scope,credits:sourceCredits(state.dataSources),terrain:t.heightsM?{source:t.sourceLabel,mode:t.mode,
-          gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null}:null};
+          gridSize:t.gridSize,nodeSpacingM:getMetersPerSlab()*100/(t.gridSize-1),interpolatedNodes:t.interpolatedNodes||0,accuracyM:null,
+          stillWaterEstimates:t.stillWater?.estimates||[],adjustedInteriorNodes:t.stillWater?.original?.length||0}:null};
     }

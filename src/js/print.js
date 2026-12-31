@@ -125,7 +125,7 @@
       const span=m.span*1000/o.scale,mm=span/96,xy=([x,y])=>[x*mm,-y*mm],half=span/2;
       const profile=poly=>new C(poly.map(r=>r.map(xy)),"EvenOdd");
       const mapped=kind=>m.layers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>p.type==="poly"));
-      const buildings=mapped("building"),plate=profile([m.plate]);
+      const buildings=mapped("building").filter(p=>!p.schematicWheel),plate=profile([m.plate]);
       let precisionRebuilds=0,contactReliefs=0,microVoids=0,tooThin=0,loose=0,checkedPairs=0,skipped=0,hybridJob=null;
       const out=(solid,id,role,extra={})=>{
         if(solid.status()!=="NoError")throw Error(id+" · "+solid.status());

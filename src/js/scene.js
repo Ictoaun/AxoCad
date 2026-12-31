@@ -94,7 +94,7 @@
       activeDemRequestId++;
       activeWindRequestId++;
       const t = state.terrain;
-      t.enabled = false; t.interpolatedNodes=0; t.heightsM = null; t.minM = 0; t.maxM = 0; t.mode = "none";
+      t.enabled = false; t.interpolatedNodes=0; t.stillWater=null; t.heightsM = null; t.minM = 0; t.maxM = 0; t.mode = "none";
       t.sourceLabel = "No DEM loaded";
       state.analysisOverlay = "none"; state.showFlowPaths = false; state.showWind = false; state.windRoseBins = null;
       state.windDirDeg = 235; state.windSpeedMs = 6;
@@ -160,8 +160,13 @@
           if(layers[i]===paved[0])layers[i]=merged;else layers.splice(i,1);
         }
       }
+      // Normalise the old default order once. Custom stacks retain their
+      // positions and a saved offset stays with its named layer.
+      const path=layers.findIndex(l=>l.kind==="footpath"),road=layers.findIndex(l=>l.kind==="road");
+      if(path>=0&&road===path+1&&layers.filter(l=>l.kind==="road"||l.kind==="footpath").length===2)
+        [layers[path],layers[road]]=[layers[road],layers[path]];
       if(layers.length===7&&["building","road","footpath","hardscape","green","beach","water"].every(k=>layers.some(l=>l.kind===k))){
-        layers.splice(layers.findIndex(l=>l.kind==="road")+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
+        layers.splice(Math.max(path,road)+1,0,{name:"Rails",kind:"rail",color:"#776282",fill:null,
           desc:"0 Railway tracks",visible:false,opacity:1,extrude:false,solidOnly:false,customColor:false,primitives:[]});
       }
       return layers;

@@ -125,6 +125,10 @@
             const points=ensureCCW(p.points);
             const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH]);
             if(seen.has(key))continue;seen.add(key);
+            if(p.schematicWheel&&p.points.length===4){
+              for(const f of wheelMesh(p,datum.max,hScale).walls)face(gWall,f);
+              continue;
+            }
             if(p.roofH&&p.roofShape!=="flat"&&!holes.length){
               const {walls,roofs}=buildExtrudedFaces(p,datum.max,hScale,true,bottom);
               if(roofs.length&&walls.length){
@@ -499,7 +503,7 @@
           if (p.type === "poly" && p.points?.length >= 3) {
             const ring = ensureCCW(p.points).slice().reverse().map(pt=>toCoord(...pt)); ring.push(ring[0]);
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, structure:p.structure,structural_parent:p.structuralParent,schematic_wheel:p.schematicWheel,surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, highway:p.highway,service:p.service,access:p.access,grade:p.grade,deck_min_m:p.deckMinM,deck_elevation_m:p.deckElevationM,embankment:p.embankment,
               ...(l.kind==="rail"?{railway:p.railway,rail_status:p.railStatus,reference_only:p.referenceOnly,buried:p.buried,gauge:p.gauge,service:p.service,usage:p.usage}:{}), source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
@@ -1249,7 +1253,7 @@
         };
         const blockers=[];
         for(const l of primary.layers)for(const p of l.primitives)
-          if(p.type==="poly"&&!p.bridge&&!p.referenceOnly)blockers.push(indexFace(cadFace(p)));
+          if(p.type==="poly"&&!p.bridge&&!p.referenceOnly&&!p.treeCrown)blockers.push(indexFace(cadFace(p)));
         let routes;
         for(const kind of kinds){
           const evidence=source(kind).filter(p=>p.type==="poly"&&!p.bridge).map(cadFace);
@@ -1286,7 +1290,7 @@
     }
     // Recover only long, clearly distinct vector routes, never a parallel
     // duplicate or a line through a mapped building or water polygon.
-    function supplementMissingTransport(primary,vector,radius,filters){
+    function supplementMissingTransport(primary,vector,radius,filters,independentRoads=false){
       const size=640,scale=size/96,mps=radius/48,clearance=2.5/mps;
       const relevant=primary.layers.filter(l=>["building","water","road","footpath","rail"].includes(l.kind));
       let occupancy=footprintPixels(relevant,radius,size);
@@ -1304,7 +1308,7 @@
       for(const kind of ["road","footpath","rail"]){
         if(!filters[FILTER_FOR_KIND[kind]]||kind==="rail"&&primary.counts?.excludedRails)continue;
         const layer=primary.layers.find(l=>l.kind===kind),back=vector.layers.find(l=>l.kind===kind);
-        if(!layer.primitives.length)continue;
+        if(!layer||!back||!layer.primitives.length&&!independentRoads)continue;
         const additions=[];
         for(const p of back.primitives){
           if(p.type!=="polyline"||p.points.length<2)continue;
@@ -1329,6 +1333,11 @@
           // crossing or a speculative snap. Keep the original source coordinates.
           const stub=kind!=="rail"&&!p.bridge&&clear*mps>=8&&clear>=len*.60&&
             (lastClear-firstClear-clear)*mps<.01&&Math.max(firstClear,len-lastClear)*mps<=6;
+          if(independentRoads){
+            // No speculative parallel lanes or unsupported grade crossings.
+            if(!p.sourceIds?.includes("osgb")||p.bridge||!stub)continue;
+            if(additions.some(other=>p.points.every(([x,y])=>other.points.some((q,i,a)=>i&&distPtToSeg(x,y,...a[i-1],...q)<clearance))))continue;
+          }
           if(!obstructed&&(len*mps>=12&&clear/len>=.90||stub))
             additions.push({...p,estimatedWidth:true,generalized:true});
         }
@@ -1358,13 +1367,68 @@
 
     // Refine only the cut-outs, never the source classification. A single
     // land-cover cell can contain a wall, a driveway and a strip of garden.
-    function addEstimatedCover(result,raster,radius,shape,filters){
+    // Keep a raster boundary only where it is the sole land-cover evidence.
+    // Removing antialiased occupied pixels used to erode a full pixel along
+    // roads. Intersect positive observations with the actual vector free area.
+    function clipGreenEvidence(classes,n,layers,radius,shape){
+      const plate=buildClipPolygon(48,shape),boxes=[],unit=96/n;
+      for(let y=0;y<n;y++)for(let x=0;x<n;){
+        if(classes[y*n+x]!==1){x++;continue;}
+        const start=x;
+        while(x<n&&classes[y*n+x]===1)x++;
+        boxes.push(...rectProfile(start*unit-48,y*unit-48,x*unit-48,(y+1)*unit-48));
+      }
+      if(!boxes.length)return [];
+      if(boxes.length>18000)throw Error("Fragmented satellite observations");
+      const barriers=Object.values(cadTransport(layers,plate,1,true,radius/48)).flat();
+      for(const l of layers)if(!["road","rail","footpath"].includes(l.kind))for(const p of l.primitives)
+        if(p.type==="poly"&&!p.bridge&&!p.referenceOnly&&!p.treeCrown)barriers.push(cadFace(p));
+      const open=subtractProfiles(meetProfiles(boxes,[[plate]]),barriers);
+      return open.map(([points,...holes])=>({points,holes})).filter(p=>isSimpleRing(p.points)&&p.holes.every(isSimpleRing));
+    }
+
+    // The complete road union can take longer than parsing a dense district.
+    // Send only geometry, never the project, settings or untrusted source code.
+    function prepareGreenEvidence(raster,layers,radius,shape,signal){
+      if(!raster?.classes?.includes(1)||typeof Worker==="undefined")return;
+      if(signal?.aborted)throw new DOMException("Cancelled","AbortError");
+      return new Promise((resolve,reject)=>{
+        let worker,timer,url;
+        const finish=(value,error)=>{
+          clearTimeout(timer);
+          signal?.removeEventListener("abort",cancel);
+          worker?.terminate();
+          if(url)URL.revokeObjectURL(url);
+          if(error)reject(error);else resolve(value);
+        };
+        const cancel=()=>finish(null,new DOMException("Cancelled","AbortError"));
+        try{
+          const core=workshopSource.split("/*clip-start*/")[1].split("/*clip-end*/")[0];
+          const code=[core,"const profileGrid="+profileGrid+";",
+            ...Object.entries({rectProfile,meetProfiles,subtractProfiles,cadFace,cadKey,cadRound}).map(([k,f])=>"const "+k+"="+f+";"),
+            ...[signedPolyArea,clipPaths,profileOp,fromTree,buildClipPolygon,cadTransport,isSimpleRing,clipGreenEvidence].map(f=>f.toString()),
+            "self.onmessage=e=>self.postMessage(clipGreenEvidence(...e.data));"].join("\n");
+          url=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+          worker=new Worker(url);
+          signal?.addEventListener("abort",cancel,{once:true});
+          timer=setTimeout(()=>finish(null),20000);
+          worker.onerror=e=>{e.preventDefault();finish(undefined);};
+          worker.onmessage=e=>finish(e.data);
+          worker.postMessage([raster.classes,raster.size,layers.map(({kind,primitives})=>({kind,
+            primitives:primitives.map(({type,points,holes,widthM,treeCrown,x1,y1,x2,y2,bridge,referenceOnly,buried})=>
+              ({type,points,holes,widthM,treeCrown,x1,y1,x2,y2,bridge,referenceOnly,buried}))})),radius,shape]);
+        }catch{finish(undefined);}
+      });
+    }
+
+    function addEstimatedCover(result,raster,radius,shape,filters,prepared){
       if(!raster)return "Satellite land cover unavailable. Using mapped features only.";
       const {size:n}=raster,{layers}=result;
       const classes=raster.classes||classifyRaster(raster,ESA_PALETTE);
       if(!classes||!Number.isInteger(n)||classes.length!==n*n)throw Error("Invalid land-cover grid");
       const factor=clamp(Math.floor(672/n),2,8),size=n*factor;
-      const occupied=footprintPixels(layers,radius,size);
+      // A removable tree symbol cannot erase the ground evidence beneath it.
+      const occupied=footprintPixels(layers.map(l=>l.kind==="green"?{...l,primitives:l.primitives.filter(p=>!p.treeCrown)}:l),radius,size);
       const islands=layers.find(l=>l.kind==="water").primitives.flatMap(p=>(p.holes||[]).map(points=>({type:"poly",points})));
       const land=islands.length?footprintPixels([{primitives:islands}],radius,size):null;
       const independent=filters.water&&classes.includes(2)?independentWaterCells(classes,n,layers,radius):null;
@@ -1398,7 +1462,15 @@
         // A tiny remainder after obstructed cells are cut out is not a
         // resolved water body at the classifier's native resolution.
         const resolution=Math.max(10,2*radius/n);
-        const estimates=maskToAreas(mask,size,shape).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
+        let faces;
+        if(k===1&&sources.size){
+          try{
+            if(prepared===null)result.counts.rasterFallback=true;
+            else faces=prepared??clipGreenEvidence(classes,n,layers,radius,shape);
+          }
+          catch{result.counts.rasterFallback=true;}
+        }
+        const estimates=(faces??maskToAreas(mask,size,shape)).filter(p=>meaningfulSupplement(p,radius,k===2?resolution*resolution/2:8,k===2?resolution/4:0.8)).map(p=>({type:"poly",closed:true,...p,estimatedCover:true,source,sourceIds,coverageEvidence,coverageResolutionM:Math.max(10,2*radius/n),...(k===2?{waterType:"satellite-classified water"}:{fill:"#acc69e"})}));
         if(!estimates.length)continue;
         providers.add(source);layer.primitives=estimates.concat(layer.primitives);added+=estimates.length;
       }
