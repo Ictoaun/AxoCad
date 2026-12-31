@@ -933,6 +933,9 @@
           if (!pos || !Number.isFinite(Number(pos.x)) || !Number.isFinite(Number(pos.y))) delete state.calloutPositions[key];
           else state.calloutPositions[key] = { x: clamp(Number(pos.x), 0, 100), y: clamp(Number(pos.y), 0, 100) };
         });
+        if(!["transparent","white","custom"].includes(state.backgroundMode))state.backgroundMode="white";
+        for(const k of ["rimColor","backgroundColor"])if(!/^#[0-9a-f]{6}$/i.test(state[k]))state[k]=paperDefaults[k];
+        state.rimWeight=clamp(state.rimWeight,.15,2);
         if (!["anchor", "layer"].includes(state.calloutSort)) state.calloutSort = "anchor";
         if (typeof state.showCalloutLeaders !== "boolean") state.showCalloutLeaders = true;
         if (!["right", "left", "float", "none"].includes(state.calloutSide)) state.calloutSide = "right";

@@ -62,6 +62,33 @@
       plateLayouts.set(key,layout);return layout;
     }
 
+    // The near side of a convex plate occludes everything inside it. Join
+    // adjoining wall strips into one face so raster and SVG viewers never
+    // antialias internal edges separately. Only projection varies per orbit.
+    let cachedRim;
+    function terrainRim(raised){
+      const t=state.terrain,n=raised?t.gridSize:2;
+      const key=[raised,n,state.siteClipShape,t.minM,t.reliefScale,state.siteRadiusM].join("|");
+      if(cachedRim?.key===key && cachedRim.dem===t.heightsM)return cachedRim.rings;
+      const rings=terrainLayout(n).edges.map(edge=>edge.map(([x,y])=>[x,y,raised?sampleTerrainSlabZ(x,y):0]));
+      cachedRim={key,dem:t.heightsM,rings};
+      return rings;
+    }
+    function projectRim(raised,project){
+      const runs=[],edges=terrainRim(raised).map(edge=>{
+        const top=edge.map(p=>project(...p)),a=project(edge[0][0],edge[0][1],-2.4),b=project(edge.at(-1)[0],edge.at(-1)[1],-2.4);
+        return frontTerrainFace(b,a,top[0])?null:{top,a,b};
+      });
+      const start=edges.indexOf(null)+1;
+      let run;
+      for(let i=0;i<edges.length;i++){
+        const pts=edges[(i+start)%edges.length];
+        if(!pts){run=null;continue;}
+        if(!run){run={top:[pts.top[0]],bottom:[pts.a]};runs.push(run);}
+        run.top.push(...pts.top.slice(1));run.bottom.push(pts.b);
+      }
+      return runs;
+    }
     function getTerrainMesh(pixelsPerSlab,exact){
       const t=state.terrain, N=t.gridSize;
       const key=[N,t.enabled,t.minM,t.reliefScale,state.siteRadiusM,state.siteClipShape].join("|");

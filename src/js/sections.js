@@ -14,6 +14,7 @@
         }
         secCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         secCtx.clearRect(0, 0, W, H);
+        if(drawingPaper()){secCtx.fillStyle=drawingPaper();secCtx.fillRect(0,0,W,H);}
       }
 
       const mps = getMetersPerSlab();
@@ -66,7 +67,7 @@
 
       if (isSvg) {
         svgOut.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`);
-        svgOut.push(`<rect width="${W}" height="${H}" fill="#ffffff"/>`);
+        if(drawingPaper())svgOut.push(`<rect width="${W}" height="${H}" fill="${drawingPaper()}"/>`);
       }
 
       // Grid lines

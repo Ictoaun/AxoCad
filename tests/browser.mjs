@@ -1,3 +1,4 @@
+import {paperChecks} from "./paper-checks.mjs";
 import {regionalChecks} from './regional-checks.mjs';
 import {structureChecks} from './structure-checks.mjs';
 import {crossingChecks} from './crossing-checks.mjs';
@@ -79,6 +80,8 @@ async function load(p,f,shape='square'){
 }
 async function frame(p,scenario){
  return p.evaluate(scenario=>{
+  // Match the immutable reference paper for the geometry comparison. Test default white separately.
+  Object.assign(state,{backgroundMode:'custom',backgroundColor:'#f6f8fb'});
   if(scenario==='exploded'){state.terrain.enabled=false;state.explosion=36;}
   else if(scenario==='steep'){
    const N=17, h=Array.from({length:N*N},(_,i)=>20+100*Math.exp(-(((i%N)/(N-1)-.5)**2+(Math.floor(i/N)/(N-1)-.5)**2)*17));
@@ -307,6 +310,7 @@ try{
   }finally{regionalDEM=original;}
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
+ const paperPage=await open('dist/AxoCAD.html');results.paper=await paperChecks(paperPage);await paperPage.close();check('site wall, pinned labels and transparent paper');
  const edge=await open('dist/AxoCAD.html');results.sidewall=await sidewallChecks(edge);results.crossing=await crossingChecks(edge);results.structures=await structureChecks(edge);results.regional=await regionalChecks(edge);await edge.close();check('opaque front wall in Canvas, GPU, close view and circular sites');
  const folds=await open('dist/AxoCAD.html');results.terrain=await terrainChecks(folds);await folds.close();
  check('terrain folds, hidden features, draping area and height, graded bridge contacts and foundations');

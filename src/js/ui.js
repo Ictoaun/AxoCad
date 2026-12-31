@@ -243,9 +243,19 @@
     document.querySelectorAll(".cam-preset").forEach(btn => btn.addEventListener("click", () => { state.yaw = +btn.dataset.yaw; state.pitch = +btn.dataset.pitch; state.projection = btn.dataset.proj; fitDrawing(); }));
     document.querySelectorAll(".cam-dir").forEach(btn => btn.addEventListener("click", () => { state.yaw = +btn.dataset.yaw; fitDrawing(); }));
     document.getElementById("sel-proj").addEventListener("change", e => { state.projection = e.target.value; syncControlsFromState(); renderScene(); });
-    document.getElementById("sel-theme").addEventListener("change", e => { state.theme = e.target.value; cachedTerrainTexKey = ""; renderScene(); });
+    document.querySelectorAll("[data-paper]").forEach(field=>field.addEventListener("input",()=>{
+      const k=field.dataset.paper;
+      state[k]=field.type==="checkbox"?field.checked:field.type==="number"?clamp(+field.value,.15,2):field.value;
+      if(k==="preserveCallouts")state.labelLayout=null;
+      if(field.type!=="number")syncPaper();
+      scheduleScene();
+    }));
+    document.getElementById("reset-paper").addEventListener("click",()=>{
+      Object.assign(state,paperDefaults,{labelLayout:null});syncPaper();renderScene();
+    });
+    document.getElementById("sel-theme").addEventListener("change", e => { state.theme = e.target.value; updateLayerList(); cachedTerrainTexKey = ""; renderScene(); });
     document.getElementById("sel-font").addEventListener("change", e => { state.fontFamily = e.target.value; renderScene(); });
-    document.getElementById("sel-callout").addEventListener("change", e => { state.calloutSide = e.target.value; state.calloutGroupOffset={x:0,y:0}; syncCalloutPlacementControls(); scheduleScene(); });
+    document.getElementById("sel-callout").addEventListener("change", e => { state.calloutSide = e.target.value; syncCalloutPlacementControls(); scheduleScene(); });
     document.getElementById("sel-callout-sort").addEventListener("change", e => { state.calloutSort = e.target.value === "layer" ? "layer" : "anchor"; renderScene(); });
     document.getElementById("sel-callout-arrange").addEventListener("change", e => { state.calloutArrange = e.target.value; state.calloutOffsets={};state.calloutPositions={};renderScene(); });
     document.getElementById("sl-callout-scale").addEventListener("input", e => { state.calloutScale = clamp(Number(e.target.value) || 100, 75, 130); syncCalloutPlacementControls(); scheduleScene(); });
@@ -260,7 +270,7 @@
     document.getElementById("sl-export-frame-inset").addEventListener("input", e => { state.exportFrameInset = +e.target.value; document.getElementById("val-export-frame-inset").textContent = `${state.exportFrameInset} px`; });
     document.getElementById("sl-callout-x").addEventListener("input", e => { state.calloutX = +e.target.value; syncCalloutPlacementControls(); scheduleScene(); });
     document.getElementById("sl-callout-y").addEventListener("input", e => { state.calloutY = +e.target.value; syncCalloutPlacementControls(); scheduleScene(); });
-    document.getElementById("btn-callout-reset").addEventListener("click", () => { state.calloutX = 80; state.calloutY = 45; state.calloutPositions = {}; state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; syncControlsFromState(); renderScene(); });
+    document.getElementById("btn-callout-reset").addEventListener("click", () => { state.labelLayout=null; state.calloutX = 80; state.calloutY = 45; state.calloutPositions = {}; state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; syncControlsFromState(); renderScene(); });
     document.getElementById("inp-diagram-title").addEventListener("input", e => { state.diagramTitle = e.target.value; scheduleScene(); });
     document.getElementById("inp-diagram-sub").addEventListener("input", e => { state.diagramSub = e.target.value; scheduleScene(); });
     document.getElementById("chk-extrude").addEventListener("change", e => { state.extrude = e.target.checked; renderScene(); });

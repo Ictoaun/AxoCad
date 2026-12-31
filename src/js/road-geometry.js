@@ -563,6 +563,7 @@
         }
         hit={style,view:{},primitives:merged.concat(other)};paintSurfaces.set(id,hit);
       }
+      sourceLayer.set(hit.view,sourceLayer.get(layer)||layer);
       return Object.assign(hit.view,layer,{primitives:hit.primitives});
     }
 
