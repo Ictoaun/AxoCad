@@ -472,7 +472,8 @@
       let excludedRails=0;
       const hardscapeAudit={unverifiedParcels:0,examples:[],openBoundaries:0,invalid:0,
         clippedCandidates:0,trimmed:0,overlapped:0,unresolved:0,excludedLevels:0};
-      const groundGreen=new Set();
+      const groundGreen=new Set(),parkingHints=[],aisleSamples=[],boundedAreas=[];
+      const inside=(p,q)=>pointInPoly(...q,p.points)&&!(p.holes||[]).some(h=>pointInPoly(...q,h));
       function recordUnverified(t,ring){
         if(!/^(brownfield|industrial|commercial|retail|depot|yard)$/.test(t.landuse)||t.surface||t["surface:material"])return;
         const area=clipPolygonToConvex(ring.map(q=>toMeters(...q)),clipPoly);
@@ -561,7 +562,7 @@
         const touchesEdge=holes.some(h=>h.some(([x,y])=>shape==="square"?Math.max(Math.abs(x),Math.abs(y))>=radiusM-0.001:clipPoly.some((a,i)=>distPtToSeg(x,y,...a,...clipPoly[(i+1)%clipPoly.length])<0.001)));
         if(!isSimpleRing(clipped)||holes.some(h=>!isSimpleRing(h))||touchesEdge){
           const fixed=clipFaces(outer,sourceHoles,clipPoly,true).map(p=>({points:ensureCCW(p.points.map(toSlab)),holes:p.holes.map(h=>ensureCCW(h.map(toSlab)).reverse())}));
-          if(fixed===null)return;
+          if(!fixed.length&&(tgt===parking||tgt===plazas))hardscapeAudit.invalid++;
           if(fixed.length){repairedAreas++;for(const p of fixed)tgt.push({type:"poly",closed:true,sourceRef,...opts,...p,geometryRepaired:true});}
           else rejectedAreas++;
           return;
@@ -629,6 +630,14 @@
         const t = el.tags || {};
         if (el.type === "relation" && ["route","route_master","waterway","boundary"].includes(t.type)) return;
         if (el.geometry?.some(g=>!Number.isFinite(g?.lon)||!Number.isFinite(g?.lat))){invalidWays++;return;}
+        if(f.parking&&el.type==="node"&&/^(parking|parking_entrance|bicycle_parking|motorcycle_parking|loading_bay)$/.test(t.amenity)
+            &&Number.isFinite(el.lon)&&Number.isFinite(el.lat)){
+          const xy=toSlab(toMeters(el.lon,el.lat));
+          if(pointInPoly(...xy,buildClipPolygon(48,shape))){
+            const eligible=t.amenity==="parking"&&classifySite(t).isParking&&!t.building;
+            parkingHints.push({xy,ref:sourceRef,kind:t.amenity,eligible});
+          }
+        }
         const track=el.type==="way"&&!t.building&&!t["building:part"]?trackInfo(t):null;
         if(track){
           // A former railway may now be a mapped trail. A street-running
@@ -696,6 +705,14 @@
           const pts = el.geometry.map(g => [g.lon, g.lat]);
           const closed = pts.length >= 4 && Math.abs(pts[0][0] - pts[pts.length - 1][0]) < 1e-6 && Math.abs(pts[0][1] - pts[pts.length - 1][1]) < 1e-6;
           const ring = closed ? pts.slice(0, -1) : pts;
+          if(f.parking&&!isBldg&&!isPart){
+            // A point, access line, fence or zoning boundary by itself cannot define an area.
+            if(t.service==="parking_aisle"&&t.highway==="service"&&!transportInfo(t).bridge)
+              aisleSamples.push({ref:sourceRef,xy:pts.map(q=>toSlab(toMeters(...q)))});
+            if(closed&&t.area==="yes"&&!relationMembers.has(el.id)&&
+               Object.keys(t).every(k=>/^(area|name|source|access|operator|level|capacity)$/.test(k))&&
+               (!t.level||t.level==="0"))addArea(ring,null,boundedAreas);
+          }
           if((f.parking||f.plazas)&&!isBldg&&!isPart&&!highwayClass){
             if(closed&&!isPlaza&&!isParking&&!isGreen&&!isWaterA)recordUnverified(t,ring);
             if(!closed&&(isPlaza||isParking))hardscapeAudit.openBoundaries++;
@@ -875,16 +892,32 @@
 
       // Resolve only physical ground conflicts. Broad park envelopes,
       // overhanging storeys and tree crowns are not ground exclusion masks.
+      // Use a mapped, otherwise unclassified area only with a point AND
+      // an interior aisle. Do not grow polygons from entrance locations.
+      const unknown=parkingHints.filter(q=>!parking.some(p=>inside(p,q.xy)));
+      for(const area of boundedAreas){
+        const hit=unknown.filter(q=>q.eligible&&inside(area,q.xy));
+        if(hit.length!==1||boundedAreas.some(a=>a!==area&&inside(a,hit[0].xy)))continue;
+        const lane=aisleSamples.find(a=>a.xy.length>=2&&a.xy.every(q=>inside(area,q)));
+        if(!lane||[...green,...buildings,...water,...plazas,...parking].some(p=>
+          p.points&&inside(area,getRingInteriorProbe(p.points)||p.points[0])))continue;
+        parking.push({...area,surfaceType:"parking",estimatedCover:true,estimatedBoundary:true,
+          evidenceRefs:[hit[0].ref,lane.ref],source:"OpenStreetMap · area, parking point and aisle"});
+      }
+      hardscapeAudit.parkingPoints=parkingHints.length;
       hardscapeAudit.clippedCandidates=parking.length+plazas.length;
       if(hardscapeAudit.clippedCandidates){
-        const masks=buildings.filter(p=>!(p.minH>0)&&!p.schematicWheel)
-          .concat(water,beaches,roadAreas,footpathAreas,green.filter(p=>groundGreen.has(p.sourceRef)&&!p.canopy));
+        const masks=water.concat(beaches,roadAreas,footpathAreas,green.filter(p=>groundGreen.has(p.sourceRef)&&!p.canopy));
         reconcileGround([parking,plazas],masks,radiusM,hardscapeAudit,"paving");
         // Park boundaries include parking and footways. Keep the park's
         // actual outer extent but don't classify its mapped car park as grass.
         reconcileGround([green],parking.concat(plazas),radiusM,hardscapeAudit,"park");
       }
 
+      const unmet=unknown.filter(q=>!parking.some(p=>inside(p,q.xy)));
+      hardscapeAudit.unmatchedPoints=unmet.length;
+      hardscapeAudit.pointExamples=unmet.slice(0,40);
+      hardscapeAudit.inferredFromPoints=parking.filter(p=>p.evidenceRefs).length;
       const makeCategory = (name, kind, desc, color, fill, primitives, extra = {}) => ({
         name, kind, desc: `${primitives.length} ${desc}`, color, fill,
         visible: primitives.length > 0, opacity: 1, extrude: kind === "building", solidOnly: !["building", "rail", "road", "footpath"].includes(kind),

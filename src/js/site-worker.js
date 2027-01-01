@@ -3,7 +3,7 @@
     // as structured messages, including downloaded tags and coordinates.
     function siteWorkerCode(){
       const shared=[
-        polygonParts,clipFaces,reconcileGround,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
+        recoverPaving,polygonParts,clipFaces,reconcileGround,riverJunctions,makeSiteIndex,clamp,wrapLon,normalizeOsmColor,signedPolyArea,ensureCCW,
         classifySite,distPtToSeg,rdpOpen,rdpClosed,rasterizeRoadSDF,extractSDFContours,
         getRingInteriorProbe,buildPolygonsWithHoles,footprintPixels,buildClipPolygon,
         clipPolygonToConvex,clipSegment,stitchRelationRings,parseOsmLengthMeters,
@@ -30,7 +30,7 @@
         coverTests=tests;
         // Keep one full input for multipolygon relations and directed coasts.
         // Deliver bounded batches so the UI can paint and cancel between them.
-        const {layers,counts}=parseOSMElements(...args);
+        const {layers,counts}=args[0].regional?recoverPaving(args[0]):parseOSMElements(...args);
         const total=layers.reduce((n,l)=>n+l.primitives.length,0);
         self.postMessage({kind:"start",counts,total,layers:layers.map(l=>({...l,primitives:[]}))});
         layers.forEach(({primitives},index)=>{
@@ -84,7 +84,7 @@
 
     async function prepareSiteGeometry(args,signal,progress){
       if(signal?.aborted)throw new DOMException("Site cancelled","AbortError");
-      if(args[0].length>=300){
+      if(args[0].regional||args[0].length>=300){
         try{return await processSiteInWorker(args,signal,progress);}
         catch(error){
           if(signal?.aborted)throw error;
@@ -94,5 +94,5 @@
           if(signal?.aborted)throw new DOMException("Site cancelled","AbortError");
         }
       }
-      return parseOSMElements(...args);
+      return args[0].regional?recoverPaving(args[0]):parseOSMElements(...args);
     }

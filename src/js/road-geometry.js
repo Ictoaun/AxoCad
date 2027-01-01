@@ -546,7 +546,7 @@
       if(hit?.style!==style){
         const groups=new Map(),other=[];
         for(const p of id){
-          if(p.type!=="poly"||p.canopy||p.treeCrown||p.bridge){other.push(p);continue;}
+          if(p.type!=="poly"||p.canopy||p.treeCrown||p.bridge||p.regionalSurface){other.push(p);continue;}
           const k=(layer.kind==="green"&&!layer.customColor?p.fill:"")+(p.estimatedCover?"/estimate":"/mapped");
           if(!groups.has(k))groups.set(k,[]);
           groups.get(k).push(p);

@@ -94,9 +94,9 @@
         landuse:"reservoir|salt_pond", man_made:"reservoir", leisure:"swimming_pool", amenity:"fountain", waterway:"riverbank|dock", basin:"retention", reservoir_type:"water_storage|drinking_water"
       },
       beaches:{natural:"beach|sand|shingle",landcover:"sand|shingle|beach|sand_beach|pebble_beach",landuse:"beach"},
-      parking:{amenity:"parking|parking_space|parking_spaces|motorcycle_parking|car_parking|bicycle_parking|truck_parking|bus_parking|parking_area|loading_bay",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|car_park|parking_area|surface_parking_lot|loading_bay|truck_parking|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
-      plazas:{place:"square",industrial:"hardstanding|hard_standing|paved_yard|loading_bay",man_made:"hardstanding|paved_area|paved_yard",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square|hard_surface|hard_stand|pedestrian_zone|paved_yard|paved_courtyard|paved_plaza|service_yard|loading_bay|loading_area|bus_apron|concrete|asphalt",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
-        surface:"asphalt|asphalt:concrete|concrete:paving_stones|concrete:tiles|stone_pavers|granite_setts|paving_stones:bricks|clinker|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs|concrete_paving_stones|paving_stones:concrete|paving_stones:stone|granite|concrete_tiles|paving_blocks|asphalt:lanes|stone_paving|paving_stones:lanes|concrete_slabs|concrete_blocks|interlocking_pavers|bitumen",
+      parking:{amenity:"parking|parking_space|parking_spaces|motorcycle_parking|car_parking|bicycle_parking|truck_parking|bus_parking|parking_area|loading_bay|loading_dock|car_sharing_parking|motorhome_parking",landuse:"parking|car_park|parking_lot",parking:"surface|parking_lot|car_park|parking_area|surface_parking_lot|loading_bay|truck_parking|surface_parking|street_side|layby|parking_bay|lay_by|surface_lot|park_and_ride"},
+      plazas:{place:"square",industrial:"hardstanding|hard_standing|paved_yard|loading_bay|loading_area|service_yard|forecourt",man_made:"hardstanding|paved_area|paved_yard|hard_standing|pavement|loading_bay",landuse:"plaza|hardstanding|paved|forecourt|courtyard|pedestrian|square|hardscape|hard_standing|paved_area|pedestrian_area|public_square|esplanade|promenade|pavement|paved_square|hard_surface|hard_stand|pedestrian_zone|paved_yard|paved_courtyard|paved_plaza|service_yard|loading_bay|loading_area|bus_apron|concrete|asphalt|loading_yard|truck_apron|parking_apron|service_area_paved",leisure:"plaza",amenity:"marketplace",landcover:"paved|concrete|asphalt|paving_stones|pavement|hardstanding|paving|sett|cobblestone|concrete:plates|bricks|impervious",
+        surface:"asphalt|asphalt:concrete|concrete:paving_stones|concrete:tiles|stone_pavers|granite_setts|paving_stones:bricks|clinker|concrete|concrete_pavers|pavers|block_paving|paving_stones|sett|cobblestone|concrete:plates|concrete:lanes|paved|unhewn_cobblestone|bricks|stone|concrete_plates|concrete:blocks|paving_slabs|paving_stone|paving|flagstone|stone_plates|tiles|tarmac|chipseal|cobblestone:flattened|brick|paving_stones:20|concrete:slabs|concrete_paving_stones|paving_stones:concrete|paving_stones:stone|granite|concrete_tiles|paving_blocks|asphalt:lanes|stone_paving|paving_stones:lanes|concrete_slabs|concrete_blocks|interlocking_pavers|bitumen|paving_stones:tiles|paving_stones:blocks|concrete:paving_slabs|concrete:panels|stone_tiles|concrete_slab|asphalt_concrete|asphaltic_concrete|setts|brick_paving|concrete_paving|tarmacadam|pavers:concrete",
         "surface:material":"concrete|asphalt|paving_stones|paved|brick|cobblestone|stone","area:highway":"pedestrian|parking_space"}
     };
     const coverTests = Object.fromEntries(Object.entries(coverRules).map(([k,rules]) =>
@@ -112,12 +112,12 @@
       const isFootpath = pathTest.test(highwayClass) || (!highwayClass && ((t.footway && t.footway!=="no") || (t.cycleway && !["no","none"].includes(t.cycleway)) || /^(hiking|foot|walking|mtb|horse)$/.test(t.route) || (t.designation==="public_right_of_way"&&t.foot==="designated") || !!t.sac_scale || !!t.trail_visibility || /^(public_footpath|public_bridleway|restricted_byway|permissive_footpath|permissive_bridleway)$/.test(t.designation)));
       // A parking designation is direct evidence of use, not necessarily
       // of asphalt. Never project an underground lot or a line onto the land.
-      const atGrade=!/^(underground|rooftop|indoor|roof|underwater)$/.test(t.location||"") &&
+      const atGrade=(!t.abandoned||t.abandoned==="no") && t.disused!=="yes" && t.construction!=="yes" && t.location!=="elevated" && !(t.bridge&&t.bridge!=="no") && !(Number(t.level)<0) && !/^(underground|rooftop|indoor|roof|underwater)$/.test(t.location||"") &&
         !/^(underground|multi-storey|rooftop|underground_garage|garage|indoor)$/.test(t.parking||"") &&
         t.indoor!=="yes" && t.tunnel!=="yes" && t.area!=="no";
       const facility=(!highwayClass||highwayClass==="service"&&isAreaHighway)&&matchesCover(t,"parking");
       const parkingArea=/^(parking|parking_space|parking_bay|parking_lane|loading_bay)$/.test(highwayClass)&&isAreaHighway;
-      const isParking=atGrade && !isFootpath && !t.route && !t.railway && (parkingArea||
+      const isParking=atGrade && t.man_made!=="bridge" && !isFootpath && !t.route && !t.railway && (parkingArea||
         facility&&(!highwayClass||highwayClass==="service"&&isAreaHighway&&t.service!=="parking_aisle"));
       const isCoastline = t.natural === "coastline";
       const isWaterL = channelTest.test(t.waterway) && (!t.tunnel || t.tunnel==="no") && t.covered !== "yes";
@@ -125,14 +125,14 @@
       const isWaterA = !highwayClass && !isCoastline && !isParking && !isBeach && !/^(farmland|forest|meadow|grass|pasture|orchard|farm|vineyard)$/.test(t.landuse) &&
         (matchesCover(t,"water") || (isWaterL && isAreaHighway));
       const isRoad = !!highwayClass && !isFootpath && !isParking && !/^(proposed|construction|abandoned|disused|platform|bus_stop|no)$/.test(highwayClass);
-      const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
+      const area = !highwayClass && !isFootpath && !isWaterL && !isCoastline && !isWaterA && !isBeach && !t.railway && (!t.barrier || t.barrier==="hedge" || t.barrier==="fence" || t.barrier==="wall" || t.barrier==="retaining_wall") && (!t.boundary || matchesCover(t,"green")) && !t.aeroway && t.area !== "no" && !matchesCover(t,"parking");
       // An area tagged as a pedestrian bridge is a deck, even if its
       // paving material would otherwise qualify as plaza evidence.
       const deck=t.man_made==="bridge"||t.location==="elevated"||!!(t.bridge&&t.bridge!=="no");
       const isPlaza = !isParking && atGrade && !deck &&
         !/^(grass|grassland|lawn|turf|sand|earth|dirt|mud|unpaved)$/.test(t.surface)&&
         ((highwayClass === "pedestrian" && (isAreaHighway || t.place === "square")) ||
-        (area && (!t.barrier || t.area==="yes" || t.place==="square" || /^(industrial|commercial|retail|depot|yard)$/.test(t.landuse)) && matchesCover(t,"plazas")));
+        (area && (!t.barrier || t.area==="yes" || t.leisure==="playground" || t.amenity==="marketplace" || t.place==="square" || /^(industrial|commercial|retail|depot|yard)$/.test(t.landuse)) && matchesCover(t,"plazas")));
       const isGreen = area && !isPlaza && (matchesCover(t,"green") || (t.barrier==="hedge" && t.area==="yes") || (t.crop && t.crop!=="no" && t.landuse!=="farmyard")) && !/^(artificial_turf|rubber|plastic|synthetic|sand|gravel)$/.test(t.surface);
       return {highwayClass,isParking,isCoastline,isWaterL,isBeach,isWaterA,isFootpath,isRoad,isPlaza,isGreen,
         isRoadArea:isRoad && isAreaHighway && !isParking && !isPlaza, isFootpathArea:isFootpath && isAreaHighway && !isPlaza && !isParking};
@@ -157,6 +157,10 @@
       }
       if(filters.parking)add('["area:highway"~"^(parking|parking_space|parking_bay|parking_lane|loading_bay)$"]');
       if(filters.plazas||filters.parking){
+        add('["amenity"~"^(parking|parking_entrance|bicycle_parking|motorcycle_parking|loading_bay)$"]',local,["node"]);
+        add('["area"="yes"][!"building"][!"highway"][!"railway"]',local,["way"]);
+        add('["leisure"~"^(playground|pitch|schoolyard)$"]["surface"]');
+        add('["barrier"]["surface"][!"highway"][!"building"]',local,["way"]);
         // Collect context for the evidence report only. Zoning isn't a material.
         add('["landuse"~"^(brownfield|industrial|commercial|retail|depot|yard)$"]',local,["way"]);
         add('["surface"]["area"="yes"][!"building"]');
@@ -201,6 +205,7 @@
       const dy=(radius+120)/111320,dx=dy/Math.max(.0001,Math.cos(lat*Math.PI/180));
       const selectors=['way["highway"]','way["railway"]','way["waterway"]',
         'way[~"^(footway|cycleway|trail_visibility|sac_scale)$"~"."]',
+        'node["amenity"~"parking|loading_bay"]','way["area"="yes"]',
         'way[~"^(area:highway|building|building:part|natural|landuse|landcover|leisure|parking|surface|surface:material|industrial|man_made|garden|water)$"~"."]',
         'way["amenity"~"parking|marketplace|loading_bay"]','way["place"="square"]',
         'relation["type"="multipolygon"]','node["natural"~"^(tree|shrub)$"]'];
@@ -259,6 +264,7 @@
         try{return {data:await loadBritishArea(frame,area,signal,filters.buildings,filters.green,filters.roads)};}
         catch(error){return {error};}
       };
+      const paving=filters.parking||filters.plazas?readPaving(lat,lon,reqR,signal):Promise.resolve([]);
       const firstArea=frame&&regional(frame.areas[0]),woods=[];
       const tiles=(fresh&&cached.tiles?Promise.resolve(cached.tiles):readVectorTiles(lat,lon,reqR,signal,tileAudit)).then(v=>(tileState=v,v)).catch(()=>null);
       const cover=(filters.green||filters.water?fresh&&cached.raster?Promise.resolve(cached.raster):readFusedCover(lat,lon,reqR,signal):Promise.resolve(null)).then(v=>(coverState=v,v)).catch(()=>null);
@@ -392,15 +398,32 @@
             }
           }
         }
-        // OS and tile buildings arrive after the detailed parser. Flag
-        // estimates rather than claiming the adjusted edge is surveyed.
+        // Buildings occlude supported paving only in assembled views and exposed-area calculations.
         if(detailedHasFeatures && result.counts.hardscapeAudit?.clippedCandidates){
-          const late=result.layers.filter(l=>l.kind==="building"||l.kind==="water")
+          const late=result.layers.filter(l=>l.kind==="water")
             .flatMap(l=>l.primitives.filter(p=>p.generalized&&!(p.minH>0)));
           if(late.length){
             const surfaces=result.layers.filter(l=>["parking","plaza"].includes(l.kind)).map(l=>l.primitives);
             reconcileGround(surfaces,late,reqR,result.counts.hardscapeAudit,"supplement");
             updateFusedCounts(result);
+          }
+        }
+        const bundles=await paving;
+        if(!current())return;
+        if(bundles.length){
+          try{
+            setFetchingUI(true,"Checking regional parking and paving…");
+            await addRegionalPaving(result,bundles,lat,lon,reqR,shape,signal);
+            if(!current())return;
+            for(const r of result.counts.hardscapeAudit.regional){
+              const label=r.id+" · "+r.collection;
+              if(r.error||r.partial)note.push(label+(r.error?" unavailable":" partial")+". Other sources retained.");
+              diag.push(label+" · "+(r.error||r.accepted+" source features, "+Math.round(r.addedM2)+" m² added"));
+            }
+          }catch(e){
+            if(!current())return;
+            (result.counts.hardscapeAudit??={}).regionalError=String(e.message).slice(0,120);
+            note.push("Regional paving check incomplete. Other sources retained.");
           }
         }
         if(vector&&detailedHasFeatures){
@@ -458,7 +481,7 @@
         replaceSceneLayers(layers,"OSM_"+siteLabel.toUpperCase().slice(0,14)+"_"+reqR+"M",{diagramTitle:siteLabel.toUpperCase(),diagramSub:reqR*2+"m site · "+(detailedHasFeatures?src:vector?"Vector fallback":"Satellite only"),dataSources:sourceIds,siteEvidence:{
             detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
-            hardscape:detailedHasFeatures&&(filters.parking||filters.plazas)?counts.hardscapeAudit:null,
+            hardscape:(filters.parking||filters.plazas)?counts.hardscapeAudit:null,
             receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,
             schematicWheels:counts.schematicWheels||0,incompleteStructures:counts.unresolvedStructures||0,
             rasterFallback:!!counts.rasterFallback,
@@ -488,6 +511,14 @@
           supplementary:0,estimatedBridgeLevels:0,estimatedHeights:0,estimatedWidths:0,estimatedRoofs:0,boundaryTrims:0,generalised:0,invalidRings:0,sourceIds:[],references:[]};
         if(l.kind==="hardscape"){
           r.surfaceTypes=Object.create(null);
+          r.areasByEvidenceM2={material:0,useOnly:0,estimated:0,conflicting:0,unknown:0};
+          r.areasBySourceM2=Object.create(null);
+          try{
+            const transport=cadTransport(layers,cadSitePlate(),1,true);
+            r.surfaceBalance=hardscapeAreas(layers.map(a=>!transport[a.kind]?a:{...a,
+              primitives:transport[a.kind].map(([points,...holes])=>({type:"poly",points,holes}))}),getMetersPerSlab());
+          }catch{r.areaWarning="Exposed area unavailable. Check transport and surface geometry.";}
+          r.areaBasis="Clipped plan areas by evidence before occlusion. Exposed union excludes loaded ground buildings, water and transport. Widths can be estimated.";
           r.surfaceEvidence={material:0,useOnly:0,conflict:0,generalised:0,unspecified:0};
           r.reconciliation=scope?.hardscape||null;
           r.supplement=scope?.buildingRecovery?.vector?.surfaces||null;
@@ -506,10 +537,17 @@
           if(r.surfaceTypes){
             const basis=p.generalized?"generalised":p.surfaceConflict?"conflict":p.surfaceMaterial?"material":p.surfaceType?"useOnly":"unspecified";
             r.surfaceEvidence[basis]++;
+            if(p.type==="poly"){
+              const key=p.surfaceConflict?"conflicting":p.estimatedCover||p.estimatedBoundary||p.generalized?"estimated":p.surfaceMaterial?"material":p.surfaceType?"useOnly":"unknown";
+              const a=(Math.abs(signedPolyArea(p.points))-(p.holes||[]).reduce((v,h)=>v+Math.abs(signedPolyArea(h)),0))*getMetersPerSlab()**2;
+              r.areasByEvidenceM2[key]+=a;
+              const source=p.sourceIds?.join("+")||"unspecified";
+              r.areasBySourceM2[source]=(r.areasBySourceM2[source]||0)+a;
+            }
             const key=p.surfaceType||p.surfaceClass||"unspecified";
             r.surfaceTypes[key]=(r.surfaceTypes[key]||0)+1;
           }
-          if(p.generalized||p.estimatedCover)r.supplementary++;
+          if(p.generalized||p.estimatedCover||p.regionalSurface)r.supplementary++;
           if(p.boundaryTrimM2||p.tileTrimM2||p.groundTrim)r.boundaryTrims++;
           if(p.bridge)r.estimatedBridgeLevels++;
           if(p.estimatedHeight)r.estimatedHeights++;
@@ -519,8 +557,8 @@
           if(p.generalized)r.generalised++;
           if(p.type==="poly"&&![p.points,...(p.holes||[])].every(isSimpleRing))r.invalidRings++;
           if(p.surfaceConflict||p.widthConflict||p.heightBasis==="conflict")r.conflicting++;
-          else if(p.estimatedCover||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof||p.schematicWheel)r.estimated++;
-          else if(p.sourceIds?.includes("osm"))r.mapped++;
+          else if(p.estimatedCover||p.estimatedBoundary||p.estimatedHeight||p.estimatedWidth||p.generalized||p.estimatedRoof||p.schematicWheel)r.estimated++;
+          else if(p.regionalSurface||p.sourceIds?.includes("osm"))r.mapped++;
           else r.unknown++;
         }
         r.sourceIds=[...sources];r.references=[...refs];return r;
@@ -530,7 +568,10 @@
       const osAdded=Array.isArray(osRows)?osRows.reduce((n,o)=>n+(Number(o?.accepted)||0)+(Number(o?.ImportantBuilding?.accepted)||0)+(Number(o?.Glasshouse?.accepted)||0),0):0;
       const partial=scope?.vectorCoverage?.failed?.length||0;
       const hard=scope?.hardscape;
-      const summary=(hard?.unverifiedParcels?hard.unverifiedParcels+" parcels with no mapped surface material. ":"")+
+      const added=hard?.regional?.reduce((v,r)=>v+(r.addedM2||0),0);
+      const summary=(added?Math.round(added)+" m² of regional Hardscape added. ":"")+
+        (hard?.unmatchedPoints?hard.unmatchedPoints+" OSM parking points without a matched OSM boundary. ":"")+
+        (hard?.unverifiedParcels?hard.unverifiedParcels+" parcels with no mapped surface material. ":"")+
         (hard?.unresolved?hard.unresolved+" surface conflicts retained for review. ":"")+
         (osAdded?osAdded+" supplementary OS outlines. ":"")+
         (partial?partial+" missing vector tiles. ":"")+total("mapped")+" mapped · "+total("estimated")+" estimated · "+total("conflicting")+" conflicting · "+total("unknown")+" unknown features. "+
