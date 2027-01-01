@@ -519,7 +519,7 @@
       return datum.display;
     }
     function conformBuildingWalls(walls,p){
-      if(p.schematicWheel||(p.minH||0)>1e-8)return;
+      if(p.schematicWheel||p.buildingShape==="sphere"||(p.minH||0)>1e-8)return;
       const datum=terrainBuildingDatum(p).max, foundations=[];
       for(const f of walls){
         const a=f.pts3[0],b=f.pts3[1];

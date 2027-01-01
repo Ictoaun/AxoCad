@@ -123,8 +123,12 @@
             const bottom=rise<=1e-8?min:datum.max+rise,top=datum.max+height;
             const holes=(p.holes||[]).map(h=>ensureCCW(h).slice().reverse());
             const points=ensureCCW(p.points);
-            const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH]);
+            const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH,p.buildingShape,p.schematicWheel]);
             if(seen.has(key))continue;seen.add(key);
+            if(p.buildingShape==="sphere"&&!holes.length&&points.length>=8){
+              for(const f of globeMesh(p,datum.max,hScale).walls)face(gWall,f);
+              continue;
+            }
             if(p.schematicWheel&&p.points.length===4){
               for(const f of wheelMesh(p,datum.max,hScale).walls)face(gWall,f);
               continue;
@@ -503,7 +507,7 @@
           if (p.type === "poly" && p.points?.length >= 3) {
             const ring = ensureCCW(p.points).slice().reverse().map(pt=>toCoord(...pt)); ring.push(ring[0]);
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, structure:p.structure,structural_parent:p.structuralParent,schematic_wheel:p.schematicWheel,surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, structure:p.structure,building_shape:p.buildingShape,structural_parent:p.structuralParent,schematic_wheel:p.schematicWheel,surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, highway:p.highway,service:p.service,access:p.access,grade:p.grade,deck_min_m:p.deckMinM,deck_elevation_m:p.deckElevationM,embankment:p.embankment,
               ...(l.kind==="rail"?{railway:p.railway,rail_status:p.railStatus,reference_only:p.referenceOnly,buried:p.buried,gauge:p.gauge,service:p.service,usage:p.usage}:{}), source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });

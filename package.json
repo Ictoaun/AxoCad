@@ -9,8 +9,8 @@
     "test:all": "npm test && npm run test:browser",
     "benchmark": "npm run build && node tests/performance.mjs"
   },
-  "version": "1.5.3-5",
-  "displayVersion": "1.5.3.5",
+  "version": "1.5.3-6",
+  "displayVersion": "1.5.3.6",
   "devDependencies": {
     "@node-projects/acad-ts": "3.10.0",
     "clipper-lib": "6.4.2",

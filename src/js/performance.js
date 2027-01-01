@@ -47,7 +47,7 @@
       if(old&&old.base===base&&old.skirt===skirt&&old.dem===dem&&old.relief===t.reliefScale&&
         old.radius===state.siteRadiusM&&old.scale===scale&&old.roofs===state.showRoofs&&
         old.points===p.points&&old.holes===p.holes&&old.h===p.h&&old.minH===p.minH&&
-        old.roofShape===p.roofShape&&old.roofH===p.roofH&&old.roofDir===p.roofDir&&old.roofOrient===p.roofOrient){
+        old.buildingShape===p.buildingShape&&old.roofShape===p.roofShape&&old.roofH===p.roofH&&old.roofDir===p.roofDir&&old.roofOrient===p.roofOrient){
         renderStats.buildingHits++;
         return old;
       }
@@ -63,7 +63,7 @@
         for(const q of f.pts3){buffer[i++]=q[0];buffer[i++]=q[1];buffer[i++]=q[2];}
       }
       const mesh={base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
-        roofs:state.showRoofs,points:p.points,holes:p.holes,h:p.h,minH:p.minH,roofShape:p.roofShape,
+        roofs:state.showRoofs,points:p.points,holes:p.holes,h:p.h,minH:p.minH,buildingShape:p.buildingShape,roofShape:p.roofShape,
         roofH:p.roofH,roofDir:p.roofDir,roofOrient:p.roofOrient,buffer,wallCount:faces.walls.length};
       buildingMeshes.set(p,mesh);
       renderStats.buildingsBuilt++;

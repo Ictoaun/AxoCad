@@ -118,6 +118,7 @@
           "UK elevation © Environment Agency copyright and/or database right 2015. All rights reserved.",
           "Global SRTM and GMTED2010 courtesy USGS. ETOPO1 courtesy NOAA.");
       const features=layers.flatMap(l=>l.primitives);
+      if(features.some(p=>p.buildingShape==="sphere"))notes.push("Spherical profile reconstructed from the mapped envelope and vertical interval. Print and laser profiles use simplified massing.");
       if(features.some(p=>p.schematicWheel))notes.push("Wheel rim is schematic. Plan shows mapped envelope. Omitted from manufacturing.");
       return {layers:mapped,plate,notes,credits,
         bridgeLayers,ground,approaches:layers.filter(l=>["road","footpath","rail"].includes(l.kind)),

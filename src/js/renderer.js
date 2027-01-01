@@ -149,12 +149,34 @@
       return {walls,roofs:[]};
     }
 
+    // Use recorded equator coordinates, not a bounding box. Each band is
+    // planar, and each pole is one vertex shared by a fan of triangles.
+    function globeMesh(p,base,scale){
+      const ring=ensureCCW(p.points),n=ring.length;
+      const cx=ring.reduce((s,q)=>s+q[0],0)/n,cy=ring.reduce((s,q)=>s+q[1],0)/n;
+      const z0=base+(p.minH||0)*scale,z1=base+p.h*scale,faces=[];
+      const bottom=[cx,cy,z0],top=[cx,cy,z1];
+      const face=pts3=>faces.push({pts3,n:computeFaceNormal(pts3),subtle:true,curved:true});
+      let previous=null;
+      for(let i=1;i<16;i++){
+        const angle=(i-8)*Math.PI/16,r=Math.cos(angle),z=z0+(1+Math.sin(angle))*(z1-z0)/2;
+        const band=ring.map(([x,y])=>[cx+(x-cx)*r,cy+(y-cy)*r,z]);
+        for(let j=0;j<n;j++){
+          const k=(j+1)%n;
+          face(previous?[previous[j],previous[k],band[k],band[j]]:[bottom,band[k],band[j]]);
+          if(i===15)face([band[j],band[k],top]);
+        }
+        previous=band;
+      }
+      return {walls:faces,roofs:[]};
+    }
     function buildExtrudedFaces(p, zLayer, hScale, useRoofs, zSkirtBottom = null) {
+      if(p.buildingShape==="sphere"&&!p.holes?.length&&p.points.length>=8)return globeMesh(p,zLayer,hScale);
       if(p.schematicWheel&&p.points.length===4)return wheelMesh(p,zLayer,hScale);
       const totalH = Math.max(0.03/getMetersPerSlab(), (p.h || 0) * hScale);
       const minH = Math.max(0, Math.min(totalH - 0.02/getMetersPerSlab(), (p.minH || 0) * hScale));
       const rawRoofH = (useRoofs && p.roofShape && p.roofShape !== "flat") ? Math.max(0, (p.roofH || 0) * hScale) : 0;
-      const roofH = Math.min(rawRoofH, (totalH - minH) * 0.78);
+      const roofH = Math.min(rawRoofH, (totalH - minH) * (p.estimatedRoof ? .78 : 1));
       const z0 = (zSkirtBottom !== null && minH <= 1e-8) ? zSkirtBottom : (zLayer + minH);
       const zPeak = zLayer + totalH, zEave = zPeak - roofH;
       const shape = (useRoofs && roofH > 0.10/getMetersPerSlab() && p.roofShape) ? p.roofShape : "flat";
@@ -208,6 +230,15 @@
         pushWall([[c1[0], c1[1], z0], [c2[0], c2[1], z0], [c2[0], c2[1], zEave], [c1[0], c1[1], zPeak]], obb.ux, obb.uy);
         pushWall([[c3[0], c3[1], z0], [c0[0], c0[1], z0], [c0[0], c0[1], zPeak], [c3[0], c3[1], zEave]], -obb.ux, -obb.uy);
         pushRoof([[c0[0], c0[1], zPeak], [c1[0], c1[1], zPeak], [c2[0], c2[1], zEave], [c3[0], c3[1], zEave]]);
+      } else if (shape==="round" && isCleanRect) {
+        const arch=u=>Array.from({length:13},(_,i)=>[...uv(u,midV-hv*Math.cos(Math.PI*i/12)),zEave+Math.sin(Math.PI*i/12)*roofH]);
+        const a=arch(minU),b=arch(maxU);
+        const foot=p=>[p[0],p[1],z0];
+        pushWall([foot(a[0]),foot(b[0]),b[0],a[0]],-obb.vx,-obb.vy);
+        pushWall([foot(b[0]),foot(b[12]),...b.slice().reverse()],obb.ux,obb.uy);
+        pushWall([foot(b[12]),foot(a[12]),a[12],b[12]],obb.vx,obb.vy);
+        pushWall([foot(a[12]),foot(a[0]),...a],-obb.ux,-obb.uy);
+        for(let i=1;i<a.length;i++)pushRoof([a[i-1],b[i-1],b[i],a[i]],true);
       } else if (shape === "pyramidal" && canFan) {
         addStandardWalls(ccw, zEave);
         for (let i = 0; i < ccw.length; i++) { const j = (i + 1) % ccw.length; pushRoof([[ccw[i][0], ccw[i][1], zEave], [ccw[j][0], ccw[j][1], zEave], [cx, cy, zPeak]]); }
