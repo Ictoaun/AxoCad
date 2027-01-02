@@ -54,6 +54,30 @@
       finally{btn.disabled=false;}
     }));
     document.querySelectorAll("select[id^=sheet-]").forEach(el=>el.addEventListener("change",describeSheet));
+    for(const [id,key,max] of [["margin","sheetMarginMM",40],["denom","planScale",Infinity]]){
+      const el=document.getElementById("sheet-"+id);
+      el.onchange=()=>{
+        state[key]=clamp(+el.value||0,0,max);
+        el.value=state[key]||(!Number.isFinite(max)?"":"0");
+        describeSheet();
+      };
+    }
+    for(const i of [0,1])document.getElementById("sheet-view-"+i).onclick=()=>{
+      try{
+        const view=captureFrame();
+        if(!Array.isArray(state.sheetFrames))state.sheetFrames=[];
+        state.sheetFrames[i]=view;
+        describeSheet();showToast("View "+(i?"B":"A")+" saved");
+      }catch(error){showToast(error.message,true);}
+    };
+    document.getElementById("sheet-preview").onclick=()=>{
+      const proof=document.getElementById("sheet-proof");
+      try{
+        const image=paintSheet(previewSpec(selectedSheet()));
+        image.style.cssText="display:block;width:100%;margin:8px 0;outline:1px solid #94a3b8";
+        proof.replaceChildren(image);
+      }catch(error){proof.textContent=error.message;}
+    };
     describeSheet();
     document.getElementById("save-sheet").addEventListener("click",async e=>{
       const button=e.currentTarget,spec=selectedSheet(),base=sanitizeFilenameBase();
@@ -150,6 +174,7 @@
     bindSl("sl-zoom", "val-zoom", v => `${Math.round(v)}%`, v => { zoomBy(v * 0.01/state.zoom); });
     bindSl("sl-lw", "val-lw", v => v.toFixed(1), v => { state.lineweight = v; });
     bindSl("sl-hscale", "val-hscale", v => `${v.toFixed(1)}×`, v => { state.heightScale = v; invalidateTerrainCaches(); updateSiteKPIs(); });
+    bindSl("sl-rail-weight", "val-rail-weight", v => v+"%", v => { state.railTickWeight=v; });
     bindSl("sl-rail-line", "val-rail-line", v => v+" px", v => { state.railLineWidth = v; });
     bindSl("sl-rail-spacing", "val-rail-spacing", v => v+" m", v => { state.railSpacing = v; });
     bindSl("sl-rail-tick", "val-rail-tick", v => v+" px", v => { state.railTickLength = v; });
@@ -251,13 +276,13 @@
       scheduleScene();
     }));
     document.getElementById("reset-paper").addEventListener("click",()=>{
-      Object.assign(state,paperDefaults,{labelLayout:null});syncPaper();renderScene();
+      Object.assign(state,paperDefaults,{preserveCallouts:state.preserveCallouts});syncPaper();renderScene();
     });
     document.getElementById("sel-theme").addEventListener("change", e => { state.theme = e.target.value; updateLayerList(); cachedTerrainTexKey = ""; renderScene(); });
     document.getElementById("sel-font").addEventListener("change", e => { state.fontFamily = e.target.value; renderScene(); });
     document.getElementById("sel-callout").addEventListener("change", e => { state.calloutSide = e.target.value; syncCalloutPlacementControls(); scheduleScene(); });
     document.getElementById("sel-callout-sort").addEventListener("change", e => { state.calloutSort = e.target.value === "layer" ? "layer" : "anchor"; renderScene(); });
-    document.getElementById("sel-callout-arrange").addEventListener("change", e => { state.calloutArrange = e.target.value; state.calloutOffsets={};state.calloutPositions={};renderScene(); });
+    document.getElementById("sel-callout-arrange").addEventListener("change", e => { state.calloutArrange = e.target.value; renderScene(); });
     document.getElementById("sl-callout-scale").addEventListener("input", e => { state.calloutScale = clamp(Number(e.target.value) || 100, 75, 130); syncCalloutPlacementControls(); scheduleScene(); });
     document.getElementById("sel-callout-leader-style").addEventListener("change", e => { state.calloutLeaderStyle = e.target.value; renderScene(); });
     document.getElementById("sel-callout-align").addEventListener("change", e => { state.calloutAlign = e.target.value; renderScene(); });
@@ -270,7 +295,11 @@
     document.getElementById("sl-export-frame-inset").addEventListener("input", e => { state.exportFrameInset = +e.target.value; document.getElementById("val-export-frame-inset").textContent = `${state.exportFrameInset} px`; });
     document.getElementById("sl-callout-x").addEventListener("input", e => { state.calloutX = +e.target.value; syncCalloutPlacementControls(); scheduleScene(); });
     document.getElementById("sl-callout-y").addEventListener("input", e => { state.calloutY = +e.target.value; syncCalloutPlacementControls(); scheduleScene(); });
-    document.getElementById("btn-callout-reset").addEventListener("click", () => { state.labelLayout=null; state.calloutX = 80; state.calloutY = 45; state.calloutPositions = {}; state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; syncControlsFromState(); renderScene(); });
+    document.getElementById("btn-callout-group").addEventListener("click",()=>{
+      state.calloutGroupOffset={x:0,y:0};state.calloutAlign="center";state.calloutY=50;
+      state.labelLayout=null;syncControlsFromState();renderScene();
+    });
+    document.getElementById("btn-callout-reset").addEventListener("click", () => { state.labelLayout=null;state.preserveCallouts=false;state.calloutArrange="auto";state.calloutAlign="center"; state.calloutX = 80; state.calloutY = 45; state.calloutPositions = {}; state.calloutOffsets={};state.calloutGroupOffset={x:0,y:0}; syncControlsFromState(); renderScene(); });
     document.getElementById("inp-diagram-title").addEventListener("input", e => { state.diagramTitle = e.target.value; scheduleScene(); });
     document.getElementById("inp-diagram-sub").addEventListener("input", e => { state.diagramSub = e.target.value; scheduleScene(); });
     document.getElementById("chk-extrude").addEventListener("change", e => { state.extrude = e.target.checked; renderScene(); });
@@ -440,13 +469,13 @@
         const vr = viewport.getBoundingClientRect();
         const drag = calloutDragState;
         if (drag.mode === "single") {
-          const inset = clamp(Number(state.calloutInset ?? 18), 6, 42);
+          const inset = lastCalloutLayout?.edgeInset ?? 12;
           const nextX = clamp(drag.originX + (e.clientX - drag.startX), inset, Math.max(inset, vr.width - drag.w - inset));
           const nextY = clamp(drag.originY + (e.clientY - drag.startY), 56, Math.max(56, vr.height - drag.h - 56));
           const xSpan = Math.max(1, vr.width - drag.w - inset * 2);
           const ySpan = Math.max(1, vr.height - drag.h - 112);
           state.calloutPositions = state.calloutPositions && typeof state.calloutPositions === "object" ? state.calloutPositions : {};
-          if(state.calloutArrange!=="individual"){
+          if(state.calloutArrange!=="individual"||!state.preserveCallouts&&!state.calloutPositions[drag.key]){
             state.calloutOffsets ||= {};
             state.calloutOffsets[drag.key]={x:(Number(drag.offset?.x)||0)+(nextX-drag.originX)/vr.width,y:(Number(drag.offset?.y)||0)+(nextY-drag.originY)/vr.height};
           }else state.calloutPositions[drag.key] = {

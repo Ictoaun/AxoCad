@@ -256,6 +256,7 @@
         return [min,max];
       };
       progress("Forming building masses and bridge decks");
+      if(o.buildings!=="omit"&&buildings.some(p=>p.buildingShape==="sphere"))warnings.push("Spherical parts use simplified extruded footprints in print models. Check clearances.");
       let stepped=0;
       if(o.buildings!=="omit")for(const [i,p] of buildings.entries()){
         const id="B"+String(i+1).padStart(4,"0"),poly=cadFace(p);

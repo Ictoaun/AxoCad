@@ -256,3 +256,50 @@ test('failed, partial and malformed supplemental responses stay distinguishable'
  assert.match(requests[0].stats.error,/503/);assert.equal(requests[1].stats.partial,true);
  assert.match(requests[2].stats.error,/Invalid/);
 });
+
+test('Berlin mapped tower stack, shared datum and watertight sphere survive the site parser',()=>{
+ const c=app(),raw=JSON.parse(readFileSync('tests/fixtures/berlin-tower.json'));
+ const parse=elements=>c.parseOSMElements(elements,52.524370,13.410530,500,'square');
+ const site=parse(raw.elements),parts=site.layers.find(l=>l.kind==='building').primitives;
+ assert.equal(site.counts.nonSolidEnvelopes,1);assert.equal(site.counts.heightDisputes,1);
+ assert.equal(parts.length,8);assert.ok(parts.every(p=>p.structuralParent==='way:556435241'));
+ const p=parts.find(p=>p.buildingShape==='sphere');
+ assert.ok(p); const mesh=c.buildExtrudedFaces(p,0,1,true),edges=new Map();
+ const k=q=>q.join();
+ const zs=[];
+ for(const {pts3} of mesh.walls)for(let i=0;i<pts3.length;i++){
+   const a=k(pts3[i]),b=k(pts3[(i+1)%pts3.length]);zs.push(pts3[i][2]/.096);
+   assert.notEqual(a,b);assert.ok(!edges.has(a+'/'+b));edges.set(a+'/'+b,b+'/'+a);
+ }
+ assert.ok([...edges.values()].every(rev=>edges.has(rev)));
+ assert.ok(Math.abs(Math.min(...zs)-205)<1e-8&&Math.abs(Math.max(...zs)-235)<1e-8);
+ assert.equal(parse(raw.elements.filter(e=>e.id!==326772329)).counts.nonSolidEnvelopes,0);
+});
+test('vault and dome roof surfaces respect mapped vertical bounds and keep courtyards open',()=>{
+ const c=app();
+ for(const roofShape of ['round','dome','hipped','skillion','gabled','pyramidal']){
+  const p={points:[[0,0],[16,0],[16,8],[0,8]],minH:2,h:8,roofH:5,roofShape};
+  const {roofs}=c.buildExtrudedFaces(p,0,1,true);
+  const z=roofs.flatMap(r=>r.pts3.map(q=>q[2]));
+  assert.equal(Math.min(...z),3);assert.equal(Math.max(...z),8);
+  assert.ok(Math.abs(roofs.reduce((s,r)=>s+Math.abs(c.signedPolyArea(r.pts3)),0)-128)<1e-8);
+ }
+});
+
+test('generalised infill cannot plug a surveyed courtyard, distinct small outbuildings still survive',()=>{
+ const c=app(),square=h=>[[-h,-h],[h,-h],[h,h],[-h,h]];
+ const site=primitives=>({layers:[{kind:'building',primitives}]});
+ const first=site([{type:"poly",points:square(10),holes:[square(5)]}]),audit={};
+ const second=site([4.99,1].map(h=>({type:"poly",points:square(h),generalized:true})));
+ assert.equal(c.supplementMissingBuildings(first,second,100,audit),1);
+ assert.equal(audit.courtyards,1);
+ assert.deepEqual(first.layers[0].primitives[1].points,square(1));
+});
+
+test("mesh-only collinear reduction keeps real corners and the source ring intact",()=>{
+ const c=app(),p=[[0,0],[1,1+1e-15],[2,2],[3,3.00001],[3,4],[0,4]];
+ const clean=c.solidRing(p);
+ assert.equal(clean.length,5);assert.ok(!clean.includes(p[1])&&clean.includes(p[2]));
+ assert.equal(p.length,6);
+ assert.equal(c.isSimpleRing([[0,0],[3,3],[0,3],[3,0]]),false);
+});

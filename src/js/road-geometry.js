@@ -465,7 +465,6 @@
     // Grid-conforming geometry shared by the viewport, SVG and CAD exporters.
     const buildingDatumCache=new WeakMap();
     let groundBucketCache=null;
-    function calloutGutter(w){return Math.min(270,Math.max(125,w*0.24));}
     function explodedTerrainBase(){
       const t=state.terrain;
       return state.explosion>0&&t.enabled&&t.showMesh&&t.heightsM?Math.max(0,(t.maxM-t.minM)*(t.reliefScale??1)/getMetersPerSlab())+3:0;
@@ -519,7 +518,7 @@
       return datum.display;
     }
     function conformBuildingWalls(walls,p){
-      if(p.schematicWheel||(p.minH||0)>1e-8)return;
+      if(p.schematicWheel||p.buildingShape==="sphere"||(p.minH||0)>1e-8)return;
       const datum=terrainBuildingDatum(p).max, foundations=[];
       for(const f of walls){
         const a=f.pts3[0],b=f.pts3[1];
@@ -608,11 +607,13 @@
     }
     // Colour the plan once, then texture the actual depth-sorted terrain faces.
     // This prevents hairline seams where individually expanded terrain triangles overlap.
-    function getDrapedTexture(base,buckets,theme,analysis,printSize=0){
-      const overview=state.siteRadiusM<=500?512:state.siteRadiusM<=1000?2048:4096;
+    function getDrapedTexture(base,buckets,theme,analysis,printSize=0,routesOnly=false){
+      // At 500 m a 512px texture reduced a 1.8 m crossing to <1 pixel.
+      // Choose a stable site resolution, independent of camera movement.
+      const overview=routesOnly&&state.siteRadiusM<=500?512:state.siteRadiusM<=125?512:state.siteRadiusM<=250?1024:state.siteRadiusM<=1000?2048:4096;
       const size=Math.max(overview,printSize);
       const styles=buckets.layers.map(l=>[l.opacity,l.solidOnly,l.color,l.fill,l.customColor].join(",")).join("|");
-      const key=[state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
+      const key=[routesOnly,state.theme,cachedTerrainTexKey,!!base,!!analysis,state.greenOutlines,styles].join("|");
       if(!printSize&&drapedTextureCache?.buckets===buckets&&drapedTextureCache.key===key)return drapedTextureCache;
       const tex=document.createElement("canvas");tex.width=tex.height=size;const pen=tex.getContext("2d");
       if(!pen)return null;
@@ -620,6 +621,7 @@
       const scale=(size-1)/100;pen.setTransform(scale,0,0,scale,(size-1)/2,(size-1)/2);
       const trace=ring=>{if(!ring?.length)return;pen.moveTo(...ring[0]);for(let i=1;i<ring.length;i++)pen.lineTo(...ring[i]);pen.closePath();};
       for(const {layer,p} of buckets.plan){
+        if(routesOnly&&["road","footpath","building"].includes(layer.kind))continue;
         const style=terrainAreaStyle(layer,p,theme,analysis);
         pen.globalAlpha=clamp(Number(layer.opacity??1),0,1);pen.beginPath();trace(p.points||p.outer);for(const h of p.holes||[])trace(h);
         if(style.fill){pen.fillStyle=style.fill;pen.fill("evenodd");}

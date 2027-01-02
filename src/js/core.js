@@ -62,14 +62,14 @@
 
     const paperDefaults = {
       backgroundMode:"white", backgroundColor:"#ffffff", solidRim:true,
-      rimOutline:false, rimColor:"#64748b", rimWeight:0.65, preserveCallouts:true
+      rimOutline:true, rimColor:"#64748b", rimWeight:0.65, preserveCallouts:false
     };
     function drawingPaper(){
       return state.backgroundMode==="transparent" ? null :
         state.backgroundMode==="custom" && /^#[0-9a-f]{6}$/i.test(state.backgroundColor) ? state.backgroundColor : "#ffffff";
     }
     const state = {
-      ...paperDefaults, labelLayout:null,
+      ...paperDefaults, labelLayout:null, sheetFrames:[], sheetMarginMM:0, planScale:0,
       layers: [],
       docName: "SAMPLE_SITE_PLAN.DXF",
       diagramTitle: "SAMPLE SITE PLAN",
@@ -92,7 +92,7 @@
       lineweight: 1.0,
       heightScale: 1.0,
       roadWidthScale: 1.0,
-      railLineWidth: 1.1, railSpacing: 12, railTickLength: 5,
+      railLineWidth: .85, railSpacing: 12, railTickLength: 4, railTickWeight: 68,
       theme: "vellum",
       fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       calloutSide: "right",
@@ -105,10 +105,10 @@
       calloutLeaderStyle: "elbow",
       calloutAlign: "center",
       calloutGap: 10,
-      calloutInset: 18,
+      calloutInset: 36,
       calloutLeaderWidth: 1.0,
       calloutOpacity: 92,
-      showCalloutSub: true,
+      showCalloutSub: false,
       showCalloutLeaders: true,
       plateOpacity: 16,
       exportFrame: true,

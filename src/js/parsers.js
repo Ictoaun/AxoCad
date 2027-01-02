@@ -366,6 +366,17 @@
     function isSimpleRing(ring) {
       if (!Array.isArray(ring) || ring.length < 3) return false;
       const orient = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      // A strictly convex quadrilateral cannot self-intersect. Fall through
+      // on small edges, collinearity or a reflex corner.
+      if(ring.length===4){
+        let sign=0;
+        for(let i=0;i<4;i++){
+          const a=ring[i],b=ring[(i+1)%4],o=orient(a,b,ring[(i+2)%4]);
+          if(!(Math.abs(o)>1e-9)||sign*o<0||(a[0]-b[0])**2+(a[1]-b[1])**2<1e-16){sign=0;break;}
+          sign=o;
+        }
+        if(sign)return Math.abs(signedPolyArea(ring))>1e-4;
+      }
       const edges=ring.map((a,i)=>{const b=ring[(i+1)%ring.length];return {a,b,i,x0:Math.min(a[0],b[0]),x1:Math.max(a[0],b[0]),y0:Math.min(a[1],b[1]),y1:Math.max(a[1],b[1])};}).sort((a,b)=>a.x0-b.x0);
       let active=[];
       for(const e of edges){
@@ -513,18 +524,29 @@
       }
       let repairedAreas=0,rejectedAreas=0,duplicates=0,partRepairs=0,conflicts=0,sourceRef;
       let incompleteRings=0,invalidWays=0,subthreshold=0,hiddenTransport=0;
-      let nonSolidEnvelopes=0,schematicWheels=0,unresolvedStructures=0;
+      let shapeFallbacks=0,heightDisputes=0,nonSolidEnvelopes=0,schematicWheels=0,unresolvedStructures=0;
       const buildingOutlines = [], buildingPartsRaw = [], roads = [], roadAreas = [], footpaths = [], footpathAreas = [], green = [], water = [], waterLines = [], coastlines = [], plazas = [], parking = [], beaches = [], seenIds = new Set();
 
+      // A building relation supplies membership. Its outline is not another
+      // extrudable multipolygon. Keep explicit part tags even without a relation.
+      const parentRefs=new Map();
+      for(const rel of elements)if(rel?.type==="relation"&&rel.tags?.type==="building"){
+        const outlines=(rel.members||[]).filter(m=>m.role==="outline");
+        if(outlines.length!==1)continue;
+        for(const m of rel.members)if(m.role==="part")
+          parentRefs.set(m.type+":"+m.ref,outlines[0].type+":"+outlines[0].ref);
+      }
       const specialType=t=>/^(big_wheel|ferris_wheel)$/.test(t.attraction)?"observation_wheel":
-        /^(tower|water_tower|chimney|cooling_tower)$/.test(t.man_made)?t.man_made:null;
+        /^(tower|communications_tower|water_tower|chimney|cooling_tower)$/.test(t.man_made)?t.man_made:null;
       const buildCandidate = (llPts, innerRingsLL, tags, isPart) => {
         if (!f.buildings || llPts.length < 3 || (isPart && !f.bldgParts)) return null;
         const rawMeters = repairSiteRing(llPts.map(p => toMeters(p[0], p[1])));
         if(rawMeters.length>=3&&rawMeters.length<llPts.length)repairedAreas++;
         if(!isSimpleRing(rawMeters)){rejectedAreas++;return null;}
         const holes=(innerRingsLL||[]).map(r=>repairSiteRing(r.map(p=>toMeters(...p)))).filter(isSimpleRing);
-        const faces=clipFaces(rawMeters,holes,clipPoly);
+        // Already validated and wholly inside the convex square.
+        const inside=shape==="square"&&!holes.length&&rawMeters.every(q=>Math.abs(q[0])<=radiusM&&Math.abs(q[1])<=radiusM);
+        const faces=inside?[{points:ensureCCW(rawMeters),holes:[]}]:clipFaces(rawMeters,holes,clipPoly);
         if(faces.length>1)repairedAreas++;
         if(!faces.length)return;
         const xs=rawMeters.map(p=>p[0]),ys=rawMeters.map(p=>p[1]);
@@ -543,6 +565,8 @@
           for(const [x,y] of mPts){sx+=x;sy+=y;minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
           (isPart?buildingPartsRaw:buildingOutlines).push({mPts,sourceRef,holesSlab:holes.map(h=>h.map(toSlab)),cx:sx/mPts.length,cy:sy/mPts.length,minX,maxX,minY,maxY,metrics,isPart,
             envelope:tags["building:part"]==="no",structure:specialType(tags),
+            tower:tags.building==="tower"||/^(tower|communications_tower|water_tower)$/.test(tags.man_made),
+            shape:String(tags["building:shape"]||"").trim().toLowerCase(),
             complete:faces.length===1&&Math.abs(Math.abs(signedPolyArea(rawMeters))-Math.abs(signedPolyArea(mPts)))<.001});
         }
       };
@@ -689,7 +713,8 @@
             crowns.push({type:"poly",sourceRef,closed:true,canopy:true,treeCrown:true,points:ring.map(toSlab),fill:"#759e75",estimatedWidth,source:"Mapped "+t.natural});
           return;
         }
-        const isPart = Boolean(t["building:part"] && t["building:part"] !== "no");
+        if(el.type==="relation"&&t.type==="building")return;
+        const isPart = t["building:part"]!=="no" && (!!t["building:part"]||parentRefs.has(uid));
         const isBldg = Boolean(t.building||specialType(t)) && t.building !== "no" && !isPart;
         const waterValue = String(t.water || "").toLowerCase();
         const {isCoastline,isWaterA,isWaterL,isGreen,isParking,highwayClass,isFootpath,isRoad,isPlaza,isRoadArea,isFootpathArea,isBeach} = classifySite(t);
@@ -832,27 +857,58 @@
         const hNorm = m.totalH * scale;
         const minHNorm = clamp(m.minH * scale, 0, Math.max(0, hNorm - 0.05*scale));
         const roofHNorm = clamp(m.roofH * scale, 0, hNorm - minHNorm);
+        let shaped=cand.shape;
+        if(shaped==="sphere"){
+          // Only a complete near-circular envelope supports reconstruction.
+          // Avoid turning clipped arcs, courtyards or rectangles into globes.
+          const radii=cand.mPts.map(([x,y])=>Math.hypot(x-cand.cx,y-cand.cy));
+          const r=Math.sqrt(Math.abs(signedPolyArea(cand.mPts))/Math.PI);
+          if(!cand.complete||cand.holesSlab.length||radii.length<8||
+             radii.some(d=>d<.72*r||d>1.28*r)||m.estimatedHeight||cand.mPts.some(([x,y],i)=>{
+               const [a,b]=cand.mPts[(i+1)%cand.mPts.length];
+               return ((x-cand.cx)*(b-cand.cy)-(y-cand.cy)*(a-cand.cx))*signedPolyArea(cand.mPts)<=0;
+             })){shapeFallbacks++;shaped="";}
+        }
         buildings.push({ type: "poly", closed: true, h: hNorm, sourceRef:cand.sourceRef,
+          ...(shaped?{buildingShape:shaped}:{}),
           ...(cand.structure?{structure:cand.structure}:{}),...(cand.parent?{structuralParent:cand.parent,structureBase:cand.structureBase}:{}),
           ...(cand.schematicWheel?{schematicWheel:true}:{}),buildingPart:cand.isPart,heightBasis:m.heightBasis,estimatedRoof:m.estimatedRoof, estimatedHeight:m.estimatedHeight, minH: minHNorm, roofH: roofHNorm, roofShape: m.roofShape, roofOrient: m.roofOrient, roofDir: m.roofDir, wallColor: m.wallColor, roofColor: m.roofColor, hPreScaled: true, points: cand.mPts.map(toSlab), ...(cand.holesSlab?.length ? { holes: cand.holesSlab } : {}) });
       };
       const partsIndex=makeSiteIndex(groundParts,radiusM);
       // A mapped outline can be a container for many elevated volumes. A
       // ground-only difference leaves a full-height slab across open structures.
-      const allIndex=buildingOutlines.some(b=>b.envelope||b.structure)?makeSiteIndex(buildingPartsRaw,radiusM):null;
+      const allIndex=makeSiteIndex(buildingPartsRaw,radiusM);
       buildingOutlines.forEach(b => {
         const wheel=b.structure==="observation_wheel";
-        if(b.envelope||wheel){
+        if(b.envelope||wheel||b.tower||parentRefs.size){
           const nearby=allIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??buildingPartsRaw;
-          const members=nearby.filter(p=>pointInPoly(p.cx,p.cy,b.mPts)&&
+          const linked=nearby.filter(p=>p.sourceRef&&parentRefs.get(p.sourceRef)===b.sourceRef&&parentRefs.has(p.sourceRef));
+          const members=linked.length?linked:nearby.filter(p=>!parentRefs.has(p.sourceRef)&&pointInPoly(p.cx,p.cy,b.mPts)&&
             !b.holesSlab.some(r=>pointInPoly(...toSlab([p.cx,p.cy]),r)));
+          // A tower outline can be the maximum plan envelope of its entire
+          // stack. Require a base, a full matching elevated footprint, and
+          // vertically contiguous mapped parts. Never infer missing stories.
+          let stack=false;
+          if(b.tower&&b.complete&&!b.holesSlab.length&&members.length>=2){
+            let reached=0;
+            for(const part of [...members].sort((a,c)=>a.metrics.minH-c.metrics.minH)){
+              if(part.metrics.estimatedHeight||part.metrics.minH>reached+.001)continue;
+              reached=Math.max(reached,part.metrics.totalH);
+            }
+            const area=Math.abs(signedPolyArea(b.mPts));
+            stack=reached>=b.metrics.totalH-.001&&members.some(p=>{
+              if(!(p.metrics.minH>0)||!p.complete||p.holesSlab.length||Math.abs(Math.abs(signedPolyArea(p.mPts))-area)>area*.001)return false;
+              try{return !polygonEngine.difference([[b.mPts]],[[p.mPts]]).length;}catch{return false;}
+            });
+            if(stack&&!b.metrics.estimatedHeight&&reached>b.metrics.totalH+.01)heightDisputes++;
+          }
           const levels=new Set(members.filter(p=>!p.metrics.estimatedHeight).map(p=>p.metrics.minH));
-          if(members.length>=3&&levels.size>=2){
+          if(stack||(b.envelope||wheel)&&members.length>=3&&levels.size>=2){
             nonSolidEnvelopes++;
             const structureBase={type:"poly",points:b.mPts.map(toSlab),holes:b.holesSlab};
             for(const p of members)if(!p.parent||wheel){
               p.parent=b.sourceRef;p.structureBase=structureBase;
-              if(wheel)p.structure=b.structure;
+              if(wheel||stack)p.structure=b.structure||"tower";
             }
             return;
           }
@@ -869,10 +925,11 @@
             return;
           }
         }
+        if(!groundParts.length){pushB(b);return;}
         const parts=partsIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??groundParts;
         // Remove only the occupied portion of a mapped parent. Subtract
         // in the same projected frame, including courtyards and part holes.
-        const overlaps=parts.filter(pt=>pt.maxX>b.minX&&pt.minX<b.maxX&&pt.maxY>b.minY&&pt.minY<b.maxY);
+        const overlaps=parts.filter(pt=>(!parentRefs.has(pt.sourceRef)||parentRefs.get(pt.sourceRef)===b.sourceRef)&&pt.maxX>b.minX&&pt.minX<b.maxX&&pt.maxY>b.minY&&pt.minY<b.maxY);
         if(!overlaps.length){pushB(b);return;}
         const face=c=>[c.mPts.map(toSlab),...c.holesSlab];
         const region=face(b);
@@ -939,7 +996,7 @@
         makeCategory("Buildings", "building", "Buildings", "#0f172a", "#ffffff", buildings)
       ];
       for(const l of layers)for(const p of l.primitives){p.sourceIds=["osm"];if(!p.source)p.source="OpenStreetMap";}
-      return { layers, counts: { retrieved:elements.length,hardscapeAudit,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
+      return { layers, counts: { retrieved:elements.length,hardscapeAudit,shapeFallbacks,heightDisputes,nonSolidEnvelopes,schematicWheels,unresolvedStructures,rails:rails.length,incompleteRings,invalidWays,subthreshold,hiddenTransport,excludedRails,repairedAreas,rejectedAreas,duplicates,partRepairs,conflicts,buildings: buildings.length, roads: roads.length + roadAreas.length, roadAreas: roadAreas.length, footpaths: footpaths.length + footpathAreas.length, footpathAreas: footpathAreas.length, green: green.length, beaches: beaches.length, water: water.length, bufferedWaterways: water.filter(p => p.isBufferedWaterway).length, seaAreas: water.filter(p => p.isCoastlineFill).length, parking: parking.length, plazas: plazas.length } };
     }
 
     function parseDXF(text, filename) {
@@ -1114,7 +1171,7 @@
         const bm = (p.building || p["building:part"]) ? getBuildingMetrics(p, 10) : null;
         const hVal = bm ? bm.totalH : Math.max(0,Number(p.height_m)||0);
         const extra = bm ? { minH: bm.minH, roofH: bm.roofH, roofShape: bm.roofShape, roofOrient: bm.roofOrient, roofDir: bm.roofDir, wallColor: bm.wallColor, roofColor: bm.roofColor } : {
-          minH:Math.max(0,Number(p.min_height_m)||0),roofH:Math.max(0,Number(p.roof_height_m)||0),
+          buildingShape:p.building_shape,structure:p.structure,structuralParent:p.structural_parent,minH:Math.max(0,Number(p.min_height_m)||0),roofH:Math.max(0,Number(p.roof_height_m)||0),
           roofDir:Number.isFinite(p.roof_direction)?p.roof_direction:null,roofShape:p.roof_shape||"flat",roofOrient:p.roof_orientation||"along"};
         if(geoTree && (g.type==="Point"||g.type==="MultiPoint")){
           const info=canopyDiameter(p);

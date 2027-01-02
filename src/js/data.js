@@ -149,8 +149,10 @@
       const add=(selector,bounds=local,types=["way","relation"])=>types.forEach(type=>bounds.forEach(b=>clauses.push(type+selector+"("+b+");")));
       if(filters.buildings){add('["building"]');
         add('["attraction"~"^(big_wheel|ferris_wheel)$"]');
-        add('["man_made"~"^(tower|water_tower|chimney|cooling_tower)$"]');
-        if(filters.bldgParts!==false)add('["building:part"]');}
+        add('["man_made"~"^(tower|communications_tower|water_tower|chimney|cooling_tower)$"]');
+        if(filters.bldgParts!==false){
+          add('["building:part"]');add('["type"="building"]',local,["relation"]);
+        }}
       if(filters.rails){
         add('["railway"~"^(rail|light_rail|tram|narrow_gauge|funicular|monorail|preserved|subway|disused|abandoned|proposed|construction)$"]',context,["way"]);
         if(filters.inactiveRails)for(const k of ["disused","abandoned","proposed","construction"])add('["'+k+':railway"]',context,["way"]);
@@ -467,6 +469,8 @@
         if(!detailedHasFeatures&&!vector)note.unshift(osAudit.some(a=>a.accepted||a.Road?.accepted||a.ImportantBuilding?.accepted||a.Glasshouse?.accepted)?"Partial site · OS OpenMap Local fallback. Check coverage.":"Partial site · no building footprints or transport geometry were available.");
         else if(!usedDetailed)note.unshift("Detailed OSM server unavailable.");
         if(counts.retrieved)diag.unshift(counts.retrieved+" OSM elements received, including context outside the boundary. "+(counts.nonSolidEnvelopes||0)+" outlines represented by mapped parts.");
+        if(counts.heightDisputes)note.push(counts.heightDisputes+" tower outlines disagree with the mapped part heights. Parts retained.");
+        if(counts.shapeFallbacks)note.push(counts.shapeFallbacks+" incomplete curved structures use footprint massing.");
         if(counts.schematicWheels||counts.unresolvedStructures)note.push((counts.schematicWheels||0)+" schematic wheels, "+(counts.unresolvedStructures||0)+" incomplete wheel outlines omitted. No schematic fabrication parts.");
         for(const a of osAudit)if(a.Road)diag.push("OS "+a.area+" · "+a.Road.accepted+" of "+a.Road.candidates+" local road links added. Others too close, obstructed or short.");
         if(counts.rasterFallback)note.push("Complex cover uses the conservative raster mask.");
@@ -482,7 +486,7 @@
             detailed:!!detailedHasFeatures,reducedQuery:reduced,vectorTiles:tileData?.length||0,provider:src,sourceDate,failedProviders,
             detailedCounts,vectorCounts,vectorCoverage:tileAudit,
             hardscape:(filters.parking||filters.plazas)?counts.hardscapeAudit:null,
-            receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,
+            receivedElements:elements?.length??null,representedOutlines:counts.nonSolidEnvelopes||0,heightDisputes:counts.heightDisputes||0,shapeFallbacks:counts.shapeFallbacks||0,
             schematicWheels:counts.schematicWheels||0,incompleteStructures:counts.unresolvedStructures||0,
             rasterFallback:!!counts.rasterFallback,
             exclusions:{incompleteRings:counts.incompleteRings||0,invalidWays:counts.invalidWays||0,
@@ -524,10 +528,24 @@
           r.supplement=scope?.buildingRecovery?.vector?.surfaces||null;
         }
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
-        const sources=new Set(),refs=new Set();
+        const sources=new Set(),refs=new Set(),volumes=new Set();
+        if(l.kind==="building")r.structureChecks={parts:0,openings:0,nonPositiveSpans:0,
+          duplicateExtrusions:0,profiles:0,heightConflicts:0,
+          scope:"Exact matching plan rings and heights before meshing. Intersecting volumes require separate review."};
         for(const p of l.primitives){
           for(const id of p.sourceIds||[])sources.add(id);
           if(p.sourceRef)refs.add(p.sourceRef);
+          if(r.structureChecks&&p.type==="poly"){
+            const a=r.structureChecks;
+            if(p.buildingPart)a.parts++;
+            a.openings+=p.holes?.length||0;
+            if(p.h!=null&&!(p.h>(p.minH||0)))a.nonPositiveSpans++;
+            if(p.buildingShape==="sphere")a.profiles++;
+            if(p.heightBasis==="conflict")a.heightConflicts++;
+            const key=JSON.stringify([p.points,p.holes||[],p.h,p.minH||0,p.roofShape,p.roofH,p.buildingShape]);
+            if(volumes.has(key))a.duplicateExtrusions++;
+            volumes.add(key);
+          }
           if(l.kind==="rail"){
             if(p.referenceOnly)r.referencesOnly++;
             if(p.bridge)r.bridges++;

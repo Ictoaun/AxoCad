@@ -1,3 +1,4 @@
+import {presentationChecks} from "./presentation-checks.mjs";
 import {paperChecks} from "./paper-checks.mjs";
 import {regionalChecks} from './regional-checks.mjs';
 import {structureChecks} from './structure-checks.mjs';
@@ -78,8 +79,8 @@ async function load(p,f,shape='square'){
   return {counts:parsed.counts,names:state.layers.map(l=>l.name),invalid,parseMs,loadMs,timings,svgValid:svg.join('').startsWith('<svg')&&!/\b(?:NaN|Infinity)\b/.test(svg.join('')),coverage:coverageNote(parsed.layers,f.radius,shape)};
  },{f,shape});
 }
-async function frame(p,scenario){
- return p.evaluate(scenario=>{
+async function frame(p,scenario,camera){
+ return p.evaluate(({scenario,camera})=>{
   // Match the immutable reference paper for the geometry comparison. Test default white separately.
   Object.assign(state,{backgroundMode:'custom',backgroundColor:'#f6f8fb'});
   if(scenario==='exploded'){state.terrain.enabled=false;state.explosion=36;}
@@ -87,13 +88,19 @@ async function frame(p,scenario){
    const N=17, h=Array.from({length:N*N},(_,i)=>20+100*Math.exp(-(((i%N)/(N-1)-.5)**2+(Math.floor(i/N)/(N-1)-.5)**2)*17));
    finalizeTerrainGrid(h,N,'Synthetic steep terrain', 'custom');state.terrain.enabled=true;state.terrain.drape=true;state.terrain.reliefScale=1.8;state.explosion=0;
   } else {state.terrain.enabled=false;state.explosion=0;}
-  fitDrawing();renderScene();
+  fitDrawing();
+  // Compare geometry at the SAME framing. The new fit uses actual terrain
+  // extrema instead of putting the maximum height at all four corners.
+  if(camera)Object.assign(state,{...camera,panX:camera.panX+calloutGutter(viewport.clientWidth)/2});
+  renderScene();
   const c=document.createElement('canvas');c.width=96;c.height=72;
   const x=c.getContext('2d');x.drawImage(canvas,0,0,96,72);return Array.from(x.getImageData(0,0,96,72).data);
- },scenario);
+ },{scenario,camera});
 }
 async function compareVisual(p,ref,name){
- let a=await frame(p,name),b=await frame(ref,name);
+ const b=await frame(ref,name);
+ const camera=await ref.evaluate(()=>({zoom:state.zoom,panX:state.panX-calloutGutter(viewport.clientWidth)/2,panY:state.panY}));
+ const a=await frame(p,name,camera);
  let diff=0,changed=0;
  for(let i=0;i<a.length;i+=4){const d=(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]))/3;diff+=d;if(d>25)changed++;}
  const mae=diff/(a.length/4),fraction=changed/(a.length/4);
@@ -311,6 +318,7 @@ try{
  });
  assert(precision);check('adaptive 65-grid rendering, regional attribution and stale DEM rejection');
  const paperPage=await open('dist/AxoCAD.html');results.paper=await paperChecks(paperPage);await paperPage.close();check('site wall, pinned labels and transparent paper');
+ const composition=await open("dist/AxoCAD.html");results.composition=await presentationChecks(composition);await composition.close();check("sheet scale, centred labels, saved frames and visible corners");
  const edge=await open('dist/AxoCAD.html');results.sidewall=await sidewallChecks(edge);results.crossing=await crossingChecks(edge);results.structures=await structureChecks(edge);results.regional=await regionalChecks(edge);await edge.close();check('opaque front wall in Canvas, GPU, close view and circular sites');
  const folds=await open('dist/AxoCAD.html');results.terrain=await terrainChecks(folds);await folds.close();
  check('terrain folds, hidden features, draping area and height, graded bridge contacts and foundations');

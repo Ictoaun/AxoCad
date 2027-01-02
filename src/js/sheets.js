@@ -7,42 +7,82 @@
     }
     function selectedSheet(){
       const read=id=>document.getElementById("sheet-"+id).value;
-      return {...sheetSpec(read("size"),read("orientation"),+read("dpi")),layout:read("layout"),format:read("format")};
+      return {...sheetSpec(read("size"),read("orientation"),+read("dpi")),layout:read("layout"),format:read("format"),margin:state.sheetMarginMM,denominator:state.planScale};
     }
     function describeSheet(){
       const s=selectedSheet(),limited=s.dpi<+document.getElementById("sheet-dpi").value;
+      document.getElementById("sheet-lock").hidden=s.layout!=="plan";
+      document.getElementById("sheet-views").hidden=s.layout!=="views";
+      document.getElementById("sheet-proof").replaceChildren();
+      for(const i of [0,1])document.getElementById("sheet-view-"+i).textContent=
+        (state.sheetFrames?.[i]?"Replace ":"Save view ")+(i?"B":"A");
       document.getElementById("sheet-note").textContent=s.mmW+" × "+s.mmH+" mm · "+s.width+" × "+s.height+" px · "+s.dpi+" dpi"+(limited?" (40 MP limit)":"")+(s.format==="pdf"?" · Raster PDF":"");
     }
 
     // One renderer, independent camera framing. Do not change interactive hit
     // areas or wait for encoding while the sheet camera is active.
+    // A frame records the view only. Shared geography is neither cloned nor
+    // serialised twice. Layer IDs survive layer reordering on import.
+    const frameKeys=["yaw","pitch","perspFov","projection","explosion","calloutSide","calloutArrange",
+      "calloutAlign","calloutX","calloutY","calloutGap","calloutInset","calloutScale","calloutSort",
+      "showCalloutSub","preserveCallouts","labelLayout","calloutGroupOffset","calloutOffsets","calloutPositions"];
+    function captureFrame(){
+      const view=Object.fromEntries(frameKeys.map(k=>[k,state[k]]));
+      view.visible=state.layers.filter(l=>l.visible).map(l=>l.kind);
+      if(!view.visible.length)throw Error("Show at least one layer to save a view.");
+      return JSON.parse(JSON.stringify(view));
+    }
+    function applySheetView(view){
+      if(!Array.isArray(view?.visible)||!state.layers.some(l=>view.visible.includes(l.kind)))
+        throw Error("Save both views with visible layers before rendering.");
+      for(const k of frameKeys){
+        const value=view[k],def=projectDefaults[k];
+        if(typeof value!==typeof def||typeof def==="number"&&!Number.isFinite(value))
+          throw Error("Invalid saved frame. Save the view again.");
+        state[k]=value;
+      }
+      for(const l of state.layers)l.visible=view.visible.includes(l.kind);
+    }
+    function previewSpec(spec,limit=1100){
+      const f=Math.min(1,limit/Math.max(spec.width,spec.height));
+      return {...spec,width:Math.round(spec.width*f),height:Math.round(spec.height*f)};
+    }
     function paintSheet(spec){
-      const {width,height,layout}=spec,canvas=document.createElement("canvas");
-      canvas.width=width;canvas.height=height;
+      const {layout}=spec,canvas=document.createElement("canvas");
+      canvas.width=spec.width;canvas.height=spec.height;
       const pen=canvas.getContext("2d");
       if(!pen)throw Error("Cannot allocate sheet. Select a lower dpi.");
-      const fields=["zoom","panX","panY","pitch","yaw","projection","explosion","calloutSide","showTitleBlock","exportFrame"];
-      const saved=Object.fromEntries(fields.map(k=>[k,state[k]]));
+      const px=spec.mmW?spec.width/spec.mmW:0;
+      const pad=Math.round(clamp(spec.margin??0,0,40)*px);
+      const width=spec.width-2*pad,height=spec.height-2*pad;
+      if(Math.min(width,height)<32)throw Error("Reduce the sheet margin.");
+      if(drawingPaper()){pen.fillStyle=drawingPaper();pen.fillRect(0,0,canvas.width,canvas.height);}
+      const fields=[...frameKeys,"zoom","panX","panY","showTitleBlock","exportFrame"];
+      const saved=Object.fromEntries(fields.map(k=>[k,state[k]])),visibility=state.layers.map(l=>l.visible);
       const panel=(x,y,w,h,second=false)=>{
-        const dest=w===width&&h===height?canvas:document.createElement("canvas");
+        const dest=w===spec.width&&h===spec.height?canvas:document.createElement("canvas");
         if(dest!==canvas){dest.width=w;dest.height=h;}
         const ctx=dest.getContext("2d");
         if(!ctx)throw Error("Cannot allocate panel");
         const scale=Math.min(w,h)/760;
-        fitFrame(w/scale,h/scale);
-        renderScene(null,{ctx,width:w/scale,height:h/scale,scale,omitCredits:second});
-        if(dest!==canvas){pen.drawImage(dest,x,y);dest.width=dest.height=1;}
+        const locked=layout==="plan"&&spec.denominator>0;
+        const unit=locked?getMetersPerSlab()*1000*px/spec.denominator/scale:0;
+        fitFrame(w/scale,h/scale,unit);
+        const report={w:w/scale,h:h/scale,x:x+pad,y:y+pad,scale,pxPerSlab:state.zoom*Math.min(w,h)/205};
+        renderScene(null,{ctx,width:report.w,height:report.h,scale,omitCredits:second,layoutReport:report});
+        spec.reports?.push(report);
+        if(dest!==canvas){pen.drawImage(dest,x+pad,y+pad);dest.width=dest.height=1;}
       };
       const plan=()=>Object.assign(state,{projection:"iso",yaw:0,pitch:90,explosion:0,calloutSide:"none"});
       const explode=()=>Object.assign(state,{projection:"iso",pitch:35.264,explosion:saved.explosion||32});
       try{
-        if(layout==="pair"){
+        if(layout==="pair"||layout==="views"){
           const wide=width>height,gap=Math.round(Math.min(width,height)*.017);
           const a=Math.floor(((wide?width:height)-gap)/2);
-          if(drawingPaper()){pen.fillStyle=drawingPaper();pen.fillRect(0,0,width,height);}
-          explode();
+          if(layout==="views")applySheetView(state.sheetFrames[0]);else explode();
           panel(0,0,wide?a:width,wide?height:a);
-          plan();state.showTitleBlock=false;
+          if(layout==="views")applySheetView(state.sheetFrames[1]);else plan();
+          state.showTitleBlock=false;
           panel(wide?a+gap:0,wide?0:a+gap,wide?width-a-gap:width,wide?height:height-a-gap,true);
         }else{
           if(layout==="plan")plan();
@@ -50,7 +90,10 @@
           panel(0,0,width,height);
         }
         return canvas;
-      }finally{Object.assign(state,saved);}
+      }finally{
+        Object.assign(state,saved);
+        state.layers.forEach((l,i)=>l.visible=visibility[i]);
+      }
     }
 
     // Preserve physical sizes when importing the image into a layout program.

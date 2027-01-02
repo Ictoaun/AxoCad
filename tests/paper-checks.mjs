@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function paperChecks(page){
  const result=await page.evaluate(async()=>{
-  loadSampleSite();
+  loadSampleSite();state.preserveCallouts=true;state.rimOutline=false;
   Object.assign(state,{calloutSide:'none',showShadows:false,explosion:0,yaw:0,pitch:2,zoom:1.58,panX:0,panY:0});
   Object.assign(state.terrain,{enabled:true,showMesh:true,drape:true,reliefScale:2,showContours:false});
   invalidateTerrainCaches();renderScene();

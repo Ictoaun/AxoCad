@@ -19,6 +19,19 @@
       return map[val] || map["1:1m"];
     }
 
+    // A coordinate nearly on a straight line can make Earcut emit a
+    // zero-area cap triangle whose normal reverses an edge on rounding.
+    // Use the same simplified ring for BOTH wall and cap in the 3D copy.
+    function solidRing(points){
+      if(points.length<=3)return points;
+      const clean=points.filter((p,i)=>{
+        const a=points[(i+points.length-1)%points.length],b=points[(i+1)%points.length];
+        const x=p[0]-a[0],y=p[1]-a[1],u=b[0]-p[0],v=b[1]-p[1];
+        return x*u+y*v<=0||Math.abs(x*v-y*u)>1e-11*Math.hypot(x+u,y+v);
+      });
+      return clean.length>=3?clean:points;
+    }
+
     function buildUnified3DExportData(cfg=getExportScaleConfig(),master=masterSite(),buildingOnly=false,solidTerrain=false) {
       const s = cfg.factor;
       const incTopo = document.getElementById("ex-topo").checked;
@@ -121,16 +134,20 @@
             const height=Math.max(.03/mps,p.h*hScale);
             const rise=clamp((p.minH||0)*hScale,0,height-.02/mps);
             const bottom=rise<=1e-8?min:datum.max+rise,top=datum.max+height;
-            const holes=(p.holes||[]).map(h=>ensureCCW(h).slice().reverse());
-            const points=ensureCCW(p.points);
-            const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH]);
+            const holes=(p.holes||[]).map(h=>ensureCCW(solidRing(h)).slice().reverse());
+            const points=ensureCCW(solidRing(p.points));
+            const key=JSON.stringify([points,holes,bottom,top,p.roofShape,p.roofH,p.buildingShape,p.schematicWheel]);
             if(seen.has(key))continue;seen.add(key);
+            if(p.buildingShape==="sphere"&&!holes.length&&points.length>=8){
+              for(const f of globeMesh(p,datum.max,hScale).walls)face(gWall,f);
+              continue;
+            }
             if(p.schematicWheel&&p.points.length===4){
               for(const f of wheelMesh(p,datum.max,hScale).walls)face(gWall,f);
               continue;
             }
             if(p.roofH&&p.roofShape!=="flat"&&!holes.length){
-              const {walls,roofs}=buildExtrudedFaces(p,datum.max,hScale,true,bottom);
+              const {walls,roofs}=buildExtrudedFaces({...p,points},datum.max,hScale,true,bottom);
               if(roofs.length&&walls.length){
                 for(const f of walls)face(gWall,f);
                 for(const f of roofs)face(gRoof,f);
@@ -503,7 +520,7 @@
           if (p.type === "poly" && p.points?.length >= 3) {
             const ring = ensureCCW(p.points).slice().reverse().map(pt=>toCoord(...pt)); ring.push(ring[0]);
             const holes = (p.holes || []).map(h => { const hr = ensureCCW(h).map(pt=>toCoord(...pt)); hr.push(hr[0]); return hr; });
-            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, structure:p.structure,structural_parent:p.structuralParent,schematic_wheel:p.schematicWheel,surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
+            features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, structure:p.structure,building_shape:p.buildingShape,structural_parent:p.structuralParent,schematic_wheel:p.schematicWheel,surface_class:p.surfaceClass,surface_type:p.surfaceType,surface:p.surfaceMaterial, ...(p.waterType ? { water_type: p.waterType } : {}), ...(p.treeCrown?{tree_crown:true}:{}), ...(p.canopy||p.isBufferedWaterway||p.estimatedWidth ? { width_estimated: !!p.estimatedWidth } : {}), ...(p.sourceRef?{source_ref:p.sourceRef}:{}),...(p.bridge?{bridge:true}:{}),...(p.source?{source:p.source}:{}), ...(p.sourceIds?{source_ids:p.sourceIds}:{}), ...(p.generalized?{generalized:true}:{}), ...(p.estimatedHeight?{height_estimated:true}:{}), ...(p.estimatedCover?{estimated_cover:true}:{}), ...(p.coverageEvidence?{coverage_evidence:p.coverageEvidence,coverage_resolution_m:p.coverageResolutionM}:{}), ...(p.h ? { height_m: Number((p.h * mps).toFixed(2)), roof_shape: p.roofShape || "flat",roof_direction:p.roofDir,roof_orientation:p.roofOrient,roof_height_m:(p.roofH||0)*mps,min_height_m:(p.minH||0)*mps,building_part:p.buildingPart,roof_estimated:p.estimatedRoof,height_basis:p.heightBasis } : {}) }, geometry: { type: "Polygon", coordinates: [ring, ...holes] } });
           } else if (p.type === "polyline" && p.points?.length >= 2) {
             features.push({ type: "Feature", properties: { layer: l.name, kind: l.kind, width_m: p.widthM || 4, highway:p.highway,service:p.service,access:p.access,grade:p.grade,deck_min_m:p.deckMinM,deck_elevation_m:p.deckElevationM,embankment:p.embankment,
               ...(l.kind==="rail"?{railway:p.railway,rail_status:p.railStatus,reference_only:p.referenceOnly,buried:p.buried,gauge:p.gauge,service:p.service,usage:p.usage}:{}), source_ref:p.sourceRef,bridge:p.bridge,source:p.source,source_ids:p.sourceIds,generalized:!!p.generalized,width_estimated:!!p.estimatedWidth }, geometry: { type: "LineString", coordinates: p.points.map(pt => toCoord(pt[0], pt[1])) } });
@@ -1057,7 +1074,7 @@
     // conflict may be trimmed from a secondary outline, never split into plots.
     function supplementMissingBuildings(primary,vector,radius,audit={}){
       const layer=primary.layers.find(l=>l.kind==="building"),back=vector.layers.find(l=>l.kind==="building");
-      Object.assign(audit,{candidates:back?.primitives.length||0,accepted:0,overlaps:0,obstacles:0,invalid:0,trimmed:0,trimmedM2:0});
+      Object.assign(audit,{candidates:back?.primitives.length||0,accepted:0,overlaps:0,obstacles:0,courtyards:0,invalid:0,trimmed:0,trimmedM2:0});
       if(!layer||!back?.primitives.length)return 0;
       const grid=new Map(),bin=x=>Math.floor((x+48)/3);
       function bounds(p){
@@ -1080,6 +1097,18 @@
         for(const {p,kind,x0,y0,x1,y1} of near){
           if(x0>=b.x1||x1<=b.x0||y0>=b.y1||y1<=b.y0)continue;
           if(p.type==="poly"){
+            // A coarse outline can exactly plug a mapped courtyard without
+            // overlapping the parent at all. Require near-equivalence in BOTH
+            // directions. A distinct small building in a court still survives.
+            if(kind==="building"&&candidate.generalized&&p.holes?.length){
+              const area=waterFaceArea(candidate);
+              for(const ring of p.holes){
+                const opening=Math.abs(signedPolyArea(ring)),limit=.98*Math.max(area,opening);
+                if(Math.min(area,opening)<limit||!limit)continue;
+                const same=polygonEngine.intersection([face],[[ring]]);
+                if(polygonParts(same).reduce((n,q)=>n+waterFaceArea(q),0)>=limit)return "courtyards";
+              }
+            }
             const parts=polygonEngine.intersection([face],[cadFace(p)]);
             if(parts.some(r=>Math.abs(signedPolyArea(r[0]))*(radius/48)**2>1e-6)){
               if(kind!=="building")return "obstacles";
@@ -1499,26 +1528,15 @@
       return area;
     }
 
-    function fitFrame(w,h){
-      const dock=["left","right"].includes(state.calloutSide)?calloutGutter(w):0;
-      const layers=state.layers.filter(l=>l.visible), drape=isTerrainDraped();
-      const base=explodedTerrainBase(),top=drape?0:base+Math.max(0,layers.length-1)*state.explosion*0.8;
-      const relief=drape?(state.terrain.maxM-state.terrain.minM)*state.terrain.reliefScale/getMetersPerSlab():0;
-      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-      const project=cameraProjector();
-      const include=(x,y,z)=>{
-        const p=project(x,y,z);
-        x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);
-      };
-      for(const x of [-50,50])for(const y of [-50,50])for(const z of [0,top+relief])include(x,y,z);
-      if(state.extrude) layers.forEach((layer,i)=>{
-        if(layer.extrude)for(const p of layer.primitives)if(p.h)for(const [x,y] of p.points||[])
-          include(x,y,(drape?terrainBuildingDatum(p).max:base+i*state.explosion*0.8)+p.h*state.heightScale);
-      });
+    function fitFrame(w,h,lockedUnit=0){
+      const dock=calloutGutter(w),layers=state.layers.filter(l=>l.visible);
+      const box=drawingEnvelope(layers,cameraProjector());
       const unit=Math.min(w,h)/205;
-      state.zoom=clamp(Math.min(Math.max(60,w-dock-74)/(x1-x0),Math.max(60,h-160)/(y1-y0))/unit,0.05,24);
-      state.panX=-(x1+x0)*unit*state.zoom/2;
-      state.panY=(project3D(0,0,top/2+relief*0.35).y-(y1+y0)/2)*unit*state.zoom;
+      const scale=Math.min(Math.max(60,w-dock-80)/(box.right-box.left),Math.max(60,h-160)/(box.bottom-box.top));
+      if(lockedUnit>scale+1e-6)throw Error("Locked plan scale exceeds the drawing frame. Choose larger paper or a smaller scale.");
+      state.zoom=lockedUnit>0?lockedUnit/unit:clamp(scale/unit,.05,24);
+      state.panX=-(box.right+box.left)*unit*state.zoom/2;
+      state.panY=(box.mid-(box.bottom+box.top)/2)*unit*state.zoom;
     }
     function fitDrawing(){
       const {width,height}=viewport.getBoundingClientRect();
