@@ -176,21 +176,15 @@
       const faces=kind=>layers.filter(l=>l.kind===kind).flatMap(l=>l.primitives.filter(p=>
         p.type==="poly"&&!p.bridge&&!(p.minH>0)&&!p.schematicWheel&&!p.referenceOnly).map(cadFace));
       const area=polys=>polys.reduce((s,poly)=>s+poly.reduce((a,r,i)=>a+(i?-1:1)*Math.abs(signedPolyArea(r)),0),0)*mps*mps;
-      const paving=layers.filter(l=>l.kind==="hardscape").flatMap(l=>l.primitives.filter(p=>p.type==="poly"&&!p.bridge));
-      const obstacles=k=>faces(k).map(([points,...holes])=>({type:"poly",points,holes}));
-      const trace={};
-      // Only nearby pairs enter a boolean. Arbitrary imported drawings
-      // can have overlapping parcels, unlike the partitioned regional feed.
-      const plain=paving.filter(p=>!p.regionalSurface);
-      reconcileGround([plain],[],48*mps,trace,"paving");
-      const open=plain.concat(paving.filter(p=>p.regionalSurface));
-      const measure=()=>area(open.map(cadFace));
-      const mappedM2=measure();
-      reconcileGround([open],obstacles("building"),48*mps,trace,"analysis");
-      const underBuildingsM2=Math.max(0,mappedM2-measure());
-      reconcileGround([open],["water","rail","footpath","road"].flatMap(obstacles),48*mps,trace,"analysis");
-      if(trace.unresolved)throw Error("Unresolved intersections in area calculation");
-      return {mappedM2,underBuildingsM2,exposedM2:measure()};
+      // A single union per operand handles overlapping parcels and holes.
+      // Avoid intersecting each paved parcel with a city-wide road ring.
+      const paving=joinProfiles(faces("hardscape"));
+      const mappedM2=area(paving);
+      if(!mappedM2)return {mappedM2:0,underBuildingsM2:0,exposedM2:0};
+      const open=subtractProfiles(paving,faces("building"));
+      const underBuildingsM2=Math.max(0,mappedM2-area(open));
+      const exposed=subtractProfiles(open,["water","rail","footpath","road"].flatMap(faces));
+      return {mappedM2,underBuildingsM2,exposedM2:area(exposed)};
     }
 
     function surfacePartition(master){

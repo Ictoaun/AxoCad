@@ -919,8 +919,11 @@
         }
 
         const bldgEdgeCol = isDense && !theme.isDark ? "rgba(15,23,42,0.28)" : (theme.isDark ? "rgba(226,232,240,0.40)" : strokeCol);
-        const bldgWallLw = isDense ? 0.30 * lw : 0.62 * lw;
-        const bldgRoofLw = isDense ? 0.42 * lw : 0.85 * lw;
+        // Use continuous screen scale for architectural line weight only.
+        // Geometry, physical elevations and rail symbols are unchanged.
+        const detail=clamp(unitScale/getMetersPerSlab()/4,0,1);
+        const bldgWallLw = (isDense?.24+.22*detail:.42+.20*detail)*lw;
+        const bldgRoofLw = (isDense?.34+.26*detail:.56+.29*detail)*lw;
 
         const architecture=[];
         layer.primitives.forEach(p => {
@@ -950,7 +953,7 @@
                 zLayerBase=datum.max; zSkirtBottom=datum.min;
               }
               const mesh=buildingMesh(p,zLayerBase,zSkirtBottom,!!draped);
-              const {walls,roofs}=projectBuilding(mesh,toScreen,sunVec);
+              const {walls,roofs}=projectBuilding(mesh,toScreen,sunVec,(layer.opacity??1)>=1,W,H);
               const hMeters = p.h * (state.heightScale || 1) * getMetersPerSlab();
               const isFloodFlagged = state.analysisOverlay === "flood" && state.floodFlagBldgs && cachedFloodRiskBldgs.has(p);
               const heatHex = isFloodFlagged ? "#ef4444" : (state.bldgHeatmap ? colorForBuildingHeightM(hMeters) : null);
@@ -960,11 +963,7 @@
               const curved=p.buildingShape==="sphere"||p.schematicWheel;
               // Smooth runs share the colour of their adjacent facets. Only
               // mark changes of direction, never every meridian of a tower.
-              const smooth=!p.holes?.length&&p.points.length>=10&&p.points.every((q,i,r)=>{
-                const a=r[(i+r.length-1)%r.length],b=r[(i+1)%r.length];
-                return (q[0]-a[0])*(b[0]-q[0])+(q[1]-a[1])*(b[1]-q[1])>
-                  .72*Math.hypot(q[0]-a[0],q[1]-a[1])*Math.hypot(b[0]-q[0],b[1]-q[1]);
-              });
+              const smooth=mesh.smooth;
               const ink=isFloodFlagged?"#991b1b":bldgEdgeCol;
               for(const f of walls){
                 const fac=theme.isDark?.58+.25*(f.dot+1):.78+.14*(f.dot+1);

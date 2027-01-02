@@ -366,6 +366,17 @@
     function isSimpleRing(ring) {
       if (!Array.isArray(ring) || ring.length < 3) return false;
       const orient = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      // A strictly convex quadrilateral cannot self-intersect. Fall through
+      // on small edges, collinearity or a reflex corner.
+      if(ring.length===4){
+        let sign=0;
+        for(let i=0;i<4;i++){
+          const a=ring[i],b=ring[(i+1)%4],o=orient(a,b,ring[(i+2)%4]);
+          if(!(Math.abs(o)>1e-9)||sign*o<0||(a[0]-b[0])**2+(a[1]-b[1])**2<1e-16){sign=0;break;}
+          sign=o;
+        }
+        if(sign)return Math.abs(signedPolyArea(ring))>1e-4;
+      }
       const edges=ring.map((a,i)=>{const b=ring[(i+1)%ring.length];return {a,b,i,x0:Math.min(a[0],b[0]),x1:Math.max(a[0],b[0]),y0:Math.min(a[1],b[1]),y1:Math.max(a[1],b[1])};}).sort((a,b)=>a.x0-b.x0);
       let active=[];
       for(const e of edges){
@@ -533,7 +544,9 @@
         if(rawMeters.length>=3&&rawMeters.length<llPts.length)repairedAreas++;
         if(!isSimpleRing(rawMeters)){rejectedAreas++;return null;}
         const holes=(innerRingsLL||[]).map(r=>repairSiteRing(r.map(p=>toMeters(...p)))).filter(isSimpleRing);
-        const faces=clipFaces(rawMeters,holes,clipPoly);
+        // Already validated and wholly inside the convex square.
+        const inside=shape==="square"&&!holes.length&&rawMeters.every(q=>Math.abs(q[0])<=radiusM&&Math.abs(q[1])<=radiusM);
+        const faces=inside?[{points:ensureCCW(rawMeters),holes:[]}]:clipFaces(rawMeters,holes,clipPoly);
         if(faces.length>1)repairedAreas++;
         if(!faces.length)return;
         const xs=rawMeters.map(p=>p[0]),ys=rawMeters.map(p=>p[1]);
@@ -912,6 +925,7 @@
             return;
           }
         }
+        if(!groundParts.length){pushB(b);return;}
         const parts=partsIndex?.query(b.minX,b.minY,b.maxX,b.maxY)??groundParts;
         // Remove only the occupied portion of a mapped parent. Subtract
         // in the same projected frame, including courtyards and part holes.

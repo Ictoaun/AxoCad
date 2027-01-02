@@ -285,3 +285,21 @@ test('vault and dome roof surfaces respect mapped vertical bounds and keep court
   assert.ok(Math.abs(roofs.reduce((s,r)=>s+Math.abs(c.signedPolyArea(r.pts3)),0)-128)<1e-8);
  }
 });
+
+test('generalised infill cannot plug a surveyed courtyard, distinct small outbuildings still survive',()=>{
+ const c=app(),square=h=>[[-h,-h],[h,-h],[h,h],[-h,h]];
+ const site=primitives=>({layers:[{kind:'building',primitives}]});
+ const first=site([{type:"poly",points:square(10),holes:[square(5)]}]),audit={};
+ const second=site([4.99,1].map(h=>({type:"poly",points:square(h),generalized:true})));
+ assert.equal(c.supplementMissingBuildings(first,second,100,audit),1);
+ assert.equal(audit.courtyards,1);
+ assert.deepEqual(first.layers[0].primitives[1].points,square(1));
+});
+
+test("mesh-only collinear reduction keeps real corners and the source ring intact",()=>{
+ const c=app(),p=[[0,0],[1,1+1e-15],[2,2],[3,3.00001],[3,4],[0,4]];
+ const clean=c.solidRing(p);
+ assert.equal(clean.length,5);assert.ok(!clean.includes(p[1])&&clean.includes(p[2]));
+ assert.equal(p.length,6);
+ assert.equal(c.isSimpleRing([[0,0],[3,3],[0,3],[3,0]]),false);
+});

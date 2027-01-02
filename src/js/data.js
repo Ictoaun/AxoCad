@@ -528,10 +528,24 @@
           r.supplement=scope?.buildingRecovery?.vector?.surfaces||null;
         }
         if(l.kind==="rail")Object.assign(r,{referencesOnly:0,bridges:0,statuses:{}});
-        const sources=new Set(),refs=new Set();
+        const sources=new Set(),refs=new Set(),volumes=new Set();
+        if(l.kind==="building")r.structureChecks={parts:0,openings:0,nonPositiveSpans:0,
+          duplicateExtrusions:0,profiles:0,heightConflicts:0,
+          scope:"Exact matching plan rings and heights before meshing. Intersecting volumes require separate review."};
         for(const p of l.primitives){
           for(const id of p.sourceIds||[])sources.add(id);
           if(p.sourceRef)refs.add(p.sourceRef);
+          if(r.structureChecks&&p.type==="poly"){
+            const a=r.structureChecks;
+            if(p.buildingPart)a.parts++;
+            a.openings+=p.holes?.length||0;
+            if(p.h!=null&&!(p.h>(p.minH||0)))a.nonPositiveSpans++;
+            if(p.buildingShape==="sphere")a.profiles++;
+            if(p.heightBasis==="conflict")a.heightConflicts++;
+            const key=JSON.stringify([p.points,p.holes||[],p.h,p.minH||0,p.roofShape,p.roofH,p.buildingShape]);
+            if(volumes.has(key))a.duplicateExtrusions++;
+            volumes.add(key);
+          }
           if(l.kind==="rail"){
             if(p.referenceOnly)r.referencesOnly++;
             if(p.bridge)r.bridges++;
