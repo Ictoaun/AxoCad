@@ -1503,26 +1503,15 @@
       return area;
     }
 
-    function fitFrame(w,h){
-      const dock=["left","right"].includes(state.calloutSide)?calloutGutter(w):0;
-      const layers=state.layers.filter(l=>l.visible), drape=isTerrainDraped();
-      const base=explodedTerrainBase(),top=drape?0:base+Math.max(0,layers.length-1)*state.explosion*0.8;
-      const relief=drape?(state.terrain.maxM-state.terrain.minM)*state.terrain.reliefScale/getMetersPerSlab():0;
-      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-      const project=cameraProjector();
-      const include=(x,y,z)=>{
-        const p=project(x,y,z);
-        x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);
-      };
-      for(const x of [-50,50])for(const y of [-50,50])for(const z of [0,top+relief])include(x,y,z);
-      if(state.extrude) layers.forEach((layer,i)=>{
-        if(layer.extrude)for(const p of layer.primitives)if(p.h)for(const [x,y] of p.points||[])
-          include(x,y,(drape?terrainBuildingDatum(p).max:base+i*state.explosion*0.8)+p.h*state.heightScale);
-      });
+    function fitFrame(w,h,lockedUnit=0){
+      const dock=calloutGutter(w),layers=state.layers.filter(l=>l.visible);
+      const box=drawingEnvelope(layers,cameraProjector());
       const unit=Math.min(w,h)/205;
-      state.zoom=clamp(Math.min(Math.max(60,w-dock-74)/(x1-x0),Math.max(60,h-160)/(y1-y0))/unit,0.05,24);
-      state.panX=-(x1+x0)*unit*state.zoom/2;
-      state.panY=(project3D(0,0,top/2+relief*0.35).y-(y1+y0)/2)*unit*state.zoom;
+      const scale=Math.min(Math.max(60,w-dock-80)/(box.right-box.left),Math.max(60,h-160)/(box.bottom-box.top));
+      if(lockedUnit>scale+1e-6)throw Error("Locked plan scale exceeds the drawing frame. Choose larger paper or a smaller scale.");
+      state.zoom=lockedUnit>0?lockedUnit/unit:clamp(scale/unit,.05,24);
+      state.panX=-(box.right+box.left)*unit*state.zoom/2;
+      state.panY=(box.mid-(box.bottom+box.top)/2)*unit*state.zoom;
     }
     function fitDrawing(){
       const {width,height}=viewport.getBoundingClientRect();

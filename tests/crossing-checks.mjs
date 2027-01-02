@@ -29,7 +29,18 @@ export async function crossingChecks(page){
   finalizeTerrainGrid(Array(33*33).fill(1),33,'Crossing','custom');
   Object.assign(state.terrain,{enabled:true,drape:true,showMesh:true,showContours:false});
   invalidateTerrainCaches();invalidateRoadCache();
-  return {equal,cancelled,green,flat,draped:pixel(),road:area(paths.road),path:area(paths.footpath)};
+  const draped=pixel();
+  const checked=[];
+  for(const zoom of [1.1,1.6,1.61,2.3]){
+    state.zoom=zoom;
+    const exposed=pixel();
+    state.layers.find(l=>l.kind==='footpath').visible=false;
+    const below=pixel();
+    state.layers.find(l=>l.kind==='footpath').visible=true;
+    if(exposed[2]<exposed[0]+80||below[0]<below[2]+80)throw Error('grade order at '+zoom);
+    checked.push(zoom);
+  }
+  return {equal,cancelled,green,flat,draped,checked,road:area(paths.road),path:area(paths.footpath)};
  });
  console.log('Crossing',result);
  assert.ok(result.cancelled&&result.equal);

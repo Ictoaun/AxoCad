@@ -388,7 +388,8 @@
       const printSize=exportOpts?Math.max(1024,Math.ceil(200*unitScale*dpr)):0;
       let vectorDrape=isSvg||(exportOpts?printSize>4096||state.projection==="persp":
         state.zoom>1.6||state.siteRadiusM>2500);
-      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,vectorDrape):null;
+      // Defer triangle intersections until a fold actually requires them.
+      const drapedBuckets=draped?getDrapedGroundBuckets(visibleLayers,false):null;
 
       // Docked labels occupy a dedicated edge gutter. Moving the axo centre away
       // from that gutter prevents callouts from sitting over the site footprint.
@@ -632,20 +633,42 @@
         if (showMesh || draped) {
           const wireCol=t.showWireframe?(theme.isDark?"rgba(148,163,184,0.28)":"rgba(15,23,42,0.16)"):null;
           const baseTexture=!isSvg&&showMesh?getOrBuildTerrainTexture(theme,sunVec,solarData,windGrid):null;
+          const paintPlan=routesOnly=>{
+            const projectGround=([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y));
+            for(const item of drapedBuckets.plan){
+              if(routesOnly&&!["road","footpath","building"].includes(item.layer.kind))continue;
+              const {layer,p}=item,style=terrainAreaStyle(layer,p,theme,analysisVisible);
+              if(!style.fill&&!style.stroke)continue;
+              if(!item.boundaries)item.boundaries=[p.points||p.outer,...(p.holes||[])].map(r=>
+                r.flatMap((a,i)=>terrainSegmentPoints(a,r[(i+1)%r.length],N).slice(0,-1)));
+              const [outer,...holes]=item.boundaries.map(r=>r.map(projectGround));
+              const alpha=clamp(Number(layer.opacity??1),0,1);
+              if(isSvg)svgCollector.push(`<g opacity="${alpha}">`);
+              else{targetCtx.save();targetCtx.globalAlpha=alpha;}
+              drawCompoundPoly(outer,holes,style.fill,style.stroke,.08*unitScale);
+              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
+            }
+          };
+          // On a surface without folds, render thin paths as exact projected
+          // polygons after the cached background. Resampling a crossing in
+          // a small texture and then in a triangle loses sub-pixel alignment.
+          const routesOnly=!occlusion&&!wireCol&&!exporting&&!vectorDrape&&!!drapedBuckets&&showMesh;
           let texture=baseTexture;
           if(!vectorDrape&&drapedBuckets){
-            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible,printSize);
+            texture=getDrapedTexture(baseTexture,drapedBuckets,theme,analysisVisible,printSize,routesOnly);
             if(!texture){
               // A memory-constrained browser can reject a large plan canvas.
               // Retain all mapped ground by taking the exact vector path.
-              vectorDrape=true;
               prepareGroundFaces(drapedBuckets,N,true);
+              vectorDrape=true;
               texture=baseTexture;
             }
           }
           if(!exporting&&!wireCol&&texture&&!(draped&&vectorDrape)){
             paintTerrainPreview(targetCtx,texture,toScreen,{W,H,dpr,cx,cy,unitScale,analysisVisible,folded:!!occlusion});
+            if(routesOnly)paintPlan(true);
           }else{
+            if(vectorDrape&&drapedBuckets&&(occlusion||wireCol))prepareGroundFaces(drapedBuckets,N,true);
             const layout=terrainLayout(N),order=terrainPaintOrder(N);
             if(!exporting){setTerrainBackend("Canvas");renderStats.terrainFaces=layout.triangles.length;renderStats.terrainStride=1;}
             const projectGround=([x,y])=>toScreen(x,y,sampleTerrainSlabZ(x,y));
@@ -688,18 +711,7 @@
                 if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
               }
             }
-            if(intact)for(const item of drapedBuckets.plan){
-              const {layer,p}=item,style=terrainAreaStyle(layer,p,theme,analysisVisible);
-              if(!style.fill&&!style.stroke)continue;
-              if(!item.boundaries)item.boundaries=[p.points||p.outer,...(p.holes||[])].map(r=>
-                r.flatMap((a,i)=>terrainSegmentPoints(a,r[(i+1)%r.length],N).slice(0,-1)));
-              const [outer,...holes]=item.boundaries.map(r=>r.map(projectGround));
-              const alpha=clamp(Number(layer.opacity??1),0,1);
-              if(isSvg)svgCollector.push(`<g opacity="${alpha}">`);
-              else{targetCtx.save();targetCtx.globalAlpha=alpha;}
-              drawCompoundPoly(outer,holes,style.fill,style.stroke,.08*unitScale);
-              if(isSvg)svgCollector.push("</g>");else targetCtx.restore();
-            }
+            if(intact)paintPlan(false);
           }
         }
 
@@ -785,10 +797,10 @@
 
       const lastRoute=visibleLayers.findLast(l=>["road","rail","footpath"].includes(l.kind));
       const decks=lastRoute&&(draped||!state.explosion)?visibleDecks(visibleLayers,draped):[];
-      // A flat drawing without height evidence needs draw order, not a
-      // fictitious slab lift. Keep the plan union intact across both ends.
-      const separateDecks=draped||decks.some(d=>d.members.some(p=>p.deckMinM>0));
-      const deckZ=d=>(draped?0:stackBase)+(separateDecks?d.z:0);
+      // Paint each deck once, after the at-grade crossings. Bridge ends
+      // still participate in approach joins in cadTransport(groundOnly).
+      const separateDecks=decks.length>0;
+      const deckZ=d=>(draped?0:stackBase)+d.z;
       for(const deck of decks)if(deck.layer.kind==="rail")for(const p of deck.members)if(p.points?.length){
         for(const q of [p.points[0],p.points.at(-1)])railEnds.set(cadKey(q),deck.heightAt?.(...q)??deckZ(deck));
       }
@@ -867,7 +879,7 @@
               targetCtx.beginPath();clip.forEach((p,i)=>i?targetCtx.lineTo(p.x,p.y):targetCtx.moveTo(p.x,p.y));targetCtx.closePath();targetCtx.clip();
             }
           }
-          const route=layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge||!separateDecks&&layer.kind!=="rail"));
+          const route=layer.primitives.filter(p=>!p.referenceOnly&&(!assembled||!p.bridge));
           if(layer.kind==="rail")drawRails(layer,route,zAt);
           else if(!draped)drawTransportNetwork({...layer,primitives:route},zAt);
           if(!draped&&isSvg)svgCollector.push("</g>");
@@ -1021,10 +1033,13 @@
       // Draw after *all* physical passes (including foundation strokes,
       // rail symbols and shadows), before annotations. Never outline the
       // internal wall divisions or let far edges show through a ridge.
-      for(const {top,bottom} of rim){
+      for(const {top,bottom,corners} of rim){
         const face=top.concat(bottom.reverse());
         if(state.solidRim)drawPolyPath(face,theme.skirtColor,null,0);
-        if(state.rimOutline)drawPolyPath(face,null,edgeInk,edgeWidth);
+        if(state.rimOutline){
+          drawPolyPath(face,null,edgeInk,edgeWidth);
+          for(const [a,b] of corners)drawLine(a,b,edgeInk,edgeWidth);
+        }
       }
       if(state.rimOutline && raised && state.pitch===90 && state.projection!=="persp")drawPolyPath(cadSitePlate().map(q=>toScreen(...q,0)),null,edgeInk,edgeWidth);
       // 4. Interactive Section Line A–A' Overlay on 3D Scene
@@ -1165,9 +1180,12 @@
       // Export renders must not alter live pointer hit areas.
       if (!isSvg && !exportOpts) { lastCalloutLayout = null; lastCalloutHitAreas = []; }
       if (state.calloutSide !== "none" && layerAnchors.length) {
-        // Store the unshifted paper layout, never projected corner positions.
-        // Camera and assembly changes move the ends of leaders only.
+        // Only an explicit page pin freezes the unshifted layout.
         const locked=state.preserveCallouts;
+        const bounds=drawingEnvelope(visibleLayers,project);
+        const model={left:cx+bounds.left*unitScale,right:cx+bounds.right*unitScale,
+          top:cy+bounds.top*unitScale,bottom:cy+bounds.bottom*unitScale};
+        const middle=(model.top+model.bottom)/2;
         const signature=JSON.stringify([state.layers.map(getCalloutPositionKey),state.calloutSide,state.calloutArrange,
           state.calloutX,state.calloutY,state.calloutAlign,state.calloutScale,state.calloutGap,state.calloutInset,
           state.fontFamily,state.showCalloutSub]);
@@ -1182,12 +1200,11 @@
         const requestedGap = clamp(Number(state.calloutGap ?? 10) * calloutScale, 0, 52);
         const gap = count > 1 ? Math.min(requestedGap, Math.max(0, (availH - count * 22) / (count - 1))) : 0;
         let boxH = Math.min(baseBoxH, Math.max(22, Math.floor((availH - (count - 1) * gap) / count)));
-        const follow = state.calloutArrange==="auto" && state.explosion>0 && !draped;
-        const pitchPx = Math.abs(project3D(0,0,state.explosion*0.8).y*unitScale);
-        if(!locked && follow && count>1)boxH=Math.min(boxH,Math.max(20, pitchPx-Math.max(2,gap)));
+        const follow = state.calloutSide!=="float" && ["auto","individual"].includes(state.calloutArrange);
         boxH=Math.min(boxH,Math.max(12,(availH-gap*(count-1))/count));
         const showSubLine = state.showCalloutSub && boxH >= 32*calloutScale;
-        const edgeInset = Math.max(frameInset+12,clamp(Number(state.calloutInset ?? 18), 6, 42));
+        const edgeInset=Math.max(16,frameInset+5);
+        const clearance=clamp(Number(state.calloutInset??56),6,120);
         const calloutOpacity = clamp(Number(state.calloutOpacity ?? 92), 55, 100) / 100;
         const individualMode = state.calloutArrange === "individual";
 
@@ -1202,52 +1219,46 @@
           }, null);
         };
 
-        let maxTextW = 104;
+        const metrics=labelPen??=document.createElement("canvas").getContext("2d");
         if (!isSvg) targetCtx.save();
         const sortSideRight = state.calloutSide === "right" || (state.calloutSide === "float" && Number(state.calloutX ?? 80) >= 50);
+        const assembledOrder=draped||state.explosion===0;
         const sortable = layerAnchors.map(item => ({
           ...item,
           sortEdge: chooseEdgePoint(item, sortSideRight)
         }));
-        const orderedCallouts = state.preserveCallouts || !follow && state.calloutSort === "layer"
+        const orderedCallouts = locked || assembledOrder || state.calloutSort === "layer"
           ? [...sortable].sort((a,b)=>b.idx-a.idx)
           : [...sortable].sort((a, b) => a.sortEdge.y - b.sortEdge.y || b.idx - a.idx);
         const rows = orderedCallouts.map(item => {
           const titleRaw = String(item.layer.name || "Layer").replace(/^\d+\s+/, "");
           const subRaw = showSubLine ? (item.layer.desc ?? "").trim() : "";
-          if (isSvg) maxTextW = Math.max(maxTextW, estimateTextWidthPx(titleRaw, titleSize, true), estimateTextWidthPx(subRaw, subSize, false));
-          else {
-            targetCtx.font = `700 ${titleSize}px ${state.fontFamily}`; maxTextW = Math.max(maxTextW, targetCtx.measureText(titleRaw).width);
-            if (subRaw) { targetCtx.font = `${subSize}px ${state.fontFamily}`; maxTextW = Math.max(maxTextW, targetCtx.measureText(subRaw).width); }
-          }
-          return { ...item, titleRaw, subRaw };
+          const fit=(text,font)=>{
+            metrics.font=font;
+            return truncateText(metrics,text,labelWidth(W)-21*calloutScale);
+          };
+          return {...item,titleRaw:fit(titleRaw,"700 "+titleSize+"px "+state.fontFamily),
+            subRaw:fit(subRaw,subSize+"px "+state.fontFamily)};
         });
-
-        const maxBoxW = Math.max(118, Math.min(252, Math.floor(W * 0.31)));
-        const boxW = clamp(Number.isFinite(layout?.width)?layout.width:Math.ceil(maxTextW) + 28 * calloutScale, Math.min(Math.round(122 * calloutScale), maxBoxW), maxBoxW);
+        const boxW=Number.isFinite(layout?.width)?clamp(layout.width,60,Math.max(88,W*.31)):labelWidth(W);
         const totalH = count * boxH + (count - 1) * gap;
+        // Never derive clearance from the page margin. The leader starts
+        // at the projected tile, even after a change in camera or spacing.
+        const reach=clearance;
         let marginX, topStart;
-        if (state.calloutSide === "right") marginX = clamp(Math.max(...rows.map(r=>r.sortEdge.x))+edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
-        else if (state.calloutSide === "left") marginX = clamp(Math.min(...rows.map(r=>r.sortEdge.x))-boxW-edgeInset,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
-        else marginX = clamp(edgeInset + (W - boxW - 2 * edgeInset) * (clamp(Number(state.calloutX ?? 80), 0, 100) / 100), edgeInset, Math.max(edgeInset, W - boxW - edgeInset));
-        if(locked && state.calloutSide==="right")marginX=Math.max(marginX,Math.min(W-boxW-edgeInset,W-calloutReserve+6));
-        if(locked && state.calloutSide==="left")marginX=Math.min(marginX,Math.max(edgeInset,calloutReserve-boxW-6));
+        if (state.calloutSide === "right") marginX = model.right+reach;
+        else if (state.calloutSide === "left") marginX = model.left-boxW-reach;
+        else marginX = edgeInset + (W - boxW - 2 * edgeInset) * (clamp(Number(state.calloutX ?? 80), 0, 100) / 100);
+        marginX=clamp(marginX,edgeInset,Math.max(edgeInset,W-boxW-edgeInset));
         if (state.calloutSide === "float") topStart = clamp(56 + (H - totalH - 112) * (clamp(Number(state.calloutY ?? 45), 0, 100) / 100), 56, Math.max(56, H - totalH - 56));
         else if (state.calloutAlign === "top") topStart = Math.max(56, edgeInset + 40);
         else if (state.calloutAlign === "bottom") topStart = Math.max(56, H - totalH - edgeInset - 40);
-        else topStart = Math.max(60, Math.min(H - totalH - 64, (H - totalH) / 2));
+        else topStart = Math.max(60, Math.min(H - totalH - 64, middle-totalH/2));
 
         const positionMap = state.calloutPositions && typeof state.calloutPositions === "object" ? state.calloutPositions : {};
-        // One uniform step, following the projected explosion pitch when possible.
-        const centers=rows.map(row=>row.sortEdge.y);
-        if(follow){
-          const low=56+boxH/2,high=Math.max(low,H-56-boxH/2);
-          const avg=centers.reduce((a,b)=>a+b,0)/count;
-          const projected=count>1?(centers[count-1]-centers[0])/(count-1):0;
-          const step=count>1?Math.min((high-low)/(count-1),Math.max(boxH+Math.min(gap,2),projected)):0;
-          const start=clamp(avg-step*(count-1)/2,low,Math.max(low,high-step*(count-1)));
-          for(let i=0;i<count;i++)centers[i]=start+i*step;
-        }
+        const assembled=draped||state.explosion===0;
+        const centers=labelCenters(rows.map(row=>row.sortEdge.y),56+boxH/2,Math.max(56+boxH/2,H-56-boxH/2),
+          boxH+gap,middle,assembled);
         const initial={signature,width:boxW,rows:{}};
         const placedRows = rows.map((row, i) => {
           const saved = individualMode ? positionMap[row.key] : null;
@@ -1255,7 +1266,7 @@
           const slot=layout?.rows[row.key];
           if(slot){bx=slot.x*W;by=slot.y*H;}
           initial.rows[row.key]={x:bx/W,y:by/H};
-          if(!individualMode){
+          if(!saved){
             const offset=state.calloutOffsets?.[row.key];
             bx+=(Number(offset?.x)||0)*W;
             by+=(Number(offset?.y)||0)*H;
@@ -1273,37 +1284,47 @@
         const gx=clamp((Number(state.calloutGroupOffset?.x)||0)*W,Math.min(0,edgeInset-minX),Math.max(0,W-edgeInset-maxX));
         const gy=clamp((Number(state.calloutGroupOffset?.y)||0)*H,Math.min(0,56-minY),Math.max(0,H-56-maxY));
         for(const r of placedRows){r.bx+=gx;r.by+=gy;}
+        const reportRows=placedRows.map(r=>({key:r.key,x:r.bx,y:r.by,w:boxW,h:boxH,anchorX:r.sortEdge.x,anchorY:r.sortEdge.y}));
+        if(exportOpts?.layoutReport)Object.assign(exportOpts.layoutReport,{model,rows:reportRows});
         if (!isSvg && !exportOpts && placedRows.length) {
           const xs = placedRows.map(r => r.bx), ys = placedRows.map(r => r.by);
           lastCalloutLayout = {
             x: Math.min(...xs), y: Math.min(...ys),
             w: Math.max(...placedRows.map(r => r.bx + boxW)) - Math.min(...xs),
             h: Math.max(...placedRows.map(r => r.by + boxH)) - Math.min(...ys),
-            boxW, boxH, edgeInset, appliedGX:gx, appliedGY:gy
+            model,boxW, boxH, edgeInset, appliedGX:gx, appliedGY:gy
           };
-          lastCalloutHitAreas = placedRows.map(r => ({ key: r.key, x: r.bx, y: r.by, w: boxW, h: boxH }));
+          lastCalloutHitAreas=reportRows;
         }
 
+        // Shared leader segments must be painted once, especially on SVG.
+        const first=placedRows[0],anchor=first.sortEdge;
+        const spine=state.calloutSide!=="float"&&state.calloutLeaderStyle==="elbow"&&count>1&&
+          placedRows.every(r=>Math.abs(r.bx-first.bx)<.01&&Math.hypot(r.sortEdge.x-anchor.x,r.sortEdge.y-anchor.y)<.01);
         placedRows.forEach(row => {
           const bx = row.bx, by = row.by, midY = by + boxH / 2;
           const labelOnRight = state.calloutSide==="right" || (state.calloutSide==="float" && bx + boxW * 0.5 >= cx);
           const leadX = labelOnRight ? bx : bx + boxW;
           const edgeAnchor = chooseEdgePoint(row, labelOnRight);
           const elbowX = leadX + (edgeAnchor.x - leadX) * 0.48;
-          const padX = 11 * calloutScale, stripeW = 3.5 * calloutScale;
-          const titleY = row.subRaw ? by + Math.round(boxH * 0.42) : by + Math.round(boxH * 0.5 + titleSize * 0.34);
-          const subY = by + Math.round(boxH * 0.78);
+          const padX = boxW/2, stripeW = 3.5 * calloutScale;
+          const titleY = row.subRaw ? midY-2*calloutScale : midY+titleSize*.34;
+          const subY = midY+subSize*1.1;
           const leaderWidth = clamp(Number(state.calloutLeaderWidth ?? 1), 0.5, 2.5) * Math.max(0.85, calloutScale);
           const leaderStyle = String(state.calloutLeaderStyle || "elbow");
           const leaderStraight = leaderStyle.includes("straight") || Math.abs(midY-edgeAnchor.y)<0.05;
           const leaderArrow = leaderStyle.startsWith("arrow");
           const leaderDash = leaderStyle === "dashed" ? [6, 4] : leaderStyle === "dotted" ? [1.2, 3.2] : [];
           const labelEdgePoint = { x: leadX, y: midY };
-          const leaderPoints = leaderStraight
+          const leaderPoints = spine ? [labelEdgePoint,{x:elbowX,y:midY}] : leaderStraight
             ? [labelEdgePoint, edgeAnchor]
             : [labelEdgePoint, { x: elbowX, y: midY }, { x: elbowX, y: edgeAnchor.y }, edgeAnchor];
           const drawCalloutLeader = () => {
-            if (leaderPoints.length < 2) return;
+            if(spine && row===first){
+              const ys=placedRows.map(r=>r.by+boxH/2);
+              drawLine({x:elbowX,y:Math.min(anchor.y,...ys)},{x:elbowX,y:Math.max(anchor.y,...ys)},theme.leader,leaderWidth);
+              drawLine(anchor,{x:elbowX,y:anchor.y},theme.leader,leaderWidth);
+            }
             if (isSvg) {
               const d = leaderPoints.map((pt, j) => `${j ? "L" : "M"}${pt.x.toFixed(3)},${pt.y.toFixed(3)}`).join(" ");
               const dash = leaderDash.length ? ` stroke-dasharray="${leaderDash.join(" ")}"` : "";
@@ -1314,6 +1335,7 @@
               targetCtx.strokeStyle = theme.leader; targetCtx.lineWidth = leaderWidth;
               targetCtx.lineCap = "round"; targetCtx.lineJoin = "round"; targetCtx.setLineDash(leaderDash); targetCtx.stroke(); targetCtx.restore();
             }
+            if(spine&&row!==first)return;
             if (leaderArrow) {
               const tip = edgeAnchor, next = leaderPoints[leaderPoints.length - 2], dx = tip.x - next.x, dy = tip.y - next.y, len = Math.max(0.001, Math.hypot(dx, dy));
               const ux = dx / len, uy = dy / len, size = 7 * calloutScale, wing = 3.2 * calloutScale;
@@ -1331,17 +1353,17 @@
           if (isSvg) {
             svgCollector.push(`<rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" rx="${5 * calloutScale}" fill="${theme.calloutBg}" fill-opacity="${calloutOpacity.toFixed(2)}" stroke="${theme.calloutBorder}" stroke-width="1"/>`);
             svgCollector.push(`<rect x="${bx + 1}" y="${by + 1}" width="${stripeW}" height="${boxH - 2}" rx="${2 * calloutScale}" fill="${escapeXml(row.swatch || "#334155")}" fill-opacity="${calloutOpacity.toFixed(2)}"/>`);
-            svgCollector.push(`<text x="${bx + padX}" y="${titleY}" font-family="${escapeXml(state.fontFamily)}" font-size="${titleSize.toFixed(2)}" font-weight="700" fill="${theme.calloutText}">${escapeXml(truncateSvgText(row.titleRaw, titleSize, boxW - padX - 10 * calloutScale, true))}</text>`);
-            if (row.subRaw) svgCollector.push(`<text x="${bx + padX}" y="${subY}" font-family="${escapeXml(state.fontFamily)}" font-size="${subSize.toFixed(2)}" fill="${theme.calloutSub}">${escapeXml(truncateSvgText(row.subRaw, subSize, boxW - padX - 10 * calloutScale, false))}</text>`);
+            svgCollector.push(`<text text-anchor="middle" x="${bx + padX}" y="${titleY}" font-family="${escapeXml(state.fontFamily)}" font-size="${titleSize.toFixed(2)}" font-weight="700" fill="${theme.calloutText}">${escapeXml(row.titleRaw)}</text>`);
+            if (row.subRaw) svgCollector.push(`<text text-anchor="middle" x="${bx + padX}" y="${subY}" font-family="${escapeXml(state.fontFamily)}" font-size="${subSize.toFixed(2)}" fill="${theme.calloutSub}">${escapeXml(row.subRaw)}</text>`);
           } else {
             targetCtx.fillStyle = theme.calloutBg; targetCtx.strokeStyle = theme.calloutBorder; targetCtx.lineWidth = 1;
             targetCtx.beginPath(); if (targetCtx.roundRect) targetCtx.roundRect(bx, by, boxW, boxH, 5 * calloutScale); else targetCtx.rect(bx, by, boxW, boxH);
             targetCtx.save(); targetCtx.globalAlpha *= calloutOpacity; targetCtx.fill(); targetCtx.restore(); targetCtx.stroke();
             targetCtx.save(); targetCtx.globalAlpha *= calloutOpacity; targetCtx.fillStyle = row.swatch || "#334155"; targetCtx.fillRect(bx + 1, by + 1, stripeW, boxH - 2); targetCtx.restore();
-            targetCtx.textAlign = "left";
+            targetCtx.textAlign = "center";
             targetCtx.fillStyle = theme.calloutText; targetCtx.font = `700 ${titleSize}px ${state.fontFamily}`;
-            targetCtx.fillText(truncateText(targetCtx, row.titleRaw, boxW - padX - 10 * calloutScale), bx + padX, titleY);
-            if (row.subRaw) { targetCtx.fillStyle = theme.calloutSub; targetCtx.font = `${subSize}px ${state.fontFamily}`; targetCtx.fillText(truncateText(targetCtx, row.subRaw, boxW - padX - 10 * calloutScale), bx + padX, subY); }
+            targetCtx.fillText(row.titleRaw, bx + padX, titleY);
+            if (row.subRaw) { targetCtx.fillStyle = theme.calloutSub; targetCtx.font = `${subSize}px ${state.fontFamily}`; targetCtx.fillText(row.subRaw, bx + padX, subY); }
           }
         });
         if (!isSvg) targetCtx.restore();

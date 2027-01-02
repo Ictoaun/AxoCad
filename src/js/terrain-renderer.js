@@ -84,7 +84,10 @@
       for(let i=0;i<edges.length;i++){
         const pts=edges[(i+start)%edges.length];
         if(!pts){run=null;continue;}
-        if(!run){run={top:[pts.top[0]],bottom:[pts.a]};runs.push(run);}
+        if(!run){run={top:[pts.top[0]],bottom:[pts.a],corners:[]};runs.push(run);}
+        // A joint is visible only between two consecutive front-facing walls.
+        // DEM samples inside an edge and circle segments are never corners.
+        else if(edges.length===4)run.corners.push([pts.top[0],pts.a]);
         run.top.push(...pts.top.slice(1));run.bottom.push(pts.b);
       }
       return runs;

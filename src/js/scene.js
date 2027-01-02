@@ -20,6 +20,9 @@
       const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
       const setChk = (id, b) => { const el = document.getElementById(id); if (el) el.checked = Boolean(b); };
 
+      setVal("sheet-margin",state.sheetMarginMM);
+      setVal("sheet-denom",state.planScale||"");
+      describeSheet();
       setVal("sl-exp", state.explosion); setTxt("val-exp", `${Math.round(state.explosion)}`);
       setVal("sl-yaw", state.yaw); setTxt("val-yaw", `${Math.round(state.yaw)}°`);
       setVal("sl-pitch", state.pitch); setTxt("val-pitch", `${Math.round(state.pitch)}°`);
@@ -39,7 +42,7 @@
       setChk("chk-callout-leaders", state.showCalloutLeaders !== false);
       setVal("sel-callout-leader-style", state.calloutLeaderStyle || "elbow"); setVal("sel-callout-align", state.calloutAlign || "center");
       setVal("sl-callout-gap", state.calloutGap ?? 10); setTxt("val-callout-gap", `${Math.round(state.calloutGap ?? 10)} px`);
-      setVal("sl-callout-inset", state.calloutInset ?? 18); setTxt("val-callout-inset", `${Math.round(state.calloutInset ?? 18)} px`);
+      setVal("sl-callout-inset", state.calloutInset ?? 36); setTxt("val-callout-inset", `${Math.round(state.calloutInset ?? 36)} px`);
       setVal("sl-callout-leader-width", state.calloutLeaderWidth ?? 1); setTxt("val-callout-leader-width", Number(state.calloutLeaderWidth ?? 1).toFixed(1));
       setVal("sl-callout-opacity", state.calloutOpacity ?? 92); setTxt("val-callout-opacity", `${Math.round(state.calloutOpacity ?? 92)}%`);
       setVal("sl-plate-opacity", state.plateOpacity ?? 16); setTxt("val-plate-opacity", `${Math.round(state.plateOpacity ?? 16)}%`);
@@ -196,7 +199,7 @@
       }
       if(activeFetchCtrl)cancelActiveFetch(true);
       if(meta.resetTerrain&&state.printSettings)state.printSettings.parts={};
-      if(!meta.restore)state.labelLayout=null;
+      if(!meta.restore){state.labelLayout=null;state.sheetFrames=[];}
       state.siteEvidence=meta.siteEvidence||null;
       state.layers = Array.isArray(newLayers) ? newLayers : [];
       state.docName = docName || "UNTITLED"; state.panX = Number.isFinite(meta.panX)?meta.panX:0; state.panY = Number.isFinite(meta.panY)?meta.panY:10;
