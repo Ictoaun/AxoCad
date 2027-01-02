@@ -62,7 +62,13 @@
         for(const value of f.n)buffer[i++]=value;
         for(const q of f.pts3){buffer[i++]=q[0];buffer[i++]=q[1];buffer[i++]=q[2];}
       }
-      const mesh={base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
+      const ring=ensureCCW(p.points);
+      const convex=!p.holes?.length&&!p.schematicWheel&&!draped&&p.buildingShape!=="sphere"&&
+        (!p.roofH||p.roofShape==="flat"||!state.showRoofs)&&ring.every(([x,y],i)=>{
+          const [a,b]=ring[(i+1)%ring.length],[c,d]=ring[(i+2)%ring.length];
+          return (a-x)*(d-y)-(b-y)*(c-x)>=0;
+        });
+      const mesh={convex,openings:faces.roofs[0]?.holes,base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
         roofs:state.showRoofs,points:p.points,holes:p.holes,h:p.h,minH:p.minH,buildingShape:p.buildingShape,roofShape:p.roofShape,
         roofH:p.roofH,roofDir:p.roofDir,roofOrient:p.roofOrient,buffer,wallCount:faces.walls.length};
       buildingMeshes.set(p,mesh);
@@ -81,8 +87,11 @@
           const point=project(a[i++],a[i++],a[i++]);
           pts[j]=point;depth+=point.depth;
         }
-        (index<mesh.wallCount?walls:roofs).push({pts,avgD:depth/n,dot,subtle:flags&1,foundation:flags&2});
+        (index<mesh.wallCount?walls:roofs).push({pts,avgD:depth/n,dot,subtle:flags&1,foundation:flags&2,
+          owner:mesh,convex:mesh.convex,minX:0,minY:0,maxX:0,maxY:0,minD:0,maxD:0,dx:0,dy:0,origin:0,
+          tested:-1,visit:0,behind:null,intersect:null,cuts:null});
       }
+      if(mesh.openings)roofs[0].holes=mesh.openings.map(r=>r.map(p=>project(...p)));
       const order=(a,b)=>a.avgD-b.avgD;
       return {walls:walls.sort(order),roofs:roofs.sort(order)};
     }

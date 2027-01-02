@@ -40,12 +40,13 @@ export async function stabilityChecks(page,out){
     rail.primitives=[{type:'polyline',points:[[-24,2],[24,2]],widthM:3}];
     state.layers=[rail];rail.visible=true;
     Object.assign(state,{railSpacing:6,calloutSide:'none',explosion:0});
-    return [[1.2,0,80,0],[2.1,47,36,28],[1.7,143,55,-37]].map(([zoom,yaw,pitch,panX])=>{
+    return [[1.2,0,80,0],[2.1,47,36,28],[1.7,143,55,-37],[.05,0,80,0],[.09,0,80,0]].map(([zoom,yaw,pitch,panX])=>{
       Object.assign(state,{zoom,yaw,pitch,panX,panY:5});
       const v=[];renderScene(v);
       const doc=new DOMParser().parseFromString(v.join(''),'image/svg+xml');
       const parse=k=>doc.querySelector('[data-rail="'+k+'"]').getAttribute('d').split('M').slice(1).map(t=>t.trim().split(/[ L,]+/).map(Number));
       const [[a,b,c,d]]=parse('centrelines'),dx=c-a,dy=d-b;
+      if(doc.querySelector('[data-rail="sleepers"]')?.getAttribute("opacity")!=="1")throw Error("Missing or faded sleeper");
       return parse('sleepers').map(([x,y,u,v])=>Math.round(48*((.5*(x+u)-a)*dx+(.5*(y+v)-b)*dy)/(dx*dx+dy*dy)*100)/100);
     });
   });

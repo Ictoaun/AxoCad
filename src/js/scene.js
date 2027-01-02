@@ -28,6 +28,7 @@
       setVal("sl-zoom", Math.round(state.zoom * 100)); setTxt("val-zoom", `${Math.round(state.zoom * 100)}%`);
       setVal("sl-lw", state.lineweight); setTxt("val-lw", Number(state.lineweight).toFixed(1));
       setVal("sl-hscale", state.heightScale); setTxt("val-hscale", `${Number(state.heightScale).toFixed(1)}×`);
+      setVal("sl-rail-weight",state.railTickWeight??68);setTxt("val-rail-weight",(state.railTickWeight??68)+"%");
       setVal("sl-rail-line", state.railLineWidth); setTxt("val-rail-line", state.railLineWidth+" px");
       setVal("sl-rail-spacing", state.railSpacing); setTxt("val-rail-spacing", state.railSpacing+" m");
       setVal("sl-rail-tick", state.railTickLength); setTxt("val-rail-tick", state.railTickLength+" px");

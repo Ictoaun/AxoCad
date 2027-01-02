@@ -262,9 +262,11 @@
       } else {
         addStandardWalls(ccw, zPeak);
         if (p.holes && p.holes.length) {
-          p.holes.forEach(h => addStandardWalls(ensureCCW(h), zPeak, true));
-          const bridged = bridgeHolesIntoOuter(ccw, p.holes.map(h => [...ensureCCW(h)].reverse()));
-          pushRoof(bridged.map(pt => [pt[0], pt[1], zPeak]));
+          // Rings stay independent. A bridge across the roof is a
+          // triangulation device, never an architectural edge.
+          p.holes.forEach(h => addStandardWalls(ensureCCW(h).slice().reverse(), zPeak));
+          pushRoof(ccw.map(pt => [pt[0], pt[1], zPeak]));
+          roofs[0].holes=p.holes.map(r=>r.map(([x,y])=>[x,y,zPeak]));
         } else {
           pushRoof(ccw.map(pt => [pt[0], pt[1], zPeak]));
         }
@@ -479,9 +481,9 @@
         const weight=clamp(state.railLineWidth,.4,3)*clamp(lw,.7,1.5);
         const metres=clamp(state.railSpacing,6,32),step=metres/getMetersPerSlab();
         const half=clamp(state.railTickLength,0,12)/2;
-        // At small scales fade crowded ticks while retaining their exact stations.
-        const visibility=clamp((step*unitScale-1)/3,0,1);
-        const detailed=half>0&&visibility>0;
+        // All scales share the same station list and pen style. Butt caps
+        // prevent a weight-dependent extension of every sleeper.
+        const detailed=half>0;
         const lines=[],ticks=[];
         for(const p of items){
           if(p.referenceOnly||p.buried||p.type==="poly")continue;
@@ -518,7 +520,7 @@
             if(Math.max(a.x,b.x)<-half||Math.min(a.x,b.x)>W+half||Math.max(a.y,b.y)<-half||Math.min(a.y,b.y)>H+half)continue;
             for(let k=Math.max(0,Math.ceil((start-gap)/step-1e-10));gap+k*step<travelled-step*1e-10;k++){
               const t=(gap+k*step-start)/d,X=x0+(x1-x0)*t,Y=y0+(y1-y0)*t;
-              const pos=cadKey([X,Y,a.z+(b.z-a.z)*t]);
+              const pos=cadKey([X,Y,a.z+(b.z-a.z)*t,Math.abs((x1-x0)/d),(x1-x0)*(y1-y0)/(d*d)]);
               if(marks.has(pos))continue;
               marks.add(pos);
               // Project the station itself. Perspective is not affine in XY.
@@ -529,16 +531,16 @@
             }
           }
         }
-        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*.83]]){
+        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*clamp(Number(state.railTickWeight??68),30,130)/100]]){
           if(!paths.length)continue;
-          const alpha=key==="sleepers"?visibility:1;
+          const cap=key==="sleepers"?"butt":"round";
           if(isSvg){
-            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(3)+","+q.y.toFixed(3)).join(" ")).join(" ");
-            svgCollector.push(`<path data-rail="${key}" d="${d}" opacity="${alpha}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(4)+","+q.y.toFixed(4)).join(" ")).join(" ");
+            svgCollector.push(`<path data-rail="${key}" d="${d}" opacity="1" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="${cap}"/>`);
           }else{
-            targetCtx.save();targetCtx.globalAlpha*=alpha;targetCtx.beginPath();targetCtx.setLineDash([]);
+            targetCtx.save();targetCtx.beginPath();targetCtx.setLineDash([]);
             for(const r of paths)r.forEach((q,i)=>i?targetCtx.lineTo(q.x,q.y):targetCtx.moveTo(q.x,q.y));
-            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";
+            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=cap;targetCtx.lineJoin="round";
             targetCtx.stroke();targetCtx.restore();
           }
         }
@@ -581,12 +583,12 @@
         }
         for(const [width,paths] of groups){
           if(isSvg){
-            const d=paths.map(r=>r.map((pt,i)=>(i?"L":"M")+pt.x.toFixed(3)+","+pt.y.toFixed(3)).join(" ")).join(" ");
+            const d=paths.map(r=>r.map((pt,i)=>(i?"L":"M")+pt.x.toFixed(4)+","+pt.y.toFixed(4)).join(" ")).join(" ");
             svgCollector.push(`<path d="${d}" fill="none" stroke="${escapeXml(finalFill)}" stroke-width="${width.toFixed(5)}" stroke-linecap="round" stroke-linejoin="round"/>`);
           }else{
             targetCtx.beginPath();
             for(const r of paths)r.forEach((pt,i)=>i?targetCtx.lineTo(pt.x,pt.y):targetCtx.moveTo(pt.x,pt.y));
-            targetCtx.strokeStyle=finalFill;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";targetCtx.stroke();
+            targetCtx.strokeStyle=finalFill;targetCtx.lineWidth=width;targetCtx.lineCap=cap;targetCtx.lineJoin="round";targetCtx.stroke();
           }
         }
       };
@@ -908,18 +910,8 @@
         const bldgWallLw = isDense ? 0.30 * lw : 0.62 * lw;
         const bldgRoofLw = isDense ? 0.42 * lw : 0.85 * lw;
 
-        let sorted = layer.primitives;
-        if (state.extrude && layer.extrude) {
-          const hScale = state.heightScale || 1;
-          const dOf = p => {
-              if (p.type !== "poly" || !p.points?.length) return -99999;
-              let sx = 0, sy = 0; p.points.forEach(pt => { sx += pt[0]; sy += pt[1]; });
-              return project(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
-            };
-          sorted = sorted.map(p=>({p,d:dOf(p)})).sort((a,b)=>a.d-b.d).map(entry=>entry.p);
-        }
-
-        sorted.forEach(p => {
+        const architecture=[];
+        layer.primitives.forEach(p => {
           if(draped&&p.type==="poly"&&!(p.h&&layer.extrude&&state.extrude))return;
           if (p.type === "line") {
             const lc = layer.customColor ? strokeCol : (p.color && !theme.isDark ? p.color : strokeCol);
@@ -953,14 +945,28 @@
               const baseWallHex = heatHex || (state.useOsmColors && p.wallColor ? p.wallColor : (theme.isDark ? "#334155" : "#e6ecf3"));
               const baseRoofHex = heatHex ? shadeHex(heatHex, 1.12) : (state.useOsmColors && p.roofColor ? p.roofColor : (p.fill || fillCol || (theme.isDark ? "#64748b" : "#ffffff")));
 
-              walls.forEach(f => {
-                const fac = theme.isDark ? (0.58 + 0.50 * ((f.dot + 1) * 0.5)) : (0.78 + 0.28 * ((f.dot + 1) * 0.5));
-                paintFace(f.pts,()=>drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw));
+              const curved=p.buildingShape==="sphere"||p.schematicWheel;
+              // Smooth runs share the colour of their adjacent facets. Only
+              // mark changes of direction, never every meridian of a tower.
+              const smooth=!p.holes?.length&&p.points.length>=10&&p.points.every((q,i,r)=>{
+                const a=r[(i+r.length-1)%r.length],b=r[(i+1)%r.length];
+                return (q[0]-a[0])*(b[0]-q[0])+(q[1]-a[1])*(b[1]-q[1])>
+                  .72*Math.hypot(q[0]-a[0],q[1]-a[1])*Math.hypot(b[0]-q[0],b[1]-q[1]);
               });
-              roofs.forEach(f => {
-                const fac = roofs.length === 1 ? (theme.isDark ? 0.96 : 1.0) : (theme.isDark ? (0.68 + 0.44 * ((f.dot + 1) * 0.5)) : (0.84 + 0.18 * ((f.dot + 1) * 0.5)));
-                paintFace(f.pts,()=>drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw));
-              });
+              const ink=isFloodFlagged?"#991b1b":bldgEdgeCol;
+              for(const f of walls){
+                const fac=theme.isDark?.58+.25*(f.dot+1):.78+.14*(f.dot+1);
+                f.fill=shadeHex(baseWallHex,f.foundation?fac*.84:fac);
+                f.soft=curved||smooth;
+                f.ink=f.soft?f.fill:ink;f.weight=f.soft?.55:f.subtle?bldgWallLw*.6:bldgWallLw;
+                architecture.push(f);
+              }
+              for(const f of roofs){
+                const fac=roofs.length===1?(theme.isDark?.96:1):(theme.isDark?.68+.22*(f.dot+1):.84+.09*(f.dot+1));
+                f.fill=shadeHex(baseRoofHex,fac);
+                f.ink=f.subtle?f.fill:ink;f.weight=f.subtle?.5:bldgRoofLw;
+                architecture.push(f);
+              }
             } else {
               const dimForAnalysis = (draped || !state.explosion) && analysisVisible && ["green","hardscape","parking","plaza","beach"].includes(layer.kind);
               const outerS = p.points.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1])));
@@ -980,6 +986,35 @@
             }
           }
         });
+        if(architecture.length){
+          const faces=(layer.opacity??1)<1?architecture.sort((a,b)=>a.avgD-b.avgD):
+            visibleArchitecture(architecture,W,H,state.projection,state.perspFov);
+          for(const f of faces){
+            const paint=()=>f.holes?drawCompoundPoly(f.pts,f.holes,f.fill,f.ink,f.weight):
+              drawPolyPath(f.pts,f.fill,f.ink,f.weight);
+            if(!f.cuts){paintFace(f.pts,paint);continue;}
+            // Each mask is a complement of one nearer face, including real
+            // apertures. Intersect masks instead of XOR-ing overlapping cuts.
+            if(!isSvg)targetCtx.save();
+            for(const cut of f.cuts){
+              if(isSvg){
+                const id="volume"+(++maskId);
+                const path=cut.map(r=>"M"+r.map(q=>q.x.toFixed(4)+","+q.y.toFixed(4)).join("L")+"Z").join("");
+                svgCollector.push(`<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-4,-4H${W+4}V${H+4}H-4Z${path}"/></clipPath></defs><g clip-path="url(#${id})">`);
+              }else{
+                targetCtx.beginPath();targetCtx.rect(-4,-4,W+8,H+8);
+                for(const ring of cut){
+                  targetCtx.moveTo(ring[0].x,ring[0].y);
+                  for(let j=1;j<ring.length;j++)targetCtx.lineTo(ring[j].x,ring[j].y);
+                  targetCtx.closePath();
+                }
+                targetCtx.clip("evenodd");
+              }
+            }
+            paintFace(f.pts,paint);
+            if(isSvg)svgCollector.push("</g>".repeat(f.cuts.length));else targetCtx.restore();
+          }
+        }
         if (!isSvg) targetCtx.restore(); else svgCollector.push("</g>");
       });
 

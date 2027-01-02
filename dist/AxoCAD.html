@@ -1169,16 +1169,18 @@
               <summary>Rail symbols</summary>
               <p class="hint">Spacing follows the track in map metres. Weight and mark length use drawing pixels. Symbols stay out of CAD.</p>
               <div class="col">
-                <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">1.1 px</span></label>
-                <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.1" value="1.1" />
+                <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">0.85 px</span></label>
+                <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.05" value="0.85" />
               </div>
               <div class="col">
                 <label for="sl-rail-spacing"><span>Mark spacing</span><span id="val-rail-spacing" class="val-readout">12 m</span></label>
                 <input id="sl-rail-spacing" type="range" min="6" max="32" step="1" value="12" />
               </div>
               <div class="col">
-                <label for="sl-rail-tick"><span>Mark length</span><span id="val-rail-tick" class="val-readout">5 px</span></label>
-                <input id="sl-rail-tick" type="range" min="0" max="12" step="1" value="5" />
+                <label for="sl-rail-tick"><span>Mark length</span><span id="val-rail-tick" class="val-readout">4 px</span></label>
+                <input id="sl-rail-tick" type="range" min="0" max="12" step="1" value="4" />
+                <label for="sl-rail-weight"><span>Mark weight relative to line</span><span id="val-rail-weight" class="val-readout">68%</span></label>
+                <input id="sl-rail-weight" type="range" min="30" max="130" step="1" value="68" />
               </div>
             </details>
             <div class="col">
@@ -2296,7 +2298,7 @@ const PRINT_LIBRARY=["H4sIAAAAAAACA+19a3fjNrLg9/0VMk/WIdtsxZIdpyM17e2He6bvph9rO8
       lineweight: 1.0,
       heightScale: 1.0,
       roadWidthScale: 1.0,
-      railLineWidth: 1.1, railSpacing: 12, railTickLength: 5,
+      railLineWidth: .85, railSpacing: 12, railTickLength: 4, railTickWeight: 68,
       theme: "vellum",
       fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       calloutSide: "right",
@@ -5064,7 +5066,13 @@ const earTriangles=earTrianglesFactory();
         for(const value of f.n)buffer[i++]=value;
         for(const q of f.pts3){buffer[i++]=q[0];buffer[i++]=q[1];buffer[i++]=q[2];}
       }
-      const mesh={base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
+      const ring=ensureCCW(p.points);
+      const convex=!p.holes?.length&&!p.schematicWheel&&!draped&&p.buildingShape!=="sphere"&&
+        (!p.roofH||p.roofShape==="flat"||!state.showRoofs)&&ring.every(([x,y],i)=>{
+          const [a,b]=ring[(i+1)%ring.length],[c,d]=ring[(i+2)%ring.length];
+          return (a-x)*(d-y)-(b-y)*(c-x)>=0;
+        });
+      const mesh={convex,openings:faces.roofs[0]?.holes,base,skirt,dem,relief:t.reliefScale,radius:state.siteRadiusM,scale,
         roofs:state.showRoofs,points:p.points,holes:p.holes,h:p.h,minH:p.minH,buildingShape:p.buildingShape,roofShape:p.roofShape,
         roofH:p.roofH,roofDir:p.roofDir,roofOrient:p.roofOrient,buffer,wallCount:faces.walls.length};
       buildingMeshes.set(p,mesh);
@@ -5083,8 +5091,11 @@ const earTriangles=earTrianglesFactory();
           const point=project(a[i++],a[i++],a[i++]);
           pts[j]=point;depth+=point.depth;
         }
-        (index<mesh.wallCount?walls:roofs).push({pts,avgD:depth/n,dot,subtle:flags&1,foundation:flags&2});
+        (index<mesh.wallCount?walls:roofs).push({pts,avgD:depth/n,dot,subtle:flags&1,foundation:flags&2,
+          owner:mesh,convex:mesh.convex,minX:0,minY:0,maxX:0,maxY:0,minD:0,maxD:0,dx:0,dy:0,origin:0,
+          tested:-1,visit:0,behind:null,intersect:null,cuts:null});
       }
+      if(mesh.openings)roofs[0].holes=mesh.openings.map(r=>r.map(p=>project(...p)));
       const order=(a,b)=>a.avgD-b.avgD;
       return {walls:walls.sort(order),roofs:roofs.sort(order)};
     }
@@ -5636,6 +5647,160 @@ const earTriangles=earTrianglesFactory();
       }
       return {mask,line};
     }
+    // Flat face depth is affine in drawing XY (reciprocal distance in
+    // perspective). Resolve the part occluded by a previously painted face
+    // analytically. The same rings clip Canvas and editable SVG paths.
+    function visibleArchitecture(faces,W,H,projection,fov){
+      const f=projection==="persp"?Math.max(105,250/clamp(fov||1,.35,2.2)):0;
+      const depth=q=>f?q.depth*f/Math.max(22,f-q.depth):q.depth;
+      const cross=(a,b,p)=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+      const eps=1e-7;
+      const visible=[];
+      for(const face of faces){
+        const ring=face.pts,a=ring[0];
+        let left=a.x,right=a.x,top=a.y,bottom=a.y;
+        let area=0,b,c,det=0,min=Infinity,max=-Infinity;
+        for(let j=0;j<ring.length;j++){
+          const q=ring[j],d=depth(q);
+          min=Math.min(d,min);max=Math.max(d,max);
+          left=Math.min(left,q.x);right=Math.max(right,q.x);
+          top=Math.min(top,q.y);bottom=Math.max(bottom,q.y);
+          if(j<2)continue;
+          const s=cross(a,ring[j-1],q);area+=s;
+          if(Math.abs(s)>Math.abs(det)){b=ring[j-1];c=q;det=s;}
+        }
+        if(area<=1e-9||!det||left>W+3||right< -3||top>H+3||bottom< -3)continue;
+        const z=depth(a),db=(depth(b)-z)/det,dc=(depth(c)-z)/det;
+        face.dx=db*(c.y-a.y)-dc*(b.y-a.y);
+        face.dy=dc*(b.x-a.x)-db*(c.x-a.x);
+        face.origin=z-face.dx*a.x-face.dy*a.y;
+        face.minX=left;face.maxX=right;face.minY=top;face.maxY=bottom;face.minD=min;face.maxD=max;
+        visible.push(face);
+      }
+      visible.sort((a,b)=>a.avgD-b.avgD);
+      // Uniform screen bins have bounded storage even for towers. Only earlier
+      // faces that could actually be in front require a clipping operation.
+      const size=18,nx=Math.ceil(W/size),ny=Math.ceil(H/size),bins=Array(nx*ny);
+      const at=(a,q)=>a.dx*q.x+a.dy*q.y+a.origin;
+      const above=(a,b)=>a.pts.some(q=>depth(q)-at(b,q)>eps);
+      const cut=(r,plane)=>{
+        const out=[];
+        let p=r.at(-1),d=depth(p)-at(plane,p);
+        for(const q of r){
+          const e=depth(q)-at(plane,q);
+          if((d>0)!==(e>0)){
+            const t=d/(d-e);
+            out.push({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
+          }
+          if(e>0)out.push(q);
+          p=q;d=e;
+        }
+        return out;
+      };
+      // If a line through an edge separates two convex polygons they have
+      // no interior overlap. Never apply this shortcut to concave rings.
+      const separated=(a,b)=>{
+        if(a.pts.length>4)return false;
+        const p=a.pts,n=p.length;
+        for(let i=0;i<n;i++)if(cross(p[i],p[(i+1)%n],p[(i+2)%n])< -eps)return false;
+        for(let i=0;i<n;i++){
+          const x=p[i],y=p[(i+1)%n];
+          let inside=false;
+          if(Math.abs(x.x-y.x)+Math.abs(x.y-y.y)<eps)continue;
+          for(const q of b.pts)if(cross(x,y,q)>eps){inside=true;break;}
+          if(!inside)return true;
+        }
+        return false;
+      };
+      // A depth change outside the common silhouette doesn't require
+      // splitting. The extrema of the linear difference lie on vertices of
+      // the projected intersection, including edge crossings.
+      const inside=(p,ring)=>{
+        let hit=false,a=ring.at(-1);
+        for(const b of ring){
+          if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)hit=!hit;
+          a=b;
+        }
+        return hit;
+      };
+      const overlap=(a,b)=>{
+        let order=0;
+        const record=(x,y)=>{
+          const d=(a.dx-b.dx)*x+(a.dy-b.dy)*y+a.origin-b.origin;
+          if(d>eps)order|=1;
+          if(d< -eps)order|=2;
+        };
+        for(const q of a.pts)if(inside(q,b.pts))record(q.x,q.y);
+        for(const q of b.pts)if(inside(q,a.pts))record(q.x,q.y);
+        if(order===3)return order;
+        let p=a.pts.at(-1);
+        for(const q of a.pts){
+          let u=b.pts.at(-1);
+          for(const v of b.pts){
+            const f=cross(p,q,u),g=cross(p,q,v);
+            if(f*g<=0&&f!==g&&cross(u,v,p)*cross(u,v,q)<=0){
+              const t=f/(f-g);record(u.x+t*(v.x-u.x),u.y+t*(v.y-u.y));
+            }
+            u=v;
+          }
+          p=q;
+        }
+        return order;
+      };
+      for(let i=0;i<visible.length;i++){
+        const a=visible[i],x0=Math.max(0,Math.floor(a.minX/size)),x1=Math.min(nx-1,Math.floor(a.maxX/size));
+        const y0=Math.max(0,Math.floor(a.minY/size)),y1=Math.min(ny-1,Math.floor(a.maxY/size));
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+          const bin=bins[y*nx+x]??=[];
+          for(const b of bin){
+            if(b.tested===i||b.minX>=a.maxX-eps||b.maxX<=a.minX+eps||
+               b.minY>=a.maxY-eps||b.maxY<=a.minY+eps)continue;
+            b.tested=i;
+            if(a.owner===b.owner&&a.convex&&a.owner)continue;
+            // The sign of the plane difference over either polygon bounds
+            // its sign over the intersection. Most overlaps have one order.
+            const front=b.maxD>a.minD+eps&&above(b,a)&&a.pts.some(q=>at(b,q)-depth(q)>eps);
+            if(!front&&b.maxD<=a.minD+eps){
+              (a.behind??=[]).push(b);continue;
+            }
+            if(separated(a,b)||separated(b,a))continue;
+            const back=a.maxD>b.minD+eps&&above(a,b)&&b.pts.some(q=>at(a,q)-depth(q)>eps);
+            const relation=!front?1:!back?2:overlap(a,b);
+            if(!relation)continue;
+            if(relation===1){(a.behind??=[]).push(b);continue;}
+            if(relation===2){(b.behind??=[]).push(a);continue;}
+            (a.intersect??=[]).push(b);
+            (b.intersect??=[]).push(a);
+          }
+          bin.push(a);
+        }
+      }
+      const ordered=[],stack=[];
+      // Iterative depth-first traversal also handles long chains in plan.
+      for(const face of visible){
+        if(face.visit)continue;
+        stack.push(face);
+        while(stack.length){
+          const a=stack.at(-1);
+          a.visit=1;
+          const b=a.behind?.pop();
+          if(b){
+            if(!b.visit)stack.push(b);
+            else if(b.visit===1)(b.intersect??=[]).push(a);
+            continue;
+          }
+          for(const other of a.intersect||[]){
+            if(other.visit!==2)continue;
+            const ring=cut(other.pts,a);
+            if(ring.length<3)continue;
+            const holes=other.holes?.map(r=>cut(r,a)).filter(r=>r.length>=3)||[];
+            (a.cuts??=[]).push([ring,...holes]);
+          }
+          a.visit=2;ordered.push(a);stack.pop();
+        }
+      }
+      return ordered;
+    }
     let deckCache;
     function visibleDecks(layers,draped){
       const transport=layers.filter(l=>["rail","road","footpath"].includes(l.kind));
@@ -5900,9 +6065,11 @@ const earTriangles=earTrianglesFactory();
       } else {
         addStandardWalls(ccw, zPeak);
         if (p.holes && p.holes.length) {
-          p.holes.forEach(h => addStandardWalls(ensureCCW(h), zPeak, true));
-          const bridged = bridgeHolesIntoOuter(ccw, p.holes.map(h => [...ensureCCW(h)].reverse()));
-          pushRoof(bridged.map(pt => [pt[0], pt[1], zPeak]));
+          // Rings stay independent. A bridge across the roof is a
+          // triangulation device, never an architectural edge.
+          p.holes.forEach(h => addStandardWalls(ensureCCW(h).slice().reverse(), zPeak));
+          pushRoof(ccw.map(pt => [pt[0], pt[1], zPeak]));
+          roofs[0].holes=p.holes.map(r=>r.map(([x,y])=>[x,y,zPeak]));
         } else {
           pushRoof(ccw.map(pt => [pt[0], pt[1], zPeak]));
         }
@@ -6117,9 +6284,9 @@ const earTriangles=earTrianglesFactory();
         const weight=clamp(state.railLineWidth,.4,3)*clamp(lw,.7,1.5);
         const metres=clamp(state.railSpacing,6,32),step=metres/getMetersPerSlab();
         const half=clamp(state.railTickLength,0,12)/2;
-        // At small scales fade crowded ticks while retaining their exact stations.
-        const visibility=clamp((step*unitScale-1)/3,0,1);
-        const detailed=half>0&&visibility>0;
+        // All scales share the same station list and pen style. Butt caps
+        // prevent a weight-dependent extension of every sleeper.
+        const detailed=half>0;
         const lines=[],ticks=[];
         for(const p of items){
           if(p.referenceOnly||p.buried||p.type==="poly")continue;
@@ -6156,7 +6323,7 @@ const earTriangles=earTrianglesFactory();
             if(Math.max(a.x,b.x)<-half||Math.min(a.x,b.x)>W+half||Math.max(a.y,b.y)<-half||Math.min(a.y,b.y)>H+half)continue;
             for(let k=Math.max(0,Math.ceil((start-gap)/step-1e-10));gap+k*step<travelled-step*1e-10;k++){
               const t=(gap+k*step-start)/d,X=x0+(x1-x0)*t,Y=y0+(y1-y0)*t;
-              const pos=cadKey([X,Y,a.z+(b.z-a.z)*t]);
+              const pos=cadKey([X,Y,a.z+(b.z-a.z)*t,Math.abs((x1-x0)/d),(x1-x0)*(y1-y0)/(d*d)]);
               if(marks.has(pos))continue;
               marks.add(pos);
               // Project the station itself. Perspective is not affine in XY.
@@ -6167,16 +6334,16 @@ const earTriangles=earTrianglesFactory();
             }
           }
         }
-        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*.83]]){
+        for(const [key,paths,width] of [["centrelines",lines,weight],["sleepers",ticks,weight*clamp(Number(state.railTickWeight??68),30,130)/100]]){
           if(!paths.length)continue;
-          const alpha=key==="sleepers"?visibility:1;
+          const cap=key==="sleepers"?"butt":"round";
           if(isSvg){
-            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(3)+","+q.y.toFixed(3)).join(" ")).join(" ");
-            svgCollector.push(`<path data-rail="${key}" d="${d}" opacity="${alpha}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="round"/>`);
+            const d=paths.map(r=>r.map((q,i)=>(i?"L":"M")+q.x.toFixed(4)+","+q.y.toFixed(4)).join(" ")).join(" ");
+            svgCollector.push(`<path data-rail="${key}" d="${d}" opacity="1" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${width.toFixed(3)}" stroke-linejoin="round" stroke-linecap="${cap}"/>`);
           }else{
-            targetCtx.save();targetCtx.globalAlpha*=alpha;targetCtx.beginPath();targetCtx.setLineDash([]);
+            targetCtx.save();targetCtx.beginPath();targetCtx.setLineDash([]);
             for(const r of paths)r.forEach((q,i)=>i?targetCtx.lineTo(q.x,q.y):targetCtx.moveTo(q.x,q.y));
-            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";
+            targetCtx.strokeStyle=stroke;targetCtx.lineWidth=width;targetCtx.lineCap=cap;targetCtx.lineJoin="round";
             targetCtx.stroke();targetCtx.restore();
           }
         }
@@ -6219,12 +6386,12 @@ const earTriangles=earTrianglesFactory();
         }
         for(const [width,paths] of groups){
           if(isSvg){
-            const d=paths.map(r=>r.map((pt,i)=>(i?"L":"M")+pt.x.toFixed(3)+","+pt.y.toFixed(3)).join(" ")).join(" ");
+            const d=paths.map(r=>r.map((pt,i)=>(i?"L":"M")+pt.x.toFixed(4)+","+pt.y.toFixed(4)).join(" ")).join(" ");
             svgCollector.push(`<path d="${d}" fill="none" stroke="${escapeXml(finalFill)}" stroke-width="${width.toFixed(5)}" stroke-linecap="round" stroke-linejoin="round"/>`);
           }else{
             targetCtx.beginPath();
             for(const r of paths)r.forEach((pt,i)=>i?targetCtx.lineTo(pt.x,pt.y):targetCtx.moveTo(pt.x,pt.y));
-            targetCtx.strokeStyle=finalFill;targetCtx.lineWidth=width;targetCtx.lineCap=targetCtx.lineJoin="round";targetCtx.stroke();
+            targetCtx.strokeStyle=finalFill;targetCtx.lineWidth=width;targetCtx.lineCap=cap;targetCtx.lineJoin="round";targetCtx.stroke();
           }
         }
       };
@@ -6546,18 +6713,8 @@ const earTriangles=earTrianglesFactory();
         const bldgWallLw = isDense ? 0.30 * lw : 0.62 * lw;
         const bldgRoofLw = isDense ? 0.42 * lw : 0.85 * lw;
 
-        let sorted = layer.primitives;
-        if (state.extrude && layer.extrude) {
-          const hScale = state.heightScale || 1;
-          const dOf = p => {
-              if (p.type !== "poly" || !p.points?.length) return -99999;
-              let sx = 0, sy = 0; p.points.forEach(pt => { sx += pt[0]; sy += pt[1]; });
-              return project(sx / p.points.length, sy / p.points.length, z).depth + (p.minH || 0) * hScale * 0.6;
-            };
-          sorted = sorted.map(p=>({p,d:dOf(p)})).sort((a,b)=>a.d-b.d).map(entry=>entry.p);
-        }
-
-        sorted.forEach(p => {
+        const architecture=[];
+        layer.primitives.forEach(p => {
           if(draped&&p.type==="poly"&&!(p.h&&layer.extrude&&state.extrude))return;
           if (p.type === "line") {
             const lc = layer.customColor ? strokeCol : (p.color && !theme.isDark ? p.color : strokeCol);
@@ -6591,14 +6748,28 @@ const earTriangles=earTrianglesFactory();
               const baseWallHex = heatHex || (state.useOsmColors && p.wallColor ? p.wallColor : (theme.isDark ? "#334155" : "#e6ecf3"));
               const baseRoofHex = heatHex ? shadeHex(heatHex, 1.12) : (state.useOsmColors && p.roofColor ? p.roofColor : (p.fill || fillCol || (theme.isDark ? "#64748b" : "#ffffff")));
 
-              walls.forEach(f => {
-                const fac = theme.isDark ? (0.58 + 0.50 * ((f.dot + 1) * 0.5)) : (0.78 + 0.28 * ((f.dot + 1) * 0.5));
-                paintFace(f.pts,()=>drawPolyPath(f.pts, shadeHex(baseWallHex, f.foundation?fac*0.84:fac), isFloodFlagged ? "#991b1b" : bldgEdgeCol, f.subtle ? bldgWallLw * 0.6 : bldgWallLw));
+              const curved=p.buildingShape==="sphere"||p.schematicWheel;
+              // Smooth runs share the colour of their adjacent facets. Only
+              // mark changes of direction, never every meridian of a tower.
+              const smooth=!p.holes?.length&&p.points.length>=10&&p.points.every((q,i,r)=>{
+                const a=r[(i+r.length-1)%r.length],b=r[(i+1)%r.length];
+                return (q[0]-a[0])*(b[0]-q[0])+(q[1]-a[1])*(b[1]-q[1])>
+                  .72*Math.hypot(q[0]-a[0],q[1]-a[1])*Math.hypot(b[0]-q[0],b[1]-q[1]);
               });
-              roofs.forEach(f => {
-                const fac = roofs.length === 1 ? (theme.isDark ? 0.96 : 1.0) : (theme.isDark ? (0.68 + 0.44 * ((f.dot + 1) * 0.5)) : (0.84 + 0.18 * ((f.dot + 1) * 0.5)));
-                paintFace(f.pts,()=>drawPolyPath(f.pts, shadeHex(baseRoofHex, fac), f.subtle ? hexToRgba(bldgEdgeCol, 0.25) : (isFloodFlagged ? "#991b1b" : bldgEdgeCol), f.subtle ? bldgWallLw * 0.65 : bldgRoofLw));
-              });
+              const ink=isFloodFlagged?"#991b1b":bldgEdgeCol;
+              for(const f of walls){
+                const fac=theme.isDark?.58+.25*(f.dot+1):.78+.14*(f.dot+1);
+                f.fill=shadeHex(baseWallHex,f.foundation?fac*.84:fac);
+                f.soft=curved||smooth;
+                f.ink=f.soft?f.fill:ink;f.weight=f.soft?.55:f.subtle?bldgWallLw*.6:bldgWallLw;
+                architecture.push(f);
+              }
+              for(const f of roofs){
+                const fac=roofs.length===1?(theme.isDark?.96:1):(theme.isDark?.68+.22*(f.dot+1):.84+.09*(f.dot+1));
+                f.fill=shadeHex(baseRoofHex,fac);
+                f.ink=f.subtle?f.fill:ink;f.weight=f.subtle?.5:bldgRoofLw;
+                architecture.push(f);
+              }
             } else {
               const dimForAnalysis = (draped || !state.explosion) && analysisVisible && ["green","hardscape","parking","plaza","beach"].includes(layer.kind);
               const outerS = p.points.map(pt => toScreen(pt[0], pt[1], zAt(pt[0], pt[1])));
@@ -6618,6 +6789,35 @@ const earTriangles=earTrianglesFactory();
             }
           }
         });
+        if(architecture.length){
+          const faces=(layer.opacity??1)<1?architecture.sort((a,b)=>a.avgD-b.avgD):
+            visibleArchitecture(architecture,W,H,state.projection,state.perspFov);
+          for(const f of faces){
+            const paint=()=>f.holes?drawCompoundPoly(f.pts,f.holes,f.fill,f.ink,f.weight):
+              drawPolyPath(f.pts,f.fill,f.ink,f.weight);
+            if(!f.cuts){paintFace(f.pts,paint);continue;}
+            // Each mask is a complement of one nearer face, including real
+            // apertures. Intersect masks instead of XOR-ing overlapping cuts.
+            if(!isSvg)targetCtx.save();
+            for(const cut of f.cuts){
+              if(isSvg){
+                const id="volume"+(++maskId);
+                const path=cut.map(r=>"M"+r.map(q=>q.x.toFixed(4)+","+q.y.toFixed(4)).join("L")+"Z").join("");
+                svgCollector.push(`<defs><clipPath id="${id}"><path clip-rule="evenodd" d="M-4,-4H${W+4}V${H+4}H-4Z${path}"/></clipPath></defs><g clip-path="url(#${id})">`);
+              }else{
+                targetCtx.beginPath();targetCtx.rect(-4,-4,W+8,H+8);
+                for(const ring of cut){
+                  targetCtx.moveTo(ring[0].x,ring[0].y);
+                  for(let j=1;j<ring.length;j++)targetCtx.lineTo(ring[j].x,ring[j].y);
+                  targetCtx.closePath();
+                }
+                targetCtx.clip("evenodd");
+              }
+            }
+            paintFace(f.pts,paint);
+            if(isSvg)svgCollector.push("</g>".repeat(f.cuts.length));else targetCtx.restore();
+          }
+        }
         if (!isSvg) targetCtx.restore(); else svgCollector.push("</g>");
       });
 
@@ -12757,6 +12957,7 @@ const earTriangles=earTrianglesFactory();
       setVal("sl-zoom", Math.round(state.zoom * 100)); setTxt("val-zoom", `${Math.round(state.zoom * 100)}%`);
       setVal("sl-lw", state.lineweight); setTxt("val-lw", Number(state.lineweight).toFixed(1));
       setVal("sl-hscale", state.heightScale); setTxt("val-hscale", `${Number(state.heightScale).toFixed(1)}×`);
+      setVal("sl-rail-weight",state.railTickWeight??68);setTxt("val-rail-weight",(state.railTickWeight??68)+"%");
       setVal("sl-rail-line", state.railLineWidth); setTxt("val-rail-line", state.railLineWidth+" px");
       setVal("sl-rail-spacing", state.railSpacing); setTxt("val-rail-spacing", state.railSpacing+" m");
       setVal("sl-rail-tick", state.railTickLength); setTxt("val-rail-tick", state.railTickLength+" px");
@@ -15654,6 +15855,7 @@ const earTriangles=earTrianglesFactory();
     bindSl("sl-zoom", "val-zoom", v => `${Math.round(v)}%`, v => { zoomBy(v * 0.01/state.zoom); });
     bindSl("sl-lw", "val-lw", v => v.toFixed(1), v => { state.lineweight = v; });
     bindSl("sl-hscale", "val-hscale", v => `${v.toFixed(1)}×`, v => { state.heightScale = v; invalidateTerrainCaches(); updateSiteKPIs(); });
+    bindSl("sl-rail-weight", "val-rail-weight", v => v+"%", v => { state.railTickWeight=v; });
     bindSl("sl-rail-line", "val-rail-line", v => v+" px", v => { state.railLineWidth = v; });
     bindSl("sl-rail-spacing", "val-rail-spacing", v => v+" m", v => { state.railSpacing = v; });
     bindSl("sl-rail-tick", "val-rail-tick", v => v+" px", v => { state.railTickLength = v; });

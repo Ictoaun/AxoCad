@@ -404,16 +404,18 @@
               <summary>Rail symbols</summary>
               <p class="hint">Spacing follows the track in map metres. Weight and mark length use drawing pixels. Symbols stay out of CAD.</p>
               <div class="col">
-                <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">1.1 px</span></label>
-                <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.1" value="1.1" />
+                <label for="sl-rail-line"><span>Line weight</span><span id="val-rail-line" class="val-readout">0.85 px</span></label>
+                <input id="sl-rail-line" type="range" min="0.4" max="3" step="0.05" value="0.85" />
               </div>
               <div class="col">
                 <label for="sl-rail-spacing"><span>Mark spacing</span><span id="val-rail-spacing" class="val-readout">12 m</span></label>
                 <input id="sl-rail-spacing" type="range" min="6" max="32" step="1" value="12" />
               </div>
               <div class="col">
-                <label for="sl-rail-tick"><span>Mark length</span><span id="val-rail-tick" class="val-readout">5 px</span></label>
-                <input id="sl-rail-tick" type="range" min="0" max="12" step="1" value="5" />
+                <label for="sl-rail-tick"><span>Mark length</span><span id="val-rail-tick" class="val-readout">4 px</span></label>
+                <input id="sl-rail-tick" type="range" min="0" max="12" step="1" value="4" />
+                <label for="sl-rail-weight"><span>Mark weight relative to line</span><span id="val-rail-weight" class="val-readout">68%</span></label>
+                <input id="sl-rail-weight" type="range" min="30" max="130" step="1" value="68" />
               </div>
             </details>
             <div class="col">
